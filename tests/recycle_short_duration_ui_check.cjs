@@ -1,0 +1,50 @@
+// Against recycle_ui_fixture.py with SHORT_DURATION_FIXTURE=1.
+const {chromium}=require('playwright-core');
+const assert=require('node:assert/strict');
+(async()=>{
+ const base=process.env.ALL2_UI_URL||'http://127.0.0.1:8779';
+ const opts={headless:true,args:['--no-sandbox','--disable-dev-shm-usage']};
+ if(process.env.CHROMIUM_PATH)opts.executablePath=process.env.CHROMIUM_PATH;
+ const browser=await chromium.launch(opts),page=await browser.newPage({viewport:{width:360,height:800}}),errors=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.route('**/*',r=>r.request().url().startsWith(base+'/')?r.continue():r.abort());
+ await page.goto(base+'/admin/recycle');
+ await page.locator('#rbViewFilter').selectOption('short');
+ await page.waitForFunction(()=>document.querySelector('#rbCount').textContent==='27 items');
+ assert.equal(await page.locator('[data-edit-failed]').count(),24);
+ assert.equal(await page.locator('.rb-card[data-id="unknown"] .rb-chip[aria-label="Duration 0:00 (unknown)"]').count(),1);
+ assert.equal(await page.locator('.rb-card[data-id="missing-duration"]').count(),0);
+ assert.equal(await page.locator('#rbBulk').isVisible(),false);
+ assert.equal(await page.locator('#rbShortHelp').isVisible(),true);
+ assert.equal(await page.locator('#rbFailedHelp').isVisible(),false);
+ assert.ok(await page.locator('.rb-card .rb-chip[aria-label^="Duration "]').count());
+ await page.locator('#rbNext').click();
+ await page.waitForFunction(()=>document.querySelector('#rbPage').textContent==='Page 2');
+ assert.equal(await page.locator('[data-edit-failed]').count(),3);
+ await page.locator('#rbSearch').fill('Short clip 00');
+ await page.waitForFunction(()=>document.querySelector('#rbCount').textContent==='1 item');
+ await page.evaluate(()=>{window.__shortPlay=null;window.openInlinePlayer=(...args)=>{window.__shortPlay=args;};});
+ await page.locator('.rb-card [data-play]').click();
+ assert.deepEqual(await page.evaluate(()=>window.__shortPlay),['short00','Short clip 00',false,'master']);
+ await page.locator('[data-edit-failed]').click();
+ await page.locator('#emSaveBtn:not([disabled])').waitFor();
+ assert.equal(await page.locator('#emName').inputValue(),'Short clip 00');
+ await page.locator('#emName').fill('Edited short clip');
+ await page.locator('#emSaveBtn').click();
+ await page.locator('#editCombinedModal').waitFor({state:'hidden'});
+ await page.waitForFunction(()=>document.querySelector('#rbCount').textContent==='0 items');
+ await page.locator('#rbSearch').fill('Edited short');
+ await page.waitForFunction(()=>document.querySelector('#rbCount').textContent==='1 item');
+ await page.locator('#rbColBtn').click();
+ await page.locator('#rbColMenu [data-val="cloud"]').click();
+ await page.waitForFunction(()=>document.querySelector('#rbCount').textContent==='0 items');
+ await page.locator('#rbSearch').fill('Cloud short');
+ await page.waitForFunction(()=>document.querySelector('#rbCount').textContent==='1 item');
+ assert.ok((await page.locator('.rb-card').innerText()).includes('CLOUD'));
+ for(const width of [320,1200,360]){
+  await page.setViewportSize({width,height:800});
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ }
+ assert.deepEqual(errors,[]);
+ await browser.close();console.log('Short-duration filter: boundaries, pagination, search, collections, playback and editor passed');
+})().catch(e=>{console.error(e);process.exit(1)});
