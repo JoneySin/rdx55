@@ -43,7 +43,7 @@ class AdminOnlyAuthTests(unittest.IsolatedAsyncioTestCase):
             resp = await self.client.post('/api/register_step1', data={
                 'tg_id': '999', 'email': 'x@example.com', 'password': 'password'},
                 allow_redirects=False)
-        self.assertIn('Sirf+bot+admin', resp.headers['Location'])
+        self.assertIn('Only+bot+admins', resp.headers['Location'])
         self.bot_send.assert_not_awaited()
         self.assertEqual(temp.REG_PENDING, {})
 
@@ -56,7 +56,7 @@ class AdminOnlyAuthTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(login_routes, 'ADMINS', [1]), patch.object(login_routes, 'web_db', fake_db):
             resp = await self.client.post('/api/register_step2', data={
                 'tg_id': '999', 'otp': '123456'}, allow_redirects=False)
-        self.assertIn('Sirf+bot+admin', resp.headers['Location'])
+        self.assertIn('Only+bot+admins', resp.headers['Location'])
         create.assert_not_awaited()
 
     async def test_login_rejects_non_admin(self):
@@ -66,7 +66,7 @@ class AdminOnlyAuthTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(login_routes, 'ADMINS', [1]), patch.object(login_routes, 'web_db', fake_db):
             resp = await self.client.post('/api/login', data={
                 'email': 'x@example.com', 'password': 'password'}, allow_redirects=False)
-        self.assertIn('Sirf+bot+admin', resp.headers['Location'])
+        self.assertIn('Only+bot+admins', resp.headers['Location'])
         self.assertNotIn('Set-Cookie', resp.headers)
 
     async def test_forgot_password_rejects_non_admin(self):
@@ -75,7 +75,7 @@ class AdminOnlyAuthTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(login_routes, 'ADMINS', [1]), patch.object(login_routes, 'web_db', fake_db):
             resp = await self.client.post('/api/forgot_password', data={'tg_id': '999'},
                                           allow_redirects=False)
-        self.assertIn('Sirf+bot+admin', resp.headers['Location'])
+        self.assertIn('Only+bot+admins', resp.headers['Location'])
         gen.assert_not_awaited()
 
     async def test_admin_can_register_and_login(self):
@@ -298,5 +298,5 @@ class AdminMediaAuthorizationTests(unittest.IsolatedAsyncioTestCase):
                     patch.object(login_routes, 'web_db', SimpleNamespace(verify_otp_and_reset=reset)):
                 response = await client.post('/api/reset_password', data={'tg_id': '999',
                     'otp': '123456', 'new_password': 'password'}, allow_redirects=False)
-        self.assertIn('Sirf+bot+admin', response.headers['Location'])
+        self.assertIn('Only+bot+admins', response.headers['Location'])
         reset.assert_not_awaited()

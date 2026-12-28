@@ -85,7 +85,7 @@ _STATS_JS = """<script>
       if(id!==generation)return;
       if(s.running){
         button.disabled=true;button.textContent='Scanning…';
-        message('Scan in progress: '+(s.phase||'starting')+' ('+(s.scanned||0)+' / '+(s.total||0)+' files).',false);
+        message((s.total?'Scan in progress · ':'')+(s.phase==='starting'||!s.phase?'Starting scan':s.phase)+(s.total?' ('+(s.scanned||0)+' / '+s.total+' files)':'…'),false);
         schedule(id,2000);
       }else{
         button.disabled=false;button.textContent='Rescan auto groups';

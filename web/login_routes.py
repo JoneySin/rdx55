@@ -86,7 +86,7 @@ async def api_login_user(req):
     user = await web_db.verify_login(d.get('email'), d.get('password'))
     if user:
         if not is_bot_admin(int(user['tg_id']), ADMINS):
-            return web.HTTPFound('/login?err=Sirf bot admin hi login kar sakta hai.')
+            return web.HTTPFound('/login?err=Only bot admins can sign in.')
         if int(user['tg_id']) in temp.BANNED_USERS:
             return web.HTTPFound('/login?err=This account is suspended.')
         key = f"login:{ip}:{email}"
@@ -133,7 +133,7 @@ async def api_register_step1(req):
     except (TypeError, ValueError):
         return web.HTTPFound('/register?err=Invalid Telegram ID')
     if not is_bot_admin(tg_id, ADMINS):
-        return web.HTTPFound('/register?err=Sirf bot admin hi account bana sakta hai.')
+        return web.HTTPFound('/register?err=Only bot admins can create an account.')
     ip = _client_ip(req)
     if _is_throttled(f"reg_ip:{ip}", 10, 600) or _is_throttled(f"reg_tg:{tg_id}", 5, 600):
         return web.HTTPFound('/register?err=Too many registration attempts. Please try again later.')
@@ -183,7 +183,7 @@ async def api_register_step2(req):
     except (TypeError, ValueError):
         return web.HTTPFound('/register?err=Invalid Request')
     if not is_bot_admin(tg_id, ADMINS):
-        return web.HTTPFound('/register?err=Sirf bot admin hi account bana sakta hai.')
+        return web.HTTPFound('/register?err=Only bot admins can create an account.')
     otp = str(d.get('otp') or '').strip()
     if tg_id not in getattr(temp, 'REG_PENDING', {}): return web.HTTPFound('/register?err=Session expired. Try again.')
     pending = temp.REG_PENDING[tg_id]
@@ -218,7 +218,7 @@ async def api_forgot_password(req):
     except (TypeError, ValueError):
         return web.HTTPFound('/forgot_password?err=Invalid Telegram ID')
     if not is_bot_admin(tg_id, ADMINS):
-        return web.HTTPFound('/forgot_password?err=Sirf bot admin hi account use kar sakta hai.')
+        return web.HTTPFound('/forgot_password?err=Only bot admins can reset a password.')
     ip = _client_ip(req)
     if _is_throttled(f"fp_ip:{ip}", 10, 600) or _is_throttled(f"fp_tg:{tg_id}", 3, 600):
         return web.HTTPFound('/forgot_password?err=Too many OTP requests. Please try again later.')
@@ -246,7 +246,7 @@ async def api_reset_password(req):
     except (TypeError, ValueError):
         return web.HTTPFound('/forgot_password?err=Invalid Input')
     if not is_bot_admin(tg_id, ADMINS):
-        return web.HTTPFound('/forgot_password?err=Sirf bot admin hi account use kar sakta hai.')
+        return web.HTTPFound('/forgot_password?err=Only bot admins can reset a password.')
     new_password = d.get('new_password') or ''
     if len(new_password) < MIN_PASSWORD_LEN:
         return web.HTTPFound(f'/forgot_password?err=Password must be at least {MIN_PASSWORD_LEN} characters')

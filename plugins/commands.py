@@ -408,7 +408,7 @@ async def sync_master_cmd(client, message):
         return await message.reply("⏳ All catalog sync is already running — let it finish.")
     msg = await message.reply(
         "🔄 <b>All catalog sync started...</b>\n"
-        "Primary / Cloud / Archive → All catalog (sirf missing copies)."
+        "Primary / Cloud / Archive → All catalog (missing copies only)."
     )
 
     async def _run():
@@ -604,7 +604,7 @@ async def delete_file_cmd(client, message):
     if not term or term == '*' or len(term) > 200:
         return await message.reply("❌ Enter a specific search term (maximum 200 characters). To delete all files use /delete_all.")
     if storage == 'master':
-        msg = await message.reply("🙈 All catalog se hata rahe hain (copies safe rahengi)...")
+        msg = await message.reply("🙈 Removing files from the All catalog. Source copies will be kept.")
         affected = []
         count, failed = await delete_files(term, storage, deleted_by=message.from_user.id, detailed=True,
                                            cleanup_results=affected)
@@ -613,7 +613,7 @@ async def delete_file_cmd(client, message):
         _clear_web_search_cache()
         if failed:
             return await msg.edit(f"⚠️ `{count}` files hidden, but one or more operations failed. Check the library and Recycle Bin.")
-        return await msg.edit(f"📚 `{count}` files All catalog se hata di gayi (copies safe). Undo: Web → Recycle Bin → Restore."
+        return await msg.edit(f"📚 `{count}` files removed from the All catalog. Source copies kept. Undo: Web → Recycle Bin → Restore."
                               if count else "❌ No file names found matching this term in the source collections.")
     _expire_delete_previews()
     if len(_DELETE_PREVIEWS) >= _DELETE_PREVIEW_MAX:
@@ -697,7 +697,7 @@ async def delete_preview_callback(client, query):
 @Client.on_message(filters.command("delete_all") & filters.user(ADMINS))
 async def delete_all_cmd(client, message):
     if len(message.command) < 2:
-        return await message.reply("Usage: `/delete_all primary` (ya `master`/`all`)")
+        return await message.reply("Usage: `/delete_all primary` (or `master`/`all`)")
     storage = message.command[1].lower()
     if storage not in ["primary", "cloud", "archive", "master", "all"]:
         return await message.reply("❌ Invalid Collection Target!")
@@ -835,7 +835,7 @@ async def confirm_del(client, query):
     await query.answer()
 
     storage = query.data.split("#")[1]
-    await query.message.edit("🙈 All catalog se hata rahe hain... Please stand by."
+    await query.message.edit("🙈 Removing files from the All catalog…"
                              if storage == "master"
                              else "♻️ Moving collection blocks to Recycle Bin... Please stand by.")
     affected = []
@@ -851,7 +851,7 @@ async def confirm_del(client, query):
         )
     if storage == "master":
         await query.message.edit(
-            f"📚 `{count}` files All catalog se hata di gayi (copies safe). "
+            f"📚 `{count}` files removed from the All catalog. Source copies kept. "
             "Undo: Web → Recycle Bin → Restore."
         )
     else:

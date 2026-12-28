@@ -492,22 +492,22 @@ var scanTimer=null,scanPollBusy=false;
 async function scanAllGroups(e){
     if(e)e.stopPropagation();
     if(typeof closeCdds==='function')closeCdds();
-    if(!confirm('Poori library scan karke permanent groups banayein? (40k files me kuch minute lag sakte hain)'))return;
+    if(!confirm('Scan the entire library and save matching groups? This may take several minutes.'))return;
     try{
         var r=await fetch('/api/group/scan_all',{method:'POST'}),d=await r.json();
         if(d.error)throw new Error(d.error);
-        showToast(d.started?'Scan shuru ho gaya...':'Scan pehle se chal raha hai');
+        showToast(d.started?'Scan started…':'A scan is already running.');
         clearInterval(scanTimer);
         scanTimer=setInterval(async function(){
             if(scanPollBusy||document.hidden)return;
             scanPollBusy=true;
             try{
                 var s=await (await fetch('/api/group/scan_status')).json();
-                if(s.running){showToast('Scan: '+s.phase+' ('+s.scanned+'/'+s.total+')');}
+                if(s.running){showToast(s.phase+(s.total?' ('+s.scanned+' / '+s.total+' files)':'…'));}
                 else{
                     clearInterval(scanTimer);
                     if(s.error){showToast('Scan error: '+s.error,'error');}
-                    else{showToast('Scan complete: '+s.created+' naye groups, '+s.added+' files jodi');refreshGridAfterEdit();}
+                    else{showToast('Scan complete: '+s.created+' new groups, '+s.added+' files added');refreshGridAfterEdit();}
                 }
             }catch(x){}finally{scanPollBusy=false;}
         },3000);
@@ -809,14 +809,14 @@ async function submitMerge(){
     }
 }
 async function ungroup(gid){
-    if(!confirm('Ungroup karne par files delete nahi hongi aur dobara automatically group nahi hongi. Baad me manually jod sakte hain. Continue?'))return false;
-    try{await grpPost('/api/group/delete',{group_id:gid});showToast('Group hata diya');refreshGridAfterEdit();return true;}
+    if(!confirm('Ungroup these files? The files will be kept and excluded from automatic grouping. You can group them manually later.'))return false;
+    try{await grpPost('/api/group/delete',{group_id:gid});showToast('Group removed');refreshGridAfterEdit();return true;}
     catch(e){showToast(e.message,'error');return false;}
 }
 async function gmUngroup(){if(await ungroup(GM.gid))closeGroupModal();}
 async function removeFromGroup(gid,fid){
-    if(!confirm('Is file ko group se hata dein?'))return;
-    try{await grpPost('/api/group/remove_file',{group_id:gid,file_id:fid});showToast('Group se hata di');refreshGridAfterEdit();}
+    if(!confirm('Remove this file from the group?'))return;
+    try{await grpPost('/api/group/remove_file',{group_id:gid,file_id:fid});showToast('File removed from group');refreshGridAfterEdit();}
     catch(e){showToast(e.message,'error');refreshGridAfterEdit();}
 }
 
@@ -847,11 +847,11 @@ function openGroupModal(o){
         '<div class="gm-sub"><span id="gmFileCount" aria-live="polite"></span> · '+(GM.episodeKey?'Changes apply to this episode only.':'Choose how this collection should appear.')+'</div></div>'+
         '<button class="gm-close" aria-label="Close group editor" onclick="closeGroupModal()">&times;</button></div>';
     h+='<div class="gm-label">GROUP NAME</div><input class="gm-input" id="gmName" value="'+esc(o.name||'')+'" placeholder="e.g. The Last Story">';
-    h+='<div class="gm-label">ACTORS <span style="font-weight:500">(Actor list se — search me naam/tags milenge)</span></div>'+
+    h+='<div class="gm-label">ACTORS <span style="font-weight:500">(Search the actor list by name or tag)</span></div>'+
        '<div class="gm-chips" id="gmActorChips">'+gmChipsHtml()+'</div>'+
        '<div class="gm-actor-wrap"><input class="gm-input" id="gmActorInput" autocomplete="off" placeholder="Type an actor name, Enter to add..." oninput="gmActorSuggestDebounced()" onkeydown="gmActorKey(event)" onblur="setTimeout(gmSuggestHide,180)">'+
        '<div class="gm-suggest" id="gmActorSuggest" hidden></div></div>'+
-       '<div class="gm-label">SEARCH TAGS / CAPTION <span style="font-weight:500">(jaise file-caption — in shabdon se group search hoga)</span></div>'+
+       '<div class="gm-label">SEARCH TAGS / CAPTION <span style="font-weight:500">(Use these keywords to find the group in search)</span></div>'+
        '<input class="gm-input" id="gmCaption" value="'+esc(GM.caption||'')+'" placeholder="romantic, 2019, dual audio...">';
     if(!edit){
         h+='<div class="gm-label">ADD TO AN EXISTING GROUP <span style="font-weight:500">(optional)</span></div>'+
@@ -1073,9 +1073,9 @@ async function saveGroupModal(){
     var search=document.getElementById('gmSearch');
     if(create&&!joining&&search&&search.value.trim()){showToast('Select a destination or clear the group search.','error');return;}
     if(joining&&(!GM.pickTarget||!GM.pickConfirmed||GM.pickTarget.id!==GM.pick)){showToast('Please review and confirm the destination group.','error');return;}
-    if(!joining&&!name&&!GM.episodeKey){showToast('Group ka naam likhiye','error');return;}
-    if(create&&!joining&&GM.files.length<2){showToast('Kam se kam 2 files chunein','error');return;}
-    if(!GM.files.length){showToast('Koi file select nahi hai','error');return;}
+    if(!joining&&!name&&!GM.episodeKey){showToast('Enter a group name','error');return;}
+    if(create&&!joining&&GM.files.length<2){showToast('Select at least two files','error');return;}
+    if(!GM.files.length){showToast('Select a file','error');return;}
     var episodes=GM.type==='series'?{
         episode_order:GM.files.map(function(f){return f.file_id;}),
         episode_labels:GM.files.filter(function(f){return (f.episode_custom_label||'').trim();}).map(function(f){return {id:f.file_id,label:f.episode_custom_label.trim()};})
@@ -1114,14 +1114,14 @@ async function saveGroupModal(){
         await grpPost('/api/group/update',upd);savedAny=true;
         if(tm==='newupload'){
             if(blob){
-                showToast('Thumbnail upload ho raha hai...');
+                showToast('Uploading thumbnail…');
                 var fd=new FormData();fd.append('group_id',gid);if(GM.episodeKey)fd.append('episode',GM.episodeKey);fd.append('image',blob,'group.jpg');
                 var ur=await fetch('/api/group/upload_thumb',{method:'POST',body:fd}),ud={};
                 try{ud=await ur.json();}catch(e){}
                 if(!ur.ok||ud.error){throw new Error(ud.error||'Thumbnail upload failed');}
             }
         }
-        showToast(GM.episodeKey?'Episode saved':'Group #'+num+' save ho gaya');
+        showToast(GM.episodeKey?'Episode saved':'Group #'+num+' saved');
         gmSaveInProgress=false;closeGroupModal();
         toggleSelMode(false);
         refreshGridAfterEdit();

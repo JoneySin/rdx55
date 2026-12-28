@@ -176,7 +176,7 @@ __BRAND_CSS__
   </div>
   <div class="main">
     <div class="rg" id="results">
-      <div class="stb"><div class="sti">🔍</div><div class="stt">Search Karo</div><div>Movie ya series ka naam likhke search karo</div></div>
+      <div class="stb"><div class="sti">🔍</div><div class="stt">Search</div><div>Enter a movie or series title to search.</div></div>
     </div>
     <div class="pg" id="pgBox">
       <button class="pb2" id="pBtn" onclick="prev()">◀ Prev</button>
@@ -317,7 +317,7 @@ function showErr(type,extra=''){
 function thumbErr(id){
   let b=Q1('#pb-'+id);if(!b||b.querySelector('.te'))return;
   let overlay=document.createElement('div');overlay.className='te';
-  overlay.innerHTML=`<span>Thumbnail load nahi hua</span><button class="rb" onclick="event.stopPropagation();retryThumb('${id}')">🔄 Retry</button>`;
+  overlay.innerHTML=`<span>Could not load thumbnail</span><button class="rb" onclick="event.stopPropagation();retryThumb('${id}')">🔄 Retry</button>`;
   b.appendChild(overlay);
 }
 let miniThumbObserver=null;
@@ -371,7 +371,7 @@ async function doSearch(off,allowEmpty){
   clearTimeout(qLiveTimer);
   let q=Q1('#q').value.trim();
   miniClear.hidden=!q;
-  if(!q && !allowEmpty)return toast('Kuch likho pehle!');
+  if(!q && !allowEmpty)return toast('Enter a search term.');
   if(!ID)return showErr('init');
   const url=`/api/search?q=${encodeURIComponent(q)}&offset=${off}&col=${curCol}&mode=${pMode}`;
   if(activeSearch&&activeSearch.url===url)return;
@@ -399,7 +399,7 @@ async function doSearch(off,allowEmpty){
     if(myReq!==searchReqId)return;
     if(d.error){return showErr(d.error.includes('Unauthorized')?'auth':d.error.includes('fast')?'rate':'generic',d.error);}
     if(!d.results?.length){
-      state('#results','#pgBox','🔎', q?'Kuch nahi mila':'Abhi tak koi file nahi', q?`"${esc(q)}" ke liye koi result nahi`:'');
+      state('#results','#pgBox','🔎', q?'No results found':'No files yet', q?`No matches for "${esc(q)}"`:'');
       return;
     }
     let h='';
@@ -413,7 +413,7 @@ async function doSearch(off,allowEmpty){
     Q1('#pgInfo').textContent='Page '+curPage;
     window.scrollTo({top:0,behavior:'smooth'});
   }catch(e){
-    if(myReq===searchReqId && !controller.signal.aborted)showErr('generic','Connection fail. Dobara try karo.');
+    if(myReq===searchReqId && !controller.signal.aborted)showErr('generic','Connection failed. Please try again.');
   }finally{
     clearTimeout(loadTimer);
     if(activeSearch===controller){activeSearch=null;qWrap.classList.remove('loading');Q1('#results').setAttribute('aria-busy','false');}

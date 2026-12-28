@@ -2788,7 +2788,7 @@ async def stop_group_scan():
 
 async def _scan_all_groups():
     st = SCAN_STATE
-    st.update(running=True, phase="groups load ho rahe hain", scanned=0, total=0, created=0,
+    st.update(running=True, phase="Loading saved groups", scanned=0, total=0, created=0,
               added=0, skipped_big=0, skipped_keys=[], fixed_marks=0, existing_groups=0,
               multi_buckets=0, error="", started=time.time(), finished=0)
     try:
@@ -2803,7 +2803,7 @@ async def _scan_all_groups():
             except Exception:
                 pass
 
-        st["phase"] = "files scan ho rahi hain"
+        st["phase"] = "Scanning files"
         canonical, runtimes, locations = {}, defaultdict(set), defaultdict(list)
         excluded_ids, fix_set, fix_unset = set(), defaultdict(list), defaultdict(list)
         projection = {"file_name": 1, "duration": 1, "duration_seconds": 1,
@@ -2838,7 +2838,7 @@ async def _scan_all_groups():
             row["duration_seconds"] = next(iter(values)) if len(values) == 1 else 0
             row["duration"] = row["duration_seconds"]
 
-        st["phase"] = "groups tay ho rahe hain"
+        st["phase"] = "Matching files into groups"
         key_groups = defaultdict(list)
         upgrades = []
         for group in existing:
@@ -2911,7 +2911,7 @@ async def _scan_all_groups():
                 if len(st["skipped_keys"]) < 20:
                     st["skipped_keys"].append(f"{key} ({len(rows)} files)")
 
-        st["phase"] = "groups DB me save ho rahe hain"
+        st["phase"] = "Saving groups"
         batch, batch_size = [], 0
 
         async def save_batch(cards):
@@ -2934,7 +2934,7 @@ async def _scan_all_groups():
         if batch:
             await save_batch(batch)
 
-        st["phase"] = "files par group_id mark ho raha hai"
+        st["phase"] = "Updating group IDs for files"
         async with _AUTO_GROUP_LOCK:
             live_members = {}
             gids = list({gid for _, gid in fix_set})
@@ -3230,17 +3230,17 @@ async def api_group_save(req):
         if not isinstance(requested_type, str) or requested_type not in GROUP_TYPES:
             return web.json_response({"error": "Choose quality or series."}, status=400, dumps=fast_json)
         if not file_ids:
-            return web.json_response({"error": "Koi file select nahi hai!"}, status=400, dumps=fast_json)
+            return web.json_response({"error": "Select a file."}, status=400, dumps=fast_json)
 
         target = await groups.find_one({"_id": gid}) if gid else None
         if gid and not target:
-            return web.json_response({"error": "Group nahi mila!"}, status=404, dumps=fast_json)
+            return web.json_response({"error": "Group not found."}, status=404, dumps=fast_json)
         if target:
             preview_error = _check_group_preview(data, target)
             if preview_error is not None:
                 return preview_error
         if not gid and not name:
-            return web.json_response({"error": "Group ka naam likhiye!"}, status=400, dumps=fast_json)
+            return web.json_response({"error": "Enter a group name."}, status=400, dumps=fast_json)
         if not gid and len(file_ids) < 2:
             return web.json_response({"error": "A group needs at least 2 distinct files."}, status=400, dumps=fast_json)
         try:
@@ -3348,7 +3348,7 @@ async def api_group_update(req):
         gid = str(data.get("group_id") or "").strip()
         g = await groups.find_one({"_id": gid})
         if not g:
-            return web.json_response({"error": "Group nahi mila!"}, status=404, dumps=fast_json)
+            return web.json_response({"error": "Group not found."}, status=404, dumps=fast_json)
         if "rename_episode" in data:
             change = data["rename_episode"]
             if group_type(g) != "series" or not isinstance(change, dict) or not change.get("key"):
@@ -3404,7 +3404,7 @@ async def api_group_update(req):
         if "name" in data:
             nm = str(data.get("name") or "").strip()[:200]
             if not nm:
-                return web.json_response({"error": "Group ka naam khali nahi ho sakta!"}, status=400, dumps=fast_json)
+                return web.json_response({"error": "Group name cannot be empty."}, status=400, dumps=fast_json)
             upd["name"] = nm
         if "actors" in data or "caption" in data:
             try:
@@ -3472,7 +3472,7 @@ async def api_group_remove_file(req):
             return web.json_response({"error": "Missing inputs!"}, status=400, dumps=fast_json)
         g = await groups.find_one({"_id": gid})
         if not g:
-            return web.json_response({"error": "Group nahi mila!"}, status=404, dumps=fast_json)
+            return web.json_response({"error": "Group not found."}, status=404, dumps=fast_json)
         if fid not in (g.get("file_ids") or []):
             return web.json_response({"error": "File is not in this group."}, status=400, dumps=fast_json)
         upd = {"$pull": {"file_ids": fid, "files": {"id": fid},
@@ -3503,7 +3503,7 @@ async def api_group_delete(req):
         async with _AUTO_GROUP_LOCK:
             old = await groups.find_one({"_id": gid}, {"file_ids": 1})
             if not old:
-                return web.json_response({"error": "Group nahi mila!"}, status=404, dumps=fast_json)
+                return web.json_response({"error": "Group not found."}, status=404, dumps=fast_json)
             await _mark_files(old.get("file_ids", []), "", expected_gid=gid, suppress_auto=True, strict=True)
             await groups.delete_one({"_id": gid})
         thumb_cache.pop(f"g:{gid}", None)
@@ -3523,15 +3523,15 @@ async def api_group_merge(req):
         src_id = str(data.get("source") or "").strip()
         tgt_id = str(data.get("target") or "").strip().lstrip("#")
         if not src_id or not tgt_id:
-            return web.json_response({"error": "Group number likhiye!"}, status=400, dumps=fast_json)
+            return web.json_response({"error": "Enter a group number."}, status=400, dumps=fast_json)
         if src_id == tgt_id:
-            return web.json_response({"error": "Same group me merge nahi ho sakta!"}, status=400, dumps=fast_json)
+            return web.json_response({"error": "A group cannot be merged with itself."}, status=400, dumps=fast_json)
         src = await groups.find_one({"_id": src_id})
         tgt = await groups.find_one({"_id": tgt_id})
         if not src:
-            return web.json_response({"error": "Source group nahi mila!"}, status=404, dumps=fast_json)
+            return web.json_response({"error": "Source group not found."}, status=404, dumps=fast_json)
         if not tgt:
-            return web.json_response({"error": f"Group #{tgt_id} nahi mila!"}, status=404, dumps=fast_json)
+            return web.json_response({"error": f"Group #{tgt_id} not found."}, status=404, dumps=fast_json)
         preview_error = _check_group_preview(data, tgt)
         if preview_error is not None:
             return preview_error
@@ -3599,7 +3599,7 @@ async def api_group_upload_thumb(req):
                 row["episode_detected_label"] == episode for row in await _episode_rows(group))):
             return _target_changed_response()
         if not group:
-            return web.json_response({"error": "Group nahi mila!"}, status=404, dumps=fast_json)
+            return web.json_response({"error": "Group not found."}, status=404, dumps=fast_json)
 
         with io.BytesIO(image_bytes) as buf:
             buf.name = "group_poster.jpg"

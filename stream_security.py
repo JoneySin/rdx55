@@ -32,8 +32,8 @@ def _key():
     if _KEY is _FALLBACK_KEY and not _fallback_warned:
         _fallback_warned = True
         _logger.warning(
-            "⚠️ stream signing key abhi ephemeral hai (init_secret call nahi hua) "
-            "— restart par links tootenge")
+            "⚠️ Using a temporary stream signing key because init_secret was not called. "
+            "Links will expire on restart.")
     return _KEY
 
 
