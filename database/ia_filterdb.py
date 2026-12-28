@@ -158,43 +158,50 @@ RECENT_ORDER = [("added_on", -1), ("_id", -1)]
 RECYCLE_ORDER = [("deleted_at", -1), ("_id", -1)]
 
 
-async def _ensure_index(collection, keys, name, **options):
-    # A conflicting legacy index must not prevent unrelated indexes from being built.
-    try:
-        await collection.create_index(keys, name=name, **options)
-    except Exception as exc:
-        logger.warning("Index %s on %s unavailable: %s", name, collection.name, exc)
-
-
 async def ensure_indexes():
+    failed = []
+    async def ensure(collection, keys, name, **options):
+        try:
+            if options.get("default_language") == "none":
+                # Preserve existing language semantics. Never drop a live search index.
+                existing = (await collection.index_information()).get(name, {})
+                if existing.get("default_language") == "english":
+                    options["default_language"] = "english"
+                    logger.info("Keeping existing English text index %s", name)
+            await collection.create_index(keys, name=name, **options)
+        except Exception as exc:
+            failed.append(name)
+            logger.warning("Index %s on %s unavailable: %s", name, collection.name, exc)
+
     text_keys = [("file_name", "text")]
     if USE_CAPTION_FILTER:
         text_keys.append(("caption", "text"))
     for name, col in FILE_COLLECTIONS.items():
-        await _ensure_index(col, text_keys, f"{name}_text", default_language="none")
-        await _ensure_index(col, "file_name", f"{name}_filename_idx")
-        await _ensure_index(col, RECENT_ORDER, f"{name}_recent_idx")
-        await _ensure_index(col, "group_id", f"{name}_group_idx", sparse=True)
+        await ensure(col, text_keys, f"{name}_text", default_language="none")
+        await ensure(col, "file_name", f"{name}_filename_idx")
+        await ensure(col, RECENT_ORDER, f"{name}_recent_idx")
+        await ensure(col, "group_id", f"{name}_group_idx", sparse=True)
 
-    await _ensure_index(db["Playlists"], [("updated_at", -1), ("_id", -1)], "playlist_recent_idx")
+    await ensure(db["Playlists"], [("updated_at", -1), ("_id", -1)], "playlist_recent_idx")
     for catalog in (actors, posts):
-        await _ensure_index(catalog, [("created_at", -1), ("_id", -1)], "catalog_recent_idx")
-    await _ensure_index(actors, [("name", "text")], "actors_name_text", default_language="none")
+        await ensure(catalog, [("created_at", -1), ("_id", -1)], "catalog_recent_idx")
+    await ensure(actors, [("name", "text")], "actors_name_text", default_language="none")
     for old in ("groups_members_idx", "groups_name_idx"):
         try:
             await db["Groups"].drop_index(old)
         except Exception:
             pass
-    await _ensure_index(groups, "file_ids", "qg_file_ids_idx")
-    await _ensure_index(groups, "auto_keys", "qg_autokeys_idx")
-    await _ensure_index(groups, "name", "qg_name_idx")
-    await _ensure_index(groups, [("name", "text"), ("files.name", "text")], "qg_text_idx", default_language="none")
-    await _ensure_index(groups, [("updated_at", -1), ("_id", -1)], "qg_recent_idx")
-    await _ensure_index(group_search_cursors, "expires_at", "group_search_cursor_ttl", expireAfterSeconds=0)
-    await _ensure_index(recycle_bin, [("source_col", 1), ("file_id", 1)], "recycle_file_idx", unique=True)
-    await _ensure_index(recycle_bin, RECYCLE_ORDER, "recycle_recent_idx")
-    await _ensure_index(recycle_bin, [("source_col", 1), *RECYCLE_ORDER], "recycle_source_recent_idx")
-    await _ensure_index(posts, [("title", "text"), ("tags", "text")], "posts_search_idx", default_language="none")
+    await ensure(groups, "file_ids", "qg_file_ids_idx")
+    await ensure(groups, "auto_keys", "qg_autokeys_idx")
+    await ensure(groups, "name", "qg_name_idx")
+    await ensure(groups, [("name", "text"), ("files.name", "text")], "qg_text_idx", default_language="none")
+    await ensure(groups, [("updated_at", -1), ("_id", -1)], "qg_recent_idx")
+    await ensure(group_search_cursors, "expires_at", "group_search_cursor_ttl", expireAfterSeconds=0)
+    await ensure(recycle_bin, [("source_col", 1), ("file_id", 1)], "recycle_file_idx", unique=True)
+    await ensure(recycle_bin, RECYCLE_ORDER, "recycle_recent_idx")
+    await ensure(recycle_bin, [("source_col", 1), *RECYCLE_ORDER], "recycle_source_recent_idx")
+    await ensure(posts, [("title", "text"), ("tags", "text")], "posts_search_idx", default_language="none")
+    return failed
 
 
 async def db_count_documents():

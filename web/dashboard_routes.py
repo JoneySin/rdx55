@@ -144,7 +144,7 @@ body.light .grp-card.open .grp-open-title{color:#d40813;background:rgba(229,9,20
 .sel-bar button:hover,.gm-btn:hover{background:var(--accent-hover)}
 .sel-bar button.alt,.sel-bar button.sel-scan,.gm-btn.alt{background:var(--bg4);color:var(--text);border:1px solid var(--border)}
 .sel-bar button.alt:hover,.sel-bar button.sel-scan:hover,.gm-btn.alt:hover{background:var(--bg3);border-color:var(--accent);color:var(--accent)}
-.sel-fab{position:fixed;right:16px;bottom:18px;z-index:140;background:var(--accent);color:#fff;border:none;border-radius:999px;padding:11px 16px;font-size:12px;font-weight:800;cursor:pointer;box-shadow:0 6px 20px rgba(229,9,20,.45)}
+.sel-fab{flex:none;width:42px;height:42px;background:var(--bg3);color:var(--text);border:1px solid var(--border);border-radius:8px;font:inherit;font-size:13px;cursor:pointer}.sel-fab:hover{border-color:var(--accent)}@media(max-width:767px){.sel-fab span{display:none}}
 .gm-card{max-width:620px!important;padding:24px!important}
 .gm-saving .gm-card{pointer-events:none}
 .gm-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
@@ -302,7 +302,7 @@ function groupHtml(g){
     var poster='';
     if(pMode!=='none'){
         poster='<div class="poster-box">'+
-            (g.tg_thumb?'<img src="'+g.tg_thumb+'" class="fc-poster" onload="this.classList.add(\\'loaded\\')" onerror="this.style.display=\\'none\\'" loading="lazy" decoding="async">':'')+
+            (g.tg_thumb?'<img src="'+g.tg_thumb+'" class="fc-poster" onerror="this.style.display=\\'none\\'" loading="lazy" decoding="async">':'')+
             '<div class="poster-top">'+idChip+badge+dur+pill+'</div>'+
             '<div class="grp-bottom">'+chips+'</div>'+
             '<button type="button" class="group-poster-trigger" aria-label="'+(canManage?'Show group editing options':'Open group')+'" aria-expanded="'+(!canManage&&open?'true':'false')+'" onclick="grpPoster(this,event)"></button>'+
@@ -317,7 +317,7 @@ function groupHtml(g){
     var textCard=canManage&&pMode==='none';
     var textCardClick=textCard?' onclick="textGroupClick(this,event)"':'';
     var headControl=textCard?' data-text-trigger role="button" tabindex="0" aria-label="Show group editing options" aria-expanded="false" onkeydown="textGroupKey(this.closest(\\'.grp-card\\'),event)"':' role="button" tabindex="0" aria-label="Collapse group" onclick="toggleGroup(this.parentNode)" onkeydown="if(event.target===this &amp;&amp; (event.key===\\'Enter\\' || event.key===\\' \\')){event.preventDefault();toggleGroup(this.parentNode)}"';
-    return '<div class="grp-card card-enter'+open+'" data-gk="'+g.key+'"'+textCardClick+'>'+
+    return '<div class="grp-card'+open+'" data-gk="'+g.key+'"'+textCardClick+'>'+
         '<div class="grp-master">'+poster+
             '<div class="grp-body"><button type="button" class="grp-title grp-title-button" aria-expanded="'+(open?'true':'false')+'" aria-controls="gv-'+esc(g.key)+'" onclick="event.stopPropagation();toggleGroup(this.closest(\\'.grp-card\\'))">'+g.title+'</button>'+textInfo+'</div>'+
         '</div>'+
@@ -396,9 +396,9 @@ function renderSelBar(){
     if(!isAdminView){if(bar)bar.remove();if(fab)fab.remove();return;}
     if(typeof hideSelFab!=='undefined'&&hideSelFab){if(fab)fab.remove();}
     else{
-        if(!fab){fab=document.createElement('button');fab.id='selFab';fab.className='sel-fab';fab.onclick=function(){toggleSelMode();};(document.querySelector('.library-head')||document.body).appendChild(fab);}
+        if(!fab){fab=document.createElement('button');fab.id='selFab';fab.className='sel-fab';fab.onclick=function(){toggleSelMode();};(document.querySelector('.home-search-panel .search-row2')||document.body).appendChild(fab);}
         fab.style.display=selMode?'none':'block';
-        fab.innerHTML='&#9745; Group Mode';
+        fab.title='Group Mode';fab.setAttribute('aria-label','Group Mode');fab.innerHTML='&#9745;<span> Group Mode</span>';
     }
     if(!selMode){if(bar)bar.remove();return;}
     if(!bar){bar=document.createElement('div');bar.id='selBar';bar.className='sel-bar';document.body.appendChild(bar);}
@@ -1079,8 +1079,9 @@ async function doSearch(o,allowEmpty,fresh){
         });
         resDiv.className='res-grid mode-'+pMode+(selMode?' sel-mode':'');
         resDiv.innerHTML=h;
+    animateLibrary(resDiv);
         renderSelBar();
-        staggerCards(resDiv);
+
         nextOff=d.next_offset;
         document.getElementById('pageBox').style.display='flex';
         document.getElementById('pBtn').disabled=(o===0);
@@ -1165,7 +1166,6 @@ _SEL_NONE = ' selected' if DEFAULT_MEDIA_MODE == 'none' else ''
 
 SEARCH_ZONE = (
     '<div class="search-zone">'
-      '<div class="library-head"><h1 class="library-title"><span>My library</span></h1></div>'
       '<div class="search-box home-search-panel">'
         '<div class="search-row1">'
             '<div class="search-wrap" id="qWrap">'

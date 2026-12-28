@@ -293,7 +293,7 @@ class Bot(Client):
         # FloodWait cannot block database initialization or the web app.
         self._command_menu_task = asyncio.create_task(sync_command_menu(self))
 
-        await ensure_indexes()
+        failed_indexes = await ensure_indexes()
         await db._ensure_indexes()
         try:
             await load_send_all_setting()
@@ -307,7 +307,10 @@ class Bot(Client):
             await init_secret()
         except Exception as e:
             logger.error(f"Stream secret load failed: {e}")
-        logger.info("✅ Database Connections & Indexes Fully Synced")
+        if failed_indexes:
+            logger.warning("Database started with index errors: %s", ", ".join(failed_indexes))
+        else:
+            logger.info("Database startup checks complete")
 
         try:
             if await master_needs_backfill():

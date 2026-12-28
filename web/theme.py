@@ -19,27 +19,24 @@ html.light, body.light {
   --surface-shadow:0 10px 26px rgba(0,0,0,.08); --focus-ring:rgba(229,9,20,.18);
 }
 
-/* A CSS film ribbon keeps the library header independent of remote posters. */
-.library-title{
-  position:relative;isolation:isolate;overflow:hidden;display:flex;align-items:center;
-  height:clamp(76px,9vw,112px);margin:0 0 12px;border-radius:12px;
-  padding:0 clamp(18px,3vw,44px);color:#fff;font-size:clamp(26px,3.3vw,46px);
-  font-weight:900;letter-spacing:-.045em;line-height:1.1;
-  background:linear-gradient(105deg,#16161c 15%,#320912 66%,#100d13);
+@keyframes cardEnter{
+  0%  {opacity:0;transform:translateY(36px) scale(0.93)}
+  55% {opacity:1;transform:translateY(-5px) scale(1.015)}
+  75% {transform:translateY(2px) scale(0.998)}
+  100%{opacity:1;transform:translateY(0) scale(1)}
 }
-.library-title:before,.library-title:after{
-  content:"";position:absolute;z-index:-1;pointer-events:none;
+.card-enter{opacity:0}
+.card-enter.card-visible{animation:cardEnter .6s cubic-bezier(.34,1.2,.64,1) forwards}
+@keyframes libraryEnter{
+  0%{opacity:0;transform:translateY(24px) scale(.96)}
+  62%{opacity:1;transform:translateY(-3px) scale(1.006)}
+  83%{transform:translateY(1px) scale(.999)}
+  100%{opacity:1;transform:none}
 }
-.library-title:before{
-  inset:-70% -10% -90% 36%;transform:skewX(-27deg);
-  background:linear-gradient(90deg,transparent 5%,#740213 28%,#e4081c 28%,#45000a 39%,#ff1829 55%,#8c000e 55%,#240209 73%,#d90719 73%,#400611 90%);
-  mask-image:linear-gradient(90deg,transparent,#000 44%,#000 80%,transparent);
-}
-.library-title:after{
-  inset:0;background:linear-gradient(10deg,#0a090d66,transparent 60%),repeating-linear-gradient(115deg,transparent 0 5px,#ffb0b00b 5px 6px);
-}
-.library-title span{display:flex;align-items:center;gap:.42em}
-.library-title span:before{content:"";width:.13em;height:.88em;background:#ff2031;border-radius:2px}
+#results>.card-enter.card-visible{animation:libraryEnter .48s cubic-bezier(.22,.72,.32,1) both}
+@media(prefers-reduced-motion:reduce){.card-enter{opacity:1}.card-enter.card-visible,#results>.card-enter.card-visible{animation:none}}
+
+
 #qWrap:before{content:"";flex:none;width:17px;height:17px;background:var(--muted);
   mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.3' stroke-linecap='round'%3E%3Ccircle cx='10' cy='10' r='7'/%3E%3Cpath d='m15 15 6 6'/%3E%3C/svg%3E") center/contain no-repeat}
 #qWrap:focus-within:before{background:var(--accent)}
@@ -91,13 +88,14 @@ WEB_SKIN = r'''
 ''' + FOCUS_STYLE + r'''
 @media(prefers-reduced-motion:reduce){.topbar,.theme-btn,.sidebar,.sidebar.open,.ham-line,.sb-logout,.file-card,.act-card{transition:none}.sb-link,.sb-footer,.sidebar.open .sb-link,.sidebar.open .sb-footer{transition:none!important}}
 
-.library-head{position:relative}
-.library-head .sel-fab{position:absolute;right:12px;bottom:50%;transform:translateY(50%);z-index:1;
-  border:1px solid #ffffff55;background:#100b10c9;border-radius:8px;padding:11px 12px;box-shadow:none}
-.library-head .sel-fab:hover{background:#201319}
-@media(max-width:359px){.library-head .sel-fab{font-size:11px;padding:10px 7px}.library-head .library-title{font-size:22px;padding-left:12px}}
+@media(min-width:768px){
+  .home-search-panel:has(.sel-fab:not([style*="display: none"])){
+    grid-template-columns:repeat(3,minmax(0,1fr)) auto;
+    grid-template-areas:'search search search search' 'group collection mode select'}
+  .home-search-panel .sel-fab{grid-area:select;width:auto;padding:0 14px}
+}
 #results.mode-none .grp-chip i{color:inherit}
-.search-zone:has(.library-title){padding-inline:clamp(14px,4vw,50px);padding-bottom:12px}
+.search-zone{padding-inline:clamp(14px,4vw,50px);padding-bottom:12px}
 .search-zone .home-search-panel{padding:12px}
 .home-search-panel :is(.search-wrap,.cdd-wrap){min-height:42px;border-radius:8px}
 .home-search-panel .gf-wrap{box-shadow:none}
@@ -120,7 +118,7 @@ WEB_SKIN = r'''
 @media(min-width:600px) and (max-width:899px){#results.res-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(hover:hover) and (prefers-reduced-motion:no-preference){
   #results :is(.file-card,.grp-card,.fc):hover{border-color:#e50914;box-shadow:0 8px 24px #0003}
-  #results :is(.fc-poster,.fp){transition:transform .32s ease,opacity .3s}
+  #results :is(.fc-poster,.fp){transition:transform .32s ease}
   #results :is(.poster-box,.pb):hover :is(.fc-poster,.fp){transform:scale(1.04)}
 }
 '''
@@ -131,11 +129,9 @@ MINI_SKIN = r'''
 .sw:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--focus-ring)}
 .cm{box-shadow:var(--surface-shadow)}
 .fc:hover{box-shadow:0 14px 28px rgba(0,0,0,.3)}
-.sh,.pb{animation:shimmer 1.5s infinite linear;background:linear-gradient(90deg,var(--bg3),var(--bg4),var(--bg3));background-size:200% 100%}
 ''' + FOCUS_STYLE + r'''
-@media(prefers-reduced-motion:reduce){.ce{opacity:1}.ce.cv{animation:none}.fc,.fp{transition:none}}
+@media(prefers-reduced-motion:reduce){.fc,.fp{transition:none}}
 
-.sz .library-title{height:62px;font-size:25px;margin-bottom:10px}
 .sz :is(.sw,.cb){border-radius:9px;min-height:42px;box-shadow:none}
 .sz .si{min-width:0;font-size:16px}
 .main .rg{gap:12px}
@@ -144,7 +140,6 @@ MINI_SKIN = r'''
 .rg.mn .fc{display:flex;flex-direction:column}
 .rg.mn .fb{order:-1;padding:12px 12px 4px}
 .rg.mn .ti{padding:6px 12px 12px}
-@media(prefers-reduced-motion:reduce){.sh,.pb{animation:none}}
 '''
 
 WATCH_SKIN = r'''

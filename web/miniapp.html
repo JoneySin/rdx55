@@ -72,12 +72,10 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--txt);min-
 }
 
 
-@keyframes shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
 
 
 .pb{position:relative;padding-top:56.25%;overflow:hidden}
-.fp{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .3s}
-.fp.on{opacity:1}
+.fp{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .pt{position:absolute;top:0;left:0;right:0;z-index:2;display:flex;align-items:center;align-content:flex-start;flex-wrap:wrap;gap:5px;padding:7px 8px}
 .tc{background:#202127;color:#fff;border-radius:5px;padding:2px 7px;font-size:10px;font-weight:800;letter-spacing:.8px;border:1px solid rgba(255,255,255,.14)}
 .sc{background:#202127;color:#e0e0e0;border-radius:5px;padding:2px 7px;font-size:10px;font-weight:600;border:1px solid rgba(255,255,255,.08)}
@@ -133,9 +131,6 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--txt);min-
 
 
 
-@keyframes cardEnter{0%{opacity:0;transform:translateY(36px) scale(.93)}55%{opacity:1;transform:translateY(-5px) scale(1.015)}75%{transform:translateY(2px) scale(.998)}100%{opacity:1;transform:translateY(0) scale(1)}}
-.ce{opacity:0}
-.ce.cv{animation:cardEnter .6s cubic-bezier(.34,1.2,.64,1) forwards}
 
 
 .toast{position:fixed;bottom:68px;left:50%;transform:translateX(-50%) translateY(100px);background:var(--ac);color:#fff;padding:10px 22px;border-radius:30px;font-weight:700;font-size:13px;transition:.3s;z-index:100001;white-space:nowrap;box-shadow:0 4px 15px rgba(0,0,0,.4);border:1px solid rgba(255,255,255,.1);pointer-events:none}
@@ -157,7 +152,6 @@ __BRAND_CSS__
 
 
   <div class="sz">
-    <h1 class="library-title"><span>My library</span></h1>
     <div class="sr">
       <div class="sw" id="qWrap"><input type="text" id="q" aria-label="Search library" class="si" placeholder="Titles, genres, people…" enterkeyhint="search"><button type="button" id="miniClear" aria-label="Clear search" hidden>×</button><span class="ssp" id="qSpinner"></span></div>
     </div>
@@ -242,24 +236,6 @@ function state(grid,pgId,icon,title,msg=''){
   Q1(grid).innerHTML=`<div class="stb"><div class="sti">${icon}</div><div class="stt">${title}</div><div>${msg}</div></div>`;
   Q1(pgId).style.display='none';
 }
-function stagger(el){
-  let cards=Q('.ce',el),seen=0;
-  if(!cards.length)return;
-  if(typeof IntersectionObserver!=='function'){cards.forEach(c=>c.classList.remove('ce'));return;}
-  let obs=new IntersectionObserver(en=>{
-    en.forEach(e=>{
-      if(!e.isIntersecting)return;
-      let c=e.target,d=Math.min(seen++,10)*.08;
-      c.style.animationDelay=d+'s';
-      c.classList.add('cv');
-      setTimeout(()=>{c.classList.remove('ce','cv');c.style.animationDelay='';},600+d*1000);
-      obs.unobserve(c);
-    });
-  },{threshold:.08});
-  cards.forEach(c=>obs.observe(c));
-}
-
-
 function tCdd(id){
   let btn=Q1('#cb'+id),menu=Q1('#cm'+id),open=menu.classList.contains('open');
   Q('.cm').forEach(m=>m.classList.remove('open'));
@@ -354,7 +330,7 @@ function resetMiniThumbnails(){
   Q('#results img.fp').forEach(img=>{if(img._fetchController)img._fetchController.abort();releaseMiniBlob(img);});
 }
 function miniThumbLoaded(img){
-  img.classList.add('on');
+
   releaseMiniBlob(img);
 }
 function miniThumbFailed(img){
@@ -389,7 +365,6 @@ function loadMiniThumbnails(container){
 function retryThumb(id){
   let b=Q1('#pb-'+id),img=b&&b.querySelector('.fp');if(!img)return;
   let overlay=b.querySelector('.te');if(overlay)overlay.remove();
-  img.classList.remove('on');
   loadMiniThumb(img,'/api/thumb?file_id='+encodeURIComponent(id)+'&col='+encodeURIComponent(img.dataset.col||'primary')+'&retry=true&t='+Date.now());
 }
 
@@ -429,7 +404,8 @@ async function doSearch(off,allowEmpty){
     let h='';
     const files=Object.create(null);
     d.results.forEach(f=>{ files[f.file_id]=f; h+=renderMediaFile(f,pMode,{mini:true,playlist:!!d.is_admin}); });
-    let res=Q1('#results');resetMiniThumbnails();miniMediaFiles=files;res.innerHTML=h;stagger(res);loadMiniThumbnails(res);
+    let res=Q1('#results');resetMiniThumbnails();miniMediaFiles=files;res.innerHTML=h;loadMiniThumbnails(res);
+    animateLibrary(res);
     nextOff=d.next_offset;
     let pb=Q1('#pgBox');pb.style.display='flex';
     Q1('#pBtn').disabled=!off;Q1('#nBtn').disabled=!nextOff;

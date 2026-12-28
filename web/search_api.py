@@ -19,6 +19,7 @@ from datetime import datetime, timedelta
 from functools import wraps
 from lru import LRU
 from aiohttp import web
+from pyrogram.errors import FloodWait
 from pymongo import ReturnDocument, UpdateMany
 from pymongo.errors import DuplicateKeyError
 
@@ -84,6 +85,30 @@ def _invalidate_search_caches():
     _SIB_CACHE.clear()
     invalidate_group_tag_cache()
 
+class _ThumbnailSender:
+    """Serialize sends per storage chat, leaving saved downloads independent."""
+    def __init__(self):
+        self.lock = asyncio.Lock()
+        self.ready = 0.0
+
+    async def send(self, method, **kwargs):
+        async with self.lock:
+            for attempt in range(2):
+                delay = self.ready - time.monotonic()
+                if delay > 0:
+                    await asyncio.sleep(delay)
+                self.ready = time.monotonic() + 1.0
+                try:
+                    return await method(**kwargs)
+                except FloodWait as exc:
+                    self.ready = max(self.ready, time.monotonic() + exc.value)
+                    if attempt or exc.value > 15:
+                        raise
+
+
+_thumb_senders = {chat: _ThumbnailSender() for chat in {BIN_CHANNEL, MEDIA_STORAGE_CHANNEL}}
+
+
 async def _get_or_fetch_thumb(fid, col_name="primary", is_retry=False, version=""):
     cache_key = f"{col_name}:{fid}" + (f":{version[:100]}" if version else "")
 
@@ -115,7 +140,7 @@ async def _get_or_fetch_thumb(fid, col_name="primary", is_retry=False, version="
                 thumb_cache[cache_key] = "NO_THUMB"
                 return None
 
-            if existing and existing.get("thumb_url", "").startswith("TG_ID:"):
+            if existing and (existing.get("thumb_url") or "").startswith("TG_ID:"):
                 saved_thumb_id = existing["thumb_url"].replace("TG_ID:", "")
                 try:
                     file_data = await temp.BOT.download_media(saved_thumb_id, in_memory=True)
@@ -129,9 +154,12 @@ async def _get_or_fetch_thumb(fid, col_name="primary", is_retry=False, version="
                         or existing.get("thumb_admin_set") is True):
                     return None
 
-            for _ in range(5):
+            for attempt in range(2):
+                msg = None
                 try:
-                    msg = await temp.BOT.send_cached_media(chat_id=BIN_CHANNEL, file_id=(existing or {}).get("file_ref") or fid)
+                    msg = await _thumb_senders[BIN_CHANNEL].send(
+                        temp.BOT.send_cached_media, chat_id=BIN_CHANNEL, file_id=existing.get("file_ref") or fid
+                    )
                     thumb_id = None
 
                     await db.add_to_delete_queue(BIN_CHANNEL, msg.id, 5)
@@ -151,7 +179,8 @@ async def _get_or_fetch_thumb(fid, col_name="primary", is_retry=False, version="
                             try:
                                 with io.BytesIO(img_bytes) as photo_buf:
                                     photo_buf.name = f"thumb_{fid}.jpg"
-                                    uploaded = await temp.BOT.send_photo(
+                                    uploaded = await _thumb_senders[MEDIA_STORAGE_CHANNEL].send(
+                                        temp.BOT.send_photo,
                                         chat_id=MEDIA_STORAGE_CHANNEL, photo=photo_buf
                                     )
                                 photo_obj = getattr(uploaded, "photo", None)
@@ -182,15 +211,15 @@ async def _get_or_fetch_thumb(fid, col_name="primary", is_retry=False, version="
                         thumb_cache[cache_key] = "NO_THUMB"
                         return None
 
-                except Exception as e:
-                    err_text = str(e)
-                    if "FLOOD_WAIT" in err_text or "420" in err_text:
-                        match = re.search(r'wait of (\d+) second', err_text)
-                        wait_time = int(match.group(1)) if match else 20
-                        await asyncio.sleep(wait_time + 2)
-                        continue
-                    await asyncio.sleep(2)
-                    continue
+                except FloodWait as exc:
+                    logger.info("Thumbnail deferred for Telegram cooldown (%ss)", exc.value)
+                    return None
+                except Exception:
+                    # Never send the same media again for a failed DB update.
+                    if msg is not None or attempt:
+                        logger.warning("Thumbnail extraction failed", exc_info=True)
+                        return thumb_cache.get(cache_key)
+                    await asyncio.sleep(1)
 
             return None
 
@@ -341,7 +370,8 @@ async def bg_prefetch_worker(tg_id, q, col, mode, prefetch_offset, lim):
             if mode != "none":
                 warmup_docs = docs if tg_id in ADMINS else docs[:5]
                 for doc in warmup_docs:
-                    _warm_thumbnail(doc, epoch)
+                    if (doc.get("thumb_url") or "").startswith("TG_ID:"):
+                        _warm_thumbnail(doc, epoch)
 
     except Exception as e:
         logger.error(f"❌ Prefetch worker execution failed: {e}")

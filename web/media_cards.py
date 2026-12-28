@@ -1,5 +1,51 @@
 MEDIA_CARD_JS = r'''
 
+function staggerCards(container,onReveal){
+    var cards=container.querySelectorAll('.card-enter');
+    if(!cards.length) return null;
+    function showImmediately(){
+        cards.forEach(function(c){
+            c.classList.remove('card-enter','card-visible');c.style.animationDelay='';
+            if(typeof onReveal==='function')onReveal(c);
+        });
+    }
+    if(typeof window.IntersectionObserver!=='function'||
+       (typeof window.matchMedia==='function'&&window.matchMedia('(prefers-reduced-motion: reduce)').matches)){
+        showImmediately();return null;
+    }
+    var library = container.id === 'results';
+    var obs;
+    try{
+        obs=new window.IntersectionObserver(function(entries){
+            var seen=0;
+            entries.forEach(function(entry){
+                if(!entry.isIntersecting) return;
+                var c=entry.target;
+                var delay=library ? Math.min(seen,5)*0.045 : Math.min(seen,10)*0.08;
+                seen++;
+                c.style.animationDelay=delay+'s';
+                c.classList.add('card-visible');
+                if(typeof onReveal==='function')onReveal(c);
+                var totalDur=((library ? 0.48 : 0.6)+delay)*1000;
+                setTimeout(function(){ c.classList.remove('card-enter','card-visible'); c.style.animationDelay=''; },totalDur);
+                obs.unobserve(c);
+            });
+        },{threshold:0.01});
+        cards.forEach(function(c){ obs.observe(c); });
+        return obs;
+    }catch(_){
+        if(obs)obs.disconnect();
+        showImmediately();return null;
+    }
+}
+function animateLibrary(container){
+    if(container._entryObserver)container._entryObserver.disconnect();
+    container.querySelectorAll(':scope > :is(.grp-card,.file-card,.fc)').forEach(function(card){
+        card.classList.add('card-enter');
+    });
+    container._entryObserver=staggerCards(container);
+}
+
 var MediaView = {
     get: function(fallback) {
         var value;
@@ -55,7 +101,7 @@ function renderMediaFile(f, mode, opts) {
     if (mini) {
         var visual = text ? '<div class="ti">'+badges+'</div>' :
             '<div class="pb" id="pb-'+fid+'"><img data-thumb-url="'+mediaEscape(f.tg_thumb || '')+'" data-col="'+sc+'" class="fp" decoding="async" onload="miniThumbLoaded(this)" onerror="miniThumbFailed(this)"><div class="pt">'+badges+'</div>'+(playlist?'<button type="button" class="mini-playlist-trigger" aria-label="Show video options" aria-expanded="false" onclick="toggleMiniPlaylistMenu(this,event)"></button><div class="mini-playlist-actions">'+playlist+'</div>':'')+'</div>';
-        return '<div class="fc ce" data-fid="'+fid+'" onclick="miniPlayFile(this)">'+visual+'<div class="fb"><div class="fn">'+name+'</div></div></div>';
+        return '<div class="fc" data-fid="'+fid+'" onclick="miniPlayFile(this)">'+visual+'<div class="fb"><div class="fn">'+name+'</div></div></div>';
     }
     var actions = opts.actions || '';
     var hasGroup = !!(f.gid || f.group_num);
@@ -69,8 +115,8 @@ function renderMediaFile(f, mode, opts) {
     }
     if(playlist) actions += '<div class="admin-row">'+playlist+'</div>';
     var visual = text ? '<div class="fc-text-info">'+badges+'</div>'+(opts.admin?'<div class="text-admin-row">'+actions+'</div>':'') :
-        '<div class="poster-box" id="poster-box-'+fid+'"><img src="'+mediaEscape(f.tg_thumb || '')+'" id="img-poster-'+fid+'" class="fc-poster" onload="this.classList.add(\'loaded\')" onerror="handleThumbError(this.closest(\'.file-card\').dataset.fid)" loading="lazy" decoding="async"><div class="poster-top">'+badges+'</div>'+trigger+showGroupBtn+((opts.admin||playlist)?'<div class="poster-admin">'+actions+'</div>':'')+'</div>';
+        '<div class="poster-box" id="poster-box-'+fid+'"><img src="'+mediaEscape(f.tg_thumb || '')+'" id="img-poster-'+fid+'" class="fc-poster" onerror="handleThumbError(this.closest(\'.file-card\').dataset.fid)" loading="lazy" decoding="async"><div class="poster-top">'+badges+'</div>'+trigger+showGroupBtn+((opts.admin||playlist)?'<div class="poster-admin">'+actions+'</div>':'')+'</div>';
     var control = opts.admin && text ? ' role="button" tabindex="0" aria-label="Show file editing options" aria-expanded="false" onclick="textFileClick(this,event)" onkeydown="textFileKey(this,event)"' : '';
-    return '<div class="file-card'+(opts.nested?'':' card-enter')+(opts.selected?' sel':'')+(control?' text-file-trigger':'')+'" data-fid="'+fid+'"'+control+'>'+visual+'<div class="fc-body"><button type="button" class="fc-name" id="name-title-'+fid+'" onclick="'+opts.play+'">'+name+'</button></div></div>';
+    return '<div class="file-card'+(opts.selected?' sel':'')+(control?' text-file-trigger':'')+'" data-fid="'+fid+'"'+control+'>'+visual+'<div class="fc-body"><button type="button" class="fc-name" id="name-title-'+fid+'" onclick="'+opts.play+'">'+name+'</button></div></div>';
 }
 '''
