@@ -216,7 +216,12 @@ function inlinePlayerCopyLink(){
         try{copied=document.execCommand('copy');}catch(_){}
         document.body.removeChild(ta);
         if(copied)done();
-        else if(copy.dataset.url===url)window.prompt('Copy video link',url);
+        else if(copy.dataset.url===url){
+            const box=document.createElement('input');
+            box.readOnly=true;box.value=url;box.setAttribute('aria-label','Copy video link');
+            box.style.cssText='width:100%;background:var(--bg3);color:var(--text);padding:10px;border:1px solid var(--border);border-radius:8px';
+            copy.after(box);box.focus();box.select();box.onblur=()=>box.remove();
+        }
     }
 }
 function inlinePlayerOpenExternal(){

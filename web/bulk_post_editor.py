@@ -40,7 +40,7 @@ def build_bulk_post_editor():
    if(!selected.length){report('Select at least one group.');return;}
    let items=selected.map(c=>({id:c.dataset.id,signature:c.dataset.signature,title:c.querySelector('.bulk-title').value.trim()}));
    let invalid=items.findIndex(i=>!i.title||Array.from(i.title).length>250);if(invalid>=0){let item=items[invalid];report(!item.title?'Enter a title for group #'+item.id+'.':'The title for group #'+item.id+' exceeds 250 characters. Shorten it before publishing.');selected[invalid].scrollIntoView({block:'center'});return;}
-   if(!window.confirm('Publish '+items.length+' posts now without category or description? Admins can add them later.'))return;
+   if(!await appConfirm('Publish posts', 'Publish '+items.length+' posts now without category or description? Admins can add them later.'))return;
    publishing=true;stopped=false;controls.disabled=true;$('bulkStop').hidden=false;let created=0,exists=0,failed=0,processed=0;
    try{for(let start=0;start<items.length&&!stopped;start+=25){let chunk=items.slice(start,start+25), controller=new AbortController(), timer=setTimeout(()=>controller.abort(),60000),response,data;
      try{response=await fetch('/api/post/bulk/publish',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({groups:chunk}),signal:controller.signal});data=await response.json();if(!response.ok||data.error)throw Error(data.error||'Batch failed.');}finally{clearTimeout(timer);}

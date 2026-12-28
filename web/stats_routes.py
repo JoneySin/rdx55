@@ -101,7 +101,7 @@ _STATS_JS = """<script>
     }
   }
   button.addEventListener('click',async function(){
-    if(button.disabled||!confirm('Rescan all file collections for automatic groups? This may take several minutes.'))return;
+    if(button.disabled||!await appConfirm('Start scan', 'Scan the Master collection for automatic groups? This may take several minutes.'))return;
     var id=++generation;clearTimeout(timer);button.disabled=true;button.textContent='Starting…';message('Starting scan…',false);
     try{
       var r=await fetch('/api/group/scan_all',{method:'POST'}),d=await r.json().catch(function(){return {};});

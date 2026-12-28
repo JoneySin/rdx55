@@ -8,7 +8,7 @@ const wait=async fn=>{for(let i=0;i<200;i++){if(await fn())return;await new Prom
  const dom=new JSDOM(await page.text(),{url:base+'/admin/bulk_posts',runScripts:'outside-only',virtualConsole:new VirtualConsole()});
  const w=dom.window,d=w.document;let errors=[],requests=0,allow=false,submitted=null;w.addEventListener('error',e=>errors.push(e.message));
  w.AbortController=AbortController;w.HTMLElement.prototype.scrollIntoView=function(){};
- w.confirm=()=>allow;
+ w.appConfirm=async()=>allow;
  w.fetch=(url,opts={})=>{if(opts.method==='POST'){requests++;submitted=JSON.parse(opts.body);}return fetch(new URL(url,base),opts);};
  const script=Array.from(d.querySelectorAll('script')).find(s=>s.textContent.includes("$('bulkPublish').addEventListener"));assert.ok(script);w.eval(script.textContent);
  const click=sel=>{let e=d.querySelector(sel);assert.ok(e,sel);e.click();};

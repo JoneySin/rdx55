@@ -377,8 +377,9 @@ const assert = require('node:assert/strict');
  const duoGid=(await duo.locator('.grp-textinfo .group-id-chip').textContent()).match(/\d+/)[0];
  await page.evaluate(k=>editGroup(k),await duo.getAttribute('data-gk'));
  await page.locator('#grpModal').waitFor();
- page.once('dialog',dialog=>{assert.ok(dialog.message().includes('dissolve'));dialog.accept();});
- await page.evaluate(()=>gmRemoveMember(0));await page.locator('#grpModal').waitFor({state:'detached'});
+ await page.evaluate(()=>{gmRemoveMember(0);});
+ assert.match(await page.locator('#yx-message').innerText(),/dissolve/);
+ await page.locator('.yx-accept').click();await page.locator('#grpModal').waitFor({state:'detached'});
  assert.equal((await json('/api/group/preview?id='+duoGid)).status,404);
  console.log('Removing from a two-file group dissolves it without deleting files OK');
 

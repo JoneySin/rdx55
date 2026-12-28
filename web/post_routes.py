@@ -712,7 +712,7 @@ async def single_post_display(req):
         </button>
         <script>
         async function deletePost(button){{
-            if(button.disabled||!confirm('Delete this post? This cannot be undone.'))return;
+            if(button.disabled||!await appConfirm('Delete post', 'Delete this post? This cannot be undone.'))return;
             button.disabled=true;
             try{{
                 const response=await fetch('/api/post/delete',{{method:'POST',
@@ -721,7 +721,7 @@ async def single_post_display(req):
                 location.replace('/posts');
             }}catch(error){{
                 button.disabled=false;
-                alert('Could not delete this post. Please try again.');
+                showToast('Could not delete this post. Please try again.','error');
             }}
         }}
         </script>

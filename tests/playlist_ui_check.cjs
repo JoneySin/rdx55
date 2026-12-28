@@ -33,7 +33,7 @@ const wait = async fn => { for(let i=0;i<800;i++){if(await fn()) return; await n
   }
   return response;
  };
- w.prompt=()=>'<img src=x onerror=alert(1)>'; w.confirm=()=>true;
+ w.prompt=()=>'<img src=x onerror=alert(1)>';
  w.localStorage.setItem('ff_view_mode','poster');w.PLAYLIST_ADMIN=true;
  const scrolled=[], observers=[];let reducedMotion=false;w.matchMedia=query=>({matches:query.includes('prefers-reduced-motion')?reducedMotion:true});w.HTMLElement.prototype.scrollIntoView=function(){scrolled.push(this.id);};
  class MockObserver {constructor(cb,options){this.cb=cb;this.options=options;this.targets=new Set();this.disconnected=false;observers.push(this);}observe(el){this.targets.add(el);}unobserve(el){this.targets.delete(el);}disconnect(){this.targets.clear();this.disconnected=true;}fire(targets,isIntersecting=true){this.cb(targets.map(target=>({target,isIntersecting})));}}
@@ -48,6 +48,7 @@ const wait = async fn => { for(let i=0;i<800;i++){if(await fn()) return; await n
  const revealCards=selector=>{const targets=[...d.querySelectorAll(selector)];for(const obs of observers){const matched=targets.filter(el=>obs.targets.has(el));if(matched.length)obs.fire(matched);}return targets;};
  const common=[...d.querySelectorAll('script')].find(s=>s.textContent.includes('function renderMediaFile('));assert.ok(common);w.eval(common.textContent);
  const picker=[...d.querySelectorAll('script')].find(s=>s.textContent.includes('window.openPlaylistPicker=function'));assert.ok(picker);w.eval(picker.textContent);
+ w.appConfirm=async()=>true;
  const toastMessages=[],actualShowToast=w.showToast;w.showToast=(message,type)=>{toastMessages.push(message);actualShowToast(message,type);};
  let played=[];w.inlinePlayerFileId='';w.openInlinePlayer=(id)=>{played.push(id);w.inlinePlayerFileId=id;d.querySelector('#inlinePlayer').hidden=false;};
  const script=[...d.querySelectorAll('script')].find(s=>s.textContent.includes('let current=null, items=[]'));

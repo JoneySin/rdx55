@@ -492,7 +492,7 @@ var scanTimer=null,scanPollBusy=false;
 async function scanAllGroups(e){
     if(e)e.stopPropagation();
     if(typeof closeCdds==='function')closeCdds();
-    if(!confirm('Scan the entire library and save matching groups? This may take several minutes.'))return;
+    if(!await appConfirm('Start scan', 'Scan the entire library and save matching groups? This may take several minutes.'))return;
     try{
         var r=await fetch('/api/group/scan_all',{method:'POST'}),d=await r.json();
         if(d.error)throw new Error(d.error);
@@ -809,13 +809,13 @@ async function submitMerge(){
     }
 }
 async function ungroup(gid){
-    if(!confirm('Ungroup these files? The files will be kept and excluded from automatic grouping. You can group them manually later.'))return false;
+    if(!await appConfirm('Ungroup', 'Ungroup these files? The files will be kept and excluded from automatic grouping. You can group them manually later.'))return false;
     try{await grpPost('/api/group/delete',{group_id:gid});showToast('Group removed');refreshGridAfterEdit();return true;}
     catch(e){showToast(e.message,'error');return false;}
 }
 async function gmUngroup(){if(await ungroup(GM.gid))closeGroupModal();}
 async function removeFromGroup(gid,fid){
-    if(!confirm('Remove this file from the group?'))return;
+    if(!await appConfirm('Remove file', 'Remove this file from the group?'))return;
     try{await grpPost('/api/group/remove_file',{group_id:gid,file_id:fid});showToast('File removed from group');refreshGridAfterEdit();}
     catch(e){showToast(e.message,'error');refreshGridAfterEdit();}
 }
@@ -977,7 +977,7 @@ async function gmRemoveMember(i){
     var f=GM.files[i];if(!f||gmSaveInProgress)return;
     var dissolved=false;
     if(GM.mode==='edit'){
-        if(!confirm(GM.episodeKey?'Remove this file from the series? The file stays in the library.':GM.files.length<=2?'A group needs at least 2 files. Removing this file will dissolve the group, not delete its files. Continue?':'Remove this file from the group?'))return;
+        if(!await appConfirm('Remove file', GM.episodeKey?'Remove this file from the series? The file stays in the library.':GM.files.length<=2?'A group needs at least 2 files. Removing this file will dissolve the group, not delete its files. Continue?':'Remove this file from the group?'))return;
         gmSaveInProgress=true;gmSetBusy(true);
         try{var result=await grpPost('/api/group/remove_file',{group_id:GM.gid,file_id:f.file_id});dissolved=!!result.group_deleted;}
         catch(e){showToast(e.message,'error');refreshGridAfterEdit();return;}

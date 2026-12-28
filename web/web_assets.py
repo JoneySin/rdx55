@@ -310,10 +310,88 @@ CSS = """
 .cat-cdd-opt.selected .cat-cdd-dot::after{content:'';width:6px;height:6px;border-radius:50%;background:var(--accent)}
 """
 
-CSS += THEME_TOKENS + WEB_SKIN
+CSS += THEME_TOKENS + WEB_SKIN + r'''
+dialog.yx-panel{position:fixed;inset:0;margin:auto;width:min(390px,92vw);max-height:82vh;max-height:82dvh;overflow:auto;overscroll-behavior:contain;padding:20px;border:1px solid var(--border);border-radius:20px;background:var(--card);color:var(--text);box-shadow:0 18px 60px #0005;text-align:left}
+.yx-panel::backdrop{background:rgb(4 7 14 / .58)}
+.yx-panel h2{font-size:19px;font-weight:800;margin:0 0 14px;border-inline-start:4px solid var(--accent);padding-left:10px;color:var(--text)}
+.yx-panel p{font-size:14px;line-height:1.55;color:var(--muted);margin:0 0 20px;overflow-wrap:anywhere}
+.yx-panel footer{display:flex;gap:10px}
+.yx-panel button{flex:1;min-height:44px;border:1px solid var(--border);border-radius:11px;background:var(--bg3);color:var(--text);font:inherit;font-size:14px;font-weight:700;padding:10px;cursor:pointer}
+.yx-panel button.yx-accept{background:#cf0915;color:white;border-color:transparent}
+.yx-panel button:active{transform:scale(.98)}
+.yx-panel .yx-option{display:flex;align-items:center;justify-content:space-between;width:100%;text-align:left;margin-bottom:8px;background:var(--bg2);gap:8px;overflow-wrap:anywhere}
+.yx-panel .yx-option[aria-pressed=true]{border-color:var(--accent);background:var(--focus-ring)}
+.yx-option[aria-pressed=true]::after{content:'✓';color:var(--accent);font-size:18px}
+.yx-option:disabled{opacity:.55;cursor:default}
+.yx-panel .yx-option[data-view]{border-left:4px solid var(--tone)}
+.yx-option[data-view=delete]{--tone:#ed3348}.yx-option[data-view=bin]{--tone:#3987ed}.yx-option[data-view=failed]{--tone:#e99b17}.yx-option[data-view=short]{--tone:#16ae91}
+body:has(.yx-panel[open]){overflow:hidden}
+'''
 
 JS = """
 (function(){if(localStorage.getItem('theme')==='light')document.documentElement.classList.add('light')})();
+// One themed dialog for confirmation and single-choice controls.
+function appDialog(title,message,action,select){
+    if(document.querySelector('dialog.yx-panel'))return Promise.resolve(false);
+    return new Promise(resolve=>{
+        const panel=document.createElement('dialog');
+        panel.className='yx-panel';
+        panel.setAttribute('aria-labelledby','yx-title');
+        panel.innerHTML='<h2 id="yx-title"></h2><footer><button type="button" autofocus>Cancel</button></footer>';
+        panel.querySelector('h2').textContent=title;
+        const footer=panel.querySelector('footer');
+        footer.firstChild.onclick=()=>panel.close();
+        let choice=null;
+        function button(text,cls){
+            const b=document.createElement('button');
+            b.type='button';b.className=cls;b.textContent=text;return b;
+        }
+        if(select){
+            for(const opt of select.options){
+                if(opt.hidden)continue;
+                const b=button(opt.label,'yx-option');
+                b.disabled=opt.disabled;
+                b.setAttribute('aria-pressed',String(opt.selected));
+                if(select.id==='rbViewFilter')b.dataset.view=opt.value;
+                b.onclick=()=>{choice=opt;panel.close();};
+                panel.insertBefore(b,footer);
+            }
+        }else{
+            const desc=document.createElement('p');
+            desc.id='yx-message';desc.textContent=message;
+            panel.setAttribute('aria-describedby',desc.id);
+            panel.insertBefore(desc,footer);
+            const ok=button(action,'yx-accept');
+            ok.onclick=()=>panel.close('yes');
+            footer.append(ok);
+        }
+        panel.addEventListener('keydown',e=>e.stopPropagation());
+        panel.addEventListener('close',()=>{
+            panel.remove();
+            if(choice&&select.isConnected&&!select.disabled&&choice.index>=0&&!choice.selected){
+                select.selectedIndex=choice.index;
+                for(const type of ['input','change'])select.dispatchEvent(new Event(type,{bubbles:true}));
+            }
+            resolve(panel.returnValue==='yes');
+        },{once:true});
+        document.body.append(panel);
+        panel.showModal();
+        if(select)(panel.querySelector('[aria-pressed=true]:enabled')||panel.querySelector('button:enabled')).focus();
+    });
+}
+function appConfirm(action,message){return appDialog(action,message,action);}
+function appChoiceEvent(e){
+    const field=e.target;
+    if(!(field instanceof HTMLSelectElement)||field.disabled||field.multiple||field.size>1||field.classList.contains('cat-native-select'))return;
+    if(e.type==='keydown'&&!['Enter',' ','ArrowDown','ArrowUp'].includes(e.key))return;
+    if(e.type==='mousedown'&&e.button!==0)return;
+    e.preventDefault();
+    if(e.type==='mousedown')return;
+    field.focus();
+    const label=field.getAttribute('aria-label')||field.labels?.[0]?.firstChild?.textContent?.trim()||'Choose an option';
+    appDialog(label,null,null,field);
+}
+for(const type of ['mousedown','click','keydown'])document.addEventListener(type,appChoiceEvent,true);
 function toggleThemeFixed(){var l=document.documentElement.classList.toggle('light');localStorage.setItem('theme',l?'light':'dark');}
 var sidebarPreviousFocus=null,sidebarPreviousOverflow='';
 function openSidebar(){

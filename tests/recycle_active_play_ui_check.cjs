@@ -5,13 +5,26 @@ const assert=require('node:assert/strict');
  const base=process.env.ALL2_UI_URL||'http://127.0.0.1:8779';
  const opts={headless:true,args:['--no-sandbox','--disable-dev-shm-usage']};
  if(process.env.CHROMIUM_PATH)opts.executablePath=process.env.CHROMIUM_PATH;
- const browser=await chromium.launch(opts),page=await browser.newPage({viewport:{width:360,height:800}}),errors=[];
+ const browser=await chromium.launch(opts),page=await browser.newPage({hasTouch:true,isMobile:true,viewport:{width:360,height:800}}),errors=[];
  page.on('pageerror',e=>errors.push(e.message));
  await page.route('**/*',r=>r.request().url().startsWith(base+'/')?r.continue():r.abort());
  const plays=[];
  page.on('request',r=>{if(r.url().endsWith('/api/recycle/active-stream')||r.url().endsWith('/api/recycle/stream'))plays.push({path:new URL(r.url()).pathname,body:r.postDataJSON()});});
  await page.goto(base+'/admin/recycle');
- await page.locator('#rbViewFilter').selectOption('delete');
+ for(const light of [false,true]){
+   await page.evaluate(v=>document.documentElement.classList.toggle('light',v),light);
+   await page.locator('#rbViewFilter').tap();
+   const panel=page.locator('dialog.yx-panel');
+   await panel.waitFor();
+   assert.equal(await panel.locator('.yx-option').count(),4);
+   assert.equal(await panel.locator('[aria-pressed=true]').innerText(),'Recycle Bin');
+   assert.equal(await panel.evaluate(e=>getComputedStyle(e).backgroundColor),light?'rgb(255, 255, 255)':'rgb(20, 21, 25)');
+   await panel.locator('[autofocus]').tap();
+   await panel.waitFor({state:'detached'});
+   assert.equal(await page.locator('#rbViewFilter').inputValue(),'bin');
+ }
+ await page.locator('#rbViewFilter').tap();
+ await page.locator('.yx-option[data-view=delete]').tap();
  await page.locator('[data-active-collection="master"]').waitFor();
  await page.locator('[data-select-id="active"]').check();
  await page.locator('[data-active-collection="master"]').click();
