@@ -505,10 +505,11 @@ function bindPlayerSeek(video){
         side=total=last=0;badge.hidden=true;
         paint();
     }
+    const skipSeconds=5;
     function jump(dir){
         if(bar.disabled)return;
         const before=video.currentTime;
-        video.currentTime=Math.max(0,Math.min(video.duration,before+dir*10));
+        video.currentTime=Math.max(0,Math.min(video.duration,before+dir*skipSeconds));
         total+=video.currentTime-before;
         paint();
         badge.textContent=(total>0?'+':'')+Math.round(total);
@@ -522,7 +523,7 @@ function bindPlayerSeek(video){
     for(const dir of [-1,1]){
         const zone=document.createElement('button');
         zone.type='button';zone.className='ip-side';zone.style[dir<0?'left':'right']='0';
-        zone.setAttribute('aria-label',dir<0?'Back 10 seconds':'Forward 10 seconds');
+        zone.setAttribute('aria-label',(dir<0?'Back ':'Forward ')+skipSeconds+' seconds');
         zone.onclick=function(e){
             const now=performance.now();
             const repeat=side===dir&&now-last<(badge.hidden?310:600);
