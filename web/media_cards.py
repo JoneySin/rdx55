@@ -5,7 +5,7 @@ function staggerCards(container,onReveal){
     if(!cards.length) return null;
     function showImmediately(){
         cards.forEach(function(c){
-            c.classList.remove('card-enter','card-visible');c.style.animationDelay='';
+            c.classList.remove('card-enter','card-visible','entry-top','entry-bottom');c.style.animationDelay='';
             if(typeof onReveal==='function')onReveal(c);
         });
     }
@@ -14,11 +14,11 @@ function staggerCards(container,onReveal){
         showImmediately();return null;
     }
     var library = container.id === 'results';
-    var visible=new WeakSet();
+    var visible=new WeakSet(),initialBatch=true;
     function resetCard(c){
         clearTimeout(c._entryTimer);
         delete c._entryTimer;
-        c.classList.remove('card-enter','card-visible');
+        c.classList.remove('card-enter','card-visible','entry-top','entry-bottom');
         c.style.animationDelay='';
     }
     var obs;
@@ -35,15 +35,21 @@ function staggerCards(container,onReveal){
                 if(visible.has(c))return;
                 visible.add(c);
                 c.classList.add('card-enter');
-                var delay=library ? Math.min(seen,5)*0.045 : Math.min(seen,10)*0.08;
+                var delay=library ? (initialBatch ? Math.min(seen,4)*0.025 : 0) : Math.min(seen,10)*0.08;
+                if(library&&!initialBatch){
+                    // Scale from the entering edge so the observed card stays in view.
+                    var top=entry.rootBounds ? entry.rootBounds.top : 0;
+                    c.classList.add(entry.boundingClientRect.top<=top?'entry-top':'entry-bottom');
+                }
                 seen++;
                 c.style.animationDelay=delay+'s';
                 c.classList.add('card-visible');
                 if(typeof onReveal==='function')onReveal(c);
-                var totalDur=((library ? 0.48 : 0.6)+delay)*1000;
+                var totalDur=((library ? (initialBatch ? 0.36 : 0.28) : 0.6)+delay)*1000;
                 c._entryTimer=setTimeout(function(){resetCard(c);},totalDur);
                 if(!library)obs.unobserve(c);
             });
+            initialBatch=false;
         },{threshold:0.01});
         cards.forEach(function(c){ obs.observe(c); });
         return obs;
@@ -56,7 +62,7 @@ function animateLibrary(container){
     if(container._entryObserver)container._entryObserver.disconnect();
     container.querySelectorAll(':scope > :is(.grp-card,.file-card,.fc)').forEach(function(card){
         clearTimeout(card._entryTimer);
-        card.classList.remove('card-visible');
+        card.classList.remove('card-visible','entry-top','entry-bottom');
         card.classList.add('card-enter');
     });
     container._entryObserver=staggerCards(container);

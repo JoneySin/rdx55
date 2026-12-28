@@ -28,12 +28,15 @@ html.light, body.light {
 .card-enter{opacity:0}
 .card-enter.card-visible{animation:cardEnter .6s cubic-bezier(.34,1.2,.64,1) forwards}
 @keyframes libraryEnter{
-  0%{opacity:0;transform:translateY(24px) scale(.96)}
-  62%{opacity:1;transform:translateY(-3px) scale(1.006)}
-  83%{transform:translateY(1px) scale(.999)}
-  100%{opacity:1;transform:none}
+  from{opacity:.18;transform:scale(.965)}
+  to{opacity:1;transform:none}
 }
-#results>.card-enter.card-visible{animation:libraryEnter .48s cubic-bezier(.22,.72,.32,1) both}
+#results>.card-enter.card-visible{
+  transform-origin:center bottom;
+  animation:libraryEnter .36s cubic-bezier(.2,.75,.25,1) both;
+}
+#results>.entry-top.card-visible{transform-origin:center top}
+#results>:is(.entry-top,.entry-bottom).card-visible{animation-duration:.28s}
 @media(prefers-reduced-motion:reduce){.card-enter{opacity:1}.card-enter.card-visible,#results>.card-enter.card-visible{animation:none}}
 
 
