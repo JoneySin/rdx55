@@ -124,10 +124,7 @@ body.light .grp-card.open .grp-open-title{color:#d40813;background:rgba(229,9,20
 .grp-variants .text-admin-row{flex-wrap:wrap}
 .sg-preview-note{padding:10px 14px;color:var(--muted);font-size:12px;line-height:1.45;border-top:1px solid var(--border)}
 .grp-variants{display:none;border-top:1px solid var(--border)}
-.episode-edit{background:var(--ep-bg);color:var(--ep);border:0;border-radius:9px;padding:7px 11px;font-size:19px;cursor:pointer}
-.episode-dialog{margin:auto;width:min(92vw,420px);background:var(--card);color:var(--text);border:1px solid var(--border);border-radius:16px;padding:20px}
-.episode-dialog::backdrop{background:#0009}
-.episode-dialog .gm-input{margin:12px 0}
+.episode-edit{background:var(--ep-bg);color:var(--ep);border:0;border-radius:9px;padding:9px 11px;font-size:13px;font-weight:700;cursor:pointer}
 #mergeNewEpisode:not([hidden]){display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
 #mergeNewEpisode label{min-width:0;font-size:12px;color:var(--text)}
 #mergeNewEpisode input{margin-top:5px}
@@ -297,33 +294,6 @@ function seriesRows(variants){
     });
     return Array.from(rows.values());
 }
-function renameEpisode(button,event){
-    event.stopPropagation();
-    var group=GROUP_DATA[button.closest('.episode-row').dataset.gk];
-    if(!isAdminView||!group||group.read_only_group||!group.parentId)return;
-    var dialog=document.createElement('dialog');
-    dialog.className='episode-dialog';
-    dialog.innerHTML='<form><label>Episode name · '+esc(group.episodeKey)+'<input class="gm-input" maxlength="80"></label>'+
-        '<div role="status" class="gm-note">Leave blank to restore the episode number.</div>'+
-        '<div class="merge-row"><button type="button" class="gm-btn alt">Cancel</button><button class="gm-btn">Save</button></div></form>';
-    var input=dialog.querySelector('input'),cancel=dialog.querySelector('button'),form=dialog.querySelector('form');
-    input.value=unesc(group.title);
-    cancel.onclick=function(){dialog.close();};
-    dialog.onclose=function(){dialog.remove();};
-    dialog.oncancel=function(e){if(input.disabled)e.preventDefault();};
-    form.onsubmit=async function(e){
-        e.preventDefault();if(input.disabled)return;
-        Array.from(form.elements).forEach(function(el){el.disabled=true;});
-        try{
-            await grpPost('/api/group/update',{group_id:group.parentId,rename_episode:{key:group.episodeKey,label:input.value.trim()}});
-        }catch(err){
-            Array.from(form.elements).forEach(function(el){el.disabled=false;});
-            dialog.querySelector('[role=status]').textContent=err.message;return;
-        }
-        dialog.close();refreshGridAfterEdit();
-    };
-    document.body.appendChild(dialog);dialog.showModal();input.select();
-}
 function episodeHtml(parent,row){
     var items=row.items;
     items.sort(function(a,b){return (b.quality_height||0)-(a.quality_height||0);});
@@ -333,12 +303,20 @@ function episodeHtml(parent,row){
         var label=qlabel(v);
         counts.set(label,(counts.get(label)||0)+1);
     });
-    var cover=items.find(function(v){return v.tg_thumb;});
+    var key=items[0].episode_detected_label;
+    var meta=(parent.episode_meta||{})[key]||{};
+    var member=items.find(function(v){return v.file_id===meta.thumb_fid;});
+    var cover=member||items.find(function(v){return v.tg_thumb;});
+    var thumb=meta.custom_thumb?'/api/group/thumb?gid='+encodeURIComponent(parent.gid)+'&episode='+encodeURIComponent(key)+'&v='+encodeURIComponent(meta.revision):cover&&cover.tg_thumb;
+    var defaultTitle=(unesc(parent.title)+' '+key).trim();
+    var title=row.custom?row.label:defaultTitle;
     // Episodes are views of the series, never separately saved group IDs.
     return groupHtml({
         key:parent.key+'-ep-'+encodeURIComponent(items[0].episode_detected_label),
-        episode:true,parentId:parent.gid,episodeKey:items[0].episode_detected_label,group_type:'quality',title:esc(row.label),count:items.length,
-        tg_thumb:cover?cover.tg_thumb:'',duration:items[0].duration,
+        episode:true,parentId:parent.gid,episodeKey:key,group_type:'quality',title:esc(title),count:items.length,
+        manual:!!parent.gid,gid:parent.gid,num:parent.num,defaultTitle:defaultTitle,
+        custom_thumb:meta.custom_thumb,thumb_fid:member&&member.file_id,actors:meta.actors,caption:meta.caption,
+        tg_thumb:thumb||'',duration:items[0].duration,
         chips:Array.from(counts,function(pair){return {label:pair[0],count:pair[1]};}),
         variants:items,read_only_group:parent.read_only_group
     });
@@ -372,7 +350,7 @@ function groupHtml(g){
     var badge=series?'<span class="grp-badge">'+(g.episode_count==null?g.count:g.episode_count)+' EPISODES</span>':'';
     badge+='<span class="grp-badge grp-file-count">'+g.count+(g.count===1?' FILE':' FILES')+'</span>';
     var rename=isAdminView&&g.parentId&&g.episode&&!g.read_only_group?
-        '<button class="episode-edit" type="button" aria-label="Rename episode" onclick="renameEpisode(this,event)">✎</button>':'';
+        '<button class="episode-edit" type="button" aria-label="Edit episode group" onclick="event.stopPropagation();editGroup(this.closest(&quot;.episode-row&quot;).dataset.gk)">✎ Edit Group</button>':'';
     var adm='';
     if(canManage){
         adm='<button class="btn-edit" onclick="event.stopPropagation();editGroup(\\''+g.key+'\\')">&#9999; '+(g.manual?'Edit Group':'Save / Edit')+'</button>'+
@@ -584,6 +562,7 @@ async function gmActorSuggestRun(){
 function editGroup(key){
     var g=GROUP_DATA[key];if(!g||g.read_only_group)return;
     openGroupModal({mode:g.manual?'edit':'create',gid:g.gid,num:g.num,name:unesc(g.title),
+        episodeKey:g.episodeKey,defaultTitle:g.defaultTitle,
         files:g.variants.slice(),groupType:g.group_type||'quality',thumbFid:g.thumb_fid||'',custom:!!g.custom_thumb,
         actors:(g.actors||[]).slice(),caption:g.caption||''});
 }
@@ -798,15 +777,15 @@ function openGroupModal(o){
     if(gmSaveInProgress)return;
     gmImageReading=false;
     var mode0=o.custom?'custom':(o.thumbFid?'member':'auto');
-    GM={mode:o.mode,gid:o.gid||'',num:o.num||'',files:(o.files||[]).map(function(f){return Object.assign({},f);}),
+    GM={mode:o.mode,episodeKey:o.episodeKey,defaultTitle:o.defaultTitle,gid:o.gid||'',num:o.num||'',files:(o.files||[]).map(function(f){return Object.assign({},f);}),
         type:o.groupType==='series'?'series':'quality',seriesOrdered:o.groupType==='series',thumbFid:o.thumbFid||'',thumbMode:mode0,
         hasCustom:!!o.custom,actors:(o.actors||[]).filter(function(a){return !!a;}).slice(),caption:String(o.caption||''),
         pick:null,pickTarget:null,pickConfirmed:false,savedGid:'',ts:Date.now()+'-'+Math.random().toString(36).slice(2)};
     closeGroupModal();
     var edit=o.mode==='edit';
     var h='<div class="edit-modal open" id="grpModal" role="dialog" aria-modal="true" aria-label="Group editor" onclick="if(event.target===this)closeGroupModal()"><div class="em-card gm-card">'+
-        '<div class="gm-heading"><div><div class="gm-eyebrow">Library groups</div><div class="gm-title">'+(edit?'Edit group #'+esc(GM.num):'Create a group')+'</div>'+
-        '<div class="gm-sub"><span id="gmFileCount" aria-live="polite"></span> · Choose how this collection should appear.</div></div>'+
+        '<div class="gm-heading"><div><div class="gm-eyebrow">Library groups</div><div class="gm-title">'+(GM.episodeKey?'Edit episode · '+esc(GM.episodeKey):edit?'Edit group #'+esc(GM.num):'Create a group')+'</div>'+
+        '<div class="gm-sub"><span id="gmFileCount" aria-live="polite"></span> · '+(GM.episodeKey?'Changes apply to this episode only.':'Choose how this collection should appear.')+'</div></div>'+
         '<button class="gm-close" aria-label="Close group editor" onclick="closeGroupModal()">&times;</button></div>';
     h+='<div class="gm-label">GROUP NAME</div><input class="gm-input" id="gmName" value="'+esc(o.name||'')+'" placeholder="e.g. The Last Story">';
     h+='<div class="gm-label">ACTORS <span style="font-weight:500">(Actor list se — search me naam/tags milenge)</span></div>'+
@@ -821,7 +800,7 @@ function openGroupModal(o){
            '<div id="gmGroupList"></div><div id="gmPickStatus" class="gm-note" role="status" aria-live="polite"></div>'+
            '<div id="gmPickNote" class="gm-note gm-join-note" role="region" aria-label="Destination group details" style="display:none"></div>';
     }
-    h+='<div id="gmTypeSection"><div class="gm-label">GROUP TYPE</div><fieldset class="gm-type-grid" aria-label="Group type">'+
+    if(!GM.episodeKey)h+='<div id="gmTypeSection"><div class="gm-label">GROUP TYPE</div><fieldset class="gm-type-grid" aria-label="Group type">'+
        '<label><input type="radio" name="gmType" value="quality"'+(GM.type==='quality'?' checked':'')+' onchange="gmChangeType(this.value)">'+
        '<span class="gm-type-option"><strong>🎞️ Quality versions</strong><small>Same title in different resolutions or formats.</small></span></label>'+
        '<label><input type="radio" name="gmType" value="series"'+(GM.type==='series'?' checked':'')+' onchange="gmChangeType(this.value)">'+
@@ -832,10 +811,15 @@ function openGroupModal(o){
        '<div id="gmCropWrap" class="cropper-container-box" style="display:none;margin-top:10px"></div>';
     h+='<div class="gm-label" id="gmMembersLabel">FILES</div><div id="gmMemberHint" class="gm-note"></div><div id="gmMembers"></div>';
     h+='<div class="gm-row"><button class="gm-btn alt" onclick="closeGroupModal()">Cancel</button>'+
-       (edit?'<button class="gm-btn" style="background:rgba(160,8,8,.85)" onclick="gmUngroup()">Ungroup</button>':'')+
+       (edit&&!GM.episodeKey?'<button class="gm-btn" style="background:rgba(160,8,8,.85)" onclick="gmUngroup()">Ungroup</button>':'')+
        '<button class="gm-btn" id="gmSave" onclick="saveGroupModal()">Save group</button></div>';
     h+='</div></div>';
     document.body.insertAdjacentHTML('beforeend',h);
+    if(GM.episodeKey){
+        var nameInput=document.getElementById('gmName');
+        nameInput.placeholder=GM.defaultTitle;
+        nameInput.maxLength=Math.max(80,GM.defaultTitle.length);
+    }
     gmRenderThumbs();gmRenderMembers();
     if(!edit)gmSearchGroups('');
 }
@@ -852,7 +836,7 @@ function gmRenderThumbs(){
     var tm=GM.thumbMode;
     var h='<div class="gm-th gm-auto'+(tm==='auto'?' on':'')+'" onclick="gmPickThumb(\\'auto\\',\\'\\')">AUTO</div>';
     if(GM.hasCustom){
-        h+='<div class="gm-th'+(tm==='custom'?' on':'')+'" onclick="gmPickThumb(\\'custom\\',\\'\\')"><img src="/api/group/thumb?gid='+encodeURIComponent(GM.gid)+'&v='+GM.ts+'"><em>CUSTOM</em></div>';
+        h+='<div class="gm-th'+(tm==='custom'?' on':'')+'" onclick="gmPickThumb(\\'custom\\',\\'\\')"><img src="/api/group/thumb?gid='+encodeURIComponent(GM.gid)+(GM.episodeKey?'&episode='+encodeURIComponent(GM.episodeKey):'')+'&v='+GM.ts+'"><em>CUSTOM</em></div>';
     }
     h+='<div class="gm-th gm-auto'+(tm==='newupload'?' on':'')+'" onclick="document.getElementById(\\'gmFile\\').click()">&#128206; UPLOAD</div>';
     GM.files.forEach(function(f,i){
@@ -915,7 +899,7 @@ async function gmRemoveMember(i){
     var f=GM.files[i];if(!f)return;
     var dissolved=false;
     if(GM.mode==='edit'){
-        if(!confirm(GM.files.length<=2?'A group needs at least 2 files. Removing this file will dissolve the group, not delete its files. Continue?':'Remove this file from the group?'))return;
+        if(!confirm(GM.episodeKey?'Remove this file from the series? The file stays in the library.':GM.files.length<=2?'A group needs at least 2 files. Removing this file will dissolve the group, not delete its files. Continue?':'Remove this file from the group?'))return;
         try{var result=await grpPost('/api/group/remove_file',{group_id:GM.gid,file_id:f.file_id});dissolved=!!result.group_deleted;}
         catch(e){showToast(e.message,'error');return;}
     }
@@ -1007,7 +991,7 @@ async function saveGroupModal(){
     var search=document.getElementById('gmSearch');
     if(create&&!joining&&search&&search.value.trim()){showToast('Select a destination or clear the group search.','error');return;}
     if(joining&&(!GM.pickTarget||!GM.pickConfirmed||GM.pickTarget.id!==GM.pick)){showToast('Please review and confirm the destination group.','error');return;}
-    if(!joining&&!name){showToast('Group ka naam likhiye','error');return;}
+    if(!joining&&!name&&!GM.episodeKey){showToast('Group ka naam likhiye','error');return;}
     if(create&&!joining&&GM.files.length<2){showToast('Kam se kam 2 files chunein','error');return;}
     if(!GM.files.length){showToast('Koi file select nahi hai','error');return;}
     var episodes=GM.type==='series'?{
@@ -1040,17 +1024,22 @@ async function saveGroupModal(){
         }else if(tm==='newupload'){
             upd.thumb_file_id='';
         }
+        if(GM.episodeKey){
+            var change={key:GM.episodeKey,label:name===GM.defaultTitle?'':name,actors:upd.actors,caption:upd.caption};
+            if(tm==='auto'||tm==='member')change.thumb_file_id=upd.thumb_file_id;
+            upd={group_id:gid,rename_episode:change};
+        }
         await grpPost('/api/group/update',upd);savedAny=true;
         if(tm==='newupload'){
             if(blob){
                 showToast('Thumbnail upload ho raha hai...');
-                var fd=new FormData();fd.append('group_id',gid);fd.append('image',blob,'group.jpg');
+                var fd=new FormData();fd.append('group_id',gid);if(GM.episodeKey)fd.append('episode',GM.episodeKey);fd.append('image',blob,'group.jpg');
                 var ur=await fetch('/api/group/upload_thumb',{method:'POST',body:fd}),ud={};
                 try{ud=await ur.json();}catch(e){}
                 if(!ur.ok||ud.error){throw new Error(ud.error||'Thumbnail upload failed');}
             }
         }
-        showToast('Group #'+num+' save ho gaya');
+        showToast(GM.episodeKey?'Episode saved':'Group #'+num+' save ho gaya');
         gmSaveInProgress=false;closeGroupModal();
         toggleSelMode(false);
         refreshGridAfterEdit();

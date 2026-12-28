@@ -1927,7 +1927,7 @@ async def get_file_details(file_id):
 
 # file_ids is the authoritative ordered list; files stores searchable ID/name snapshots.
 GROUP_PROJECTION = {"name": 1, "num": 1, "file_ids": 1, "files": 1, "auto_created": 1, "auto_keys": 1, "excluded": 1,
-                    "group_type": 1, "episode_order": 1, "episode_labels": 1,
+                    "group_type": 1, "episode_order": 1, "episode_labels": 1, "episode_meta": 1,
                     "actors": 1, "caption": 1,
                     "thumb_fid": 1, "thumb_col": 1, "thumb_url": 1, "thumb_revision": 1, "updated_at": 1,
                     "scanned_at": 1}
@@ -1986,7 +1986,7 @@ async def group_tag_gids(raw_query, regex=None, limit=400):
                 out.append(gid)
 
         async def direct_tags():
-            cur = groups.find({"$or": [{"caption": regex}, {"actors": regex}]}, {"_id": 1})
+            cur = groups.find({"$or": [{"caption": regex}, {"actors": regex}, {"episode_meta.caption": regex}, {"episode_meta.actors": regex}]}, {"_id": 1})
             return await cur.to_list(length=limit)
 
         async def actor_tags():
@@ -1994,7 +1994,7 @@ async def group_tag_gids(raw_query, regex=None, limit=400):
                 acur = actors.find({"$or": [{"name": regex}, {"tags": regex}]}, {"name": 1})
                 names = [a.get("name") for a in await acur.to_list(length=200) if a.get("name")]
                 if names:
-                    ecur = groups.find({"actors": {"$in": names}}, {"_id": 1})
+                    ecur = groups.find({"$or": [{"actors": {"$in": names}}, {"episode_meta.actors": {"$in": names}}]}, {"_id": 1})
                     return await ecur.to_list(length=limit)
             except Exception as exc:
                 logger.debug(f"group_tag_gids actor expansion failed: {exc}")

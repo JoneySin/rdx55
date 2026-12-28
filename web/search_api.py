@@ -739,6 +739,22 @@ async def _manual_map(items, joins=None, blocked=None, strict=False):
     return out
 
 
+def _episode_meta(group, key):
+    return next((dict(m) for m in group.get("episode_meta") or [] if m.get("key") == key), {"key": key})
+
+
+def _with_episode_meta(group, meta):
+    return [m for m in group.get("episode_meta") or [] if m["key"] != meta["key"]] + [meta]
+
+
+def _episode_cards(group):
+    # Telegram photo IDs stay server-side.
+    return {m["key"]: {"actors": m.get("actors", []), "caption": m.get("caption", ""),
+                       "thumb_fid": m.get("thumb_fid", ""), "custom_thumb": bool(m.get("thumb_url")),
+                       "revision": m.get("thumb_revision", "")}
+            for m in group.get("episode_meta") or []}
+
+
 def group_results(results, manual=None, blocked=None):
     manual = manual or {}
     blocked = set(blocked or ())
@@ -845,6 +861,7 @@ def group_results(results, manual=None, blocked=None):
             "nkey": "" if mg else plan["key"],
             "num": num,
             "custom_thumb": bool(mg and mg.get("thumb_url")),
+            "episode_meta": _episode_cards(mg) if mg and gtype == "series" else {},
             "key": key,
             "title": title,
             "count": len(vlist),
@@ -2970,7 +2987,7 @@ def _check_group_preview(data, group):
 def _preview_write_filter(group, require_preview):
     flt = {"_id": group["_id"]}
     if require_preview:
-        for key in ("num", "name", "group_type", "instance_id", "file_ids", "files", "episode_order", "episode_labels",
+        for key in ("num", "name", "group_type", "instance_id", "file_ids", "files", "episode_order", "episode_labels", "episode_meta",
                     "thumb_url", "thumb_fid", "thumb_col", "thumb_revision", "created_at"):
             flt[key] = {"$eq": group[key]} if key in group else {"$exists": False}
     return flt
@@ -3254,7 +3271,21 @@ async def api_group_update(req):
                 fields = _episode_updates({"episode_labels": labels}, g["file_ids"])
             except ValueError as exc:
                 return web.json_response({"error": str(exc)}, status=400)
-            fields.update(updated_at=int(time.time()), manual_edit=True)
+            meta = _episode_meta(g, change["key"])
+            try:
+                actors_list, caption = _clean_group_tags(change)
+            except ValueError as exc:
+                return web.json_response({"error": str(exc)}, status=400)
+            if actors_list is not None:
+                meta["actors"] = actors_list
+            if caption is not None:
+                meta["caption"] = caption
+            if "thumb_file_id" in change:
+                cover = change["thumb_file_id"]
+                if cover != "" and cover not in ids:
+                    return web.json_response({"error": "Choose a file from this episode."}, status=400)
+                meta.update(thumb_fid=cover, thumb_url="", thumb_revision=uuid.uuid4().hex)
+            fields.update(updated_at=int(time.time()), manual_edit=True, episode_meta=_with_episode_meta(g, meta))
             result = await groups.update_one(_preview_write_filter(g, True), {"$set": fields})
             if not result.matched_count:
                 return _target_changed_response()
@@ -3447,18 +3478,24 @@ async def api_group_upload_thumb(req):
         return web.json_response({"error": "Core Admin Authorization Required!"}, status=403, dumps=fast_json)
     try:
         reader = await req.multipart()
-        gid, image_bytes = "", None
+        gid, image_bytes, episode = "", None, None
         while True:
             part = await reader.next()
             if part is None:
                 break
             if part.name == "group_id":
                 gid = (await part.read()).decode().strip()
+            elif part.name == "episode":
+                episode = (await part.read()).decode().strip()
             elif part.name == "image":
                 image_bytes = await part.read()
         if not gid or not image_bytes:
             return web.json_response({"error": "Missing required assets!"}, status=400, dumps=fast_json)
-        if not await groups.find_one({"_id": gid}, {"_id": 1}):
+        group = await groups.find_one({"_id": gid})
+        if episode is not None and (not episode or group_type(group) != "series" or not any(
+                row["episode_detected_label"] == episode for row in await _episode_rows(group))):
+            return _target_changed_response()
+        if not group:
             return web.json_response({"error": "Group nahi mila!"}, status=404, dumps=fast_json)
 
         with io.BytesIO(image_bytes) as buf:
@@ -3471,8 +3508,19 @@ async def api_group_upload_thumb(req):
         except Exception:
             new_id = msg.photo.file_id
 
-        await groups.update_one({"_id": gid}, {"$set": {"thumb_url": f"TG_ID:{new_id}", "thumb_revision": uuid.uuid4().hex, "updated_at": int(time.time())}})
-        thumb_cache.pop(f"g:{gid}", None)
+        fields = {"thumb_url": f"TG_ID:{new_id}", "thumb_revision": uuid.uuid4().hex}
+        cache_key = f"g:{gid}"
+        if episode:
+            meta = _episode_meta(group, episode)
+            meta.update(fields, thumb_fid="")
+            fields = {"episode_meta": _with_episode_meta(group, meta)}
+            cache_key += f":ep:{episode}"
+        fields["updated_at"] = int(time.time())
+        result = await groups.update_one(_preview_write_filter(group, bool(episode)), {"$set": fields})
+        if not result.matched_count:
+            return _target_changed_response()
+        thumb_cache.pop(cache_key, None)
+        _invalidate_search_caches()
         await _group_cleanup()
         return web.json_response({"success": True}, dumps=fast_json)
     except Exception as e:
@@ -3489,15 +3537,18 @@ async def api_group_thumb(req):
     if not gid:
         return web.Response(status=400)
     revision = req.query.get("v", "")[:100]
-    ck = f"g:{gid}" + (f":{revision}" if revision else "")
-    img = await _get_or_fetch_group_thumb(gid, ck)
+    episode = req.query.get("episode", "")
+    if episode and not re.fullmatch(r"(?:S[0-9]{2})?E[0-9]{2,3}", episode):
+        return web.Response(status=400)
+    ck = f"g:{gid}" + (f":ep:{episode}" if episode else "") + (f":{revision}" if revision else "")
+    img = await _get_or_fetch_group_thumb(gid, ck, episode)
     if not img:
         return web.Response(status=404)
     return web.Response(body=img, content_type="image/jpeg",
                         headers={"Content-Disposition": 'inline; filename="poster.jpg"', "Cache-Control": "private, no-store"})
 
 
-async def _get_or_fetch_group_thumb(gid, cache_key):
+async def _get_or_fetch_group_thumb(gid, cache_key, episode=""):
     img = thumb_cache.get(cache_key)
     if img is not None:
         return img
@@ -3506,7 +3557,9 @@ async def _get_or_fetch_group_thumb(gid, cache_key):
         if img is not None:
             return img
         async with thumb_semaphore:
-            g = await groups.find_one({"_id": gid}, {"thumb_url": 1})
+            g = await groups.find_one({"_id": gid}, {"episode_meta" if episode else "thumb_url": 1})
+            if episode:
+                g = _episode_meta(g or {}, episode)
             tu = (g or {}).get("thumb_url", "")
             if not tu.startswith("TG_ID:"):
                 return None
