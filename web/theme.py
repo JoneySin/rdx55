@@ -117,6 +117,9 @@ WEB_SKIN = r'''
 .light #results.mode-none :is(.tc-size,.tc-dur,.tc-res,.grp-chip,.dur-chip,.episode-chip,.grp-badge,.group-id-chip){
   background:var(--tint);color:var(--day)}
 #results.mode-none .source-pill{background:transparent;border-color:var(--border);color:var(--muted)}
+#results .source-pill.master{background:#480b10;color:#ffaaaa;border-color:#f04750}
+.light #results.mode-none .source-pill.master{background:#fff0f0;color:#b0000b;border-color:#ef777d}
+#results .source-pill.master .source-dot{background:#ff2635;box-shadow:0 0 4px #ff263580}
 #results :is(.poster-box,.pb){background-color:var(--bg3)}
 .pagination .pg-btn:not(:disabled){min-height:40px;border-radius:8px}
 @media(min-width:600px) and (max-width:899px){#results.res-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
