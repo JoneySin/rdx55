@@ -760,7 +760,7 @@ async function gmUngroup(){if(await ungroup(GM.gid))closeGroupModal();}
 async function removeFromGroup(gid,fid){
     if(!confirm('Is file ko group se hata dein?'))return;
     try{await grpPost('/api/group/remove_file',{group_id:gid,file_id:fid});showToast('Group se hata di');refreshGridAfterEdit();}
-    catch(e){showToast(e.message,'error');}
+    catch(e){showToast(e.message,'error');refreshGridAfterEdit();}
 }
 
 var GM={},gmCropper=null,gmSaveInProgress=false,gmImageReading=false,gmPickRequest=0,gmPickAbort=null;
@@ -917,14 +917,18 @@ function gmMoveMember(i,direction){
     gmRenderMembers();gmRenderThumbs();
 }
 async function gmRemoveMember(i){
-    var f=GM.files[i];if(!f)return;
+    var f=GM.files[i];if(!f||gmSaveInProgress)return;
     var dissolved=false;
     if(GM.mode==='edit'){
         if(!confirm(GM.episodeKey?'Remove this file from the series? The file stays in the library.':GM.files.length<=2?'A group needs at least 2 files. Removing this file will dissolve the group, not delete its files. Continue?':'Remove this file from the group?'))return;
+        gmSaveInProgress=true;gmSetBusy(true);
         try{var result=await grpPost('/api/group/remove_file',{group_id:GM.gid,file_id:f.file_id});dissolved=!!result.group_deleted;}
-        catch(e){showToast(e.message,'error');return;}
+        catch(e){showToast(e.message,'error');refreshGridAfterEdit();return;}
+        finally{gmSaveInProgress=false;gmSetBusy(false);}
     }
-    GM.files.splice(i,1);
+    var index=GM.files.indexOf(f);
+    if(index<0){refreshGridAfterEdit();return;}
+    GM.files.splice(index,1);
     if(GM.thumbFid===f.file_id){GM.thumbFid='';GM.thumbMode='auto';}
     gmRenderThumbs();gmRenderMembers();
     if(GM.mode==='edit'){

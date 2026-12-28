@@ -169,6 +169,12 @@ async def _store_poster(target_collection, col_name, fid, existing, thumb_id, im
     )
 
 
+def _remember_upload(key, revision, image):
+    # Bound memory and only serve JPEG data from the existing JPEG endpoint.
+    if len(image) <= 512 * 1024 and image.startswith(b"\xff\xd8\xff") and image.endswith(b"\xff\xd9"):
+        thumb_cache[f"{key}:{revision}"] = bytes(image)
+
+
 async def _get_or_fetch_thumb(fid, col_name="primary", is_retry=False, version="", *, saved_only=False):
     cache_key = f"{col_name}:{fid}" + (f":{version[:100]}" if version else "")
 
@@ -937,14 +943,17 @@ async def _mark_files(ids, gid, expected_gid=None, suppress_auto=False, strict=F
     elif only_unassigned and gid:
         flt["$or"] = [{"group_id": str(gid)}, {"group_id": {"$exists": False}}]
         flt["group_auto_excluded"] = {"$ne": True}
-    failures = []
-    for col in FILE_COLLECTIONS.values():
+    async def mark(col):
         try:
             await col.update_many(flt, upd)
         except Exception as e:
             logger.warning(f"mark group_id failed ({col.name}): {e}")
-            failures.append(col.name)
+            return col.name
+
+    results = await asyncio.gather(*(mark(col) for col in FILE_COLLECTIONS.values()))
+    failures = [name for name in results if name]
     if strict and failures:
+        _invalidate_search_caches()
         raise RuntimeError("Could not update group marks in: " + ", ".join(failures))
 
 
@@ -2033,8 +2042,10 @@ async def get_telegram_thumb(req):
         return web.Response(status=400)
     if _thumb_rate_limited(req):
         return web.Response(status=429, headers={"Retry-After": "5", "Cache-Control": "no-store"})
-    if await _wait_for_telegram(2.0) is None:
-        return web.Response(status=503, headers={"Retry-After": "5", "Cache-Control": "no-store"})
+    version = req.query.get("v", "")[:100]
+    if not (version and f"{col_name}:{fid}:{version}" in thumb_cache):
+        if await _wait_for_telegram(2.0) is None:
+            return web.Response(status=503, headers={"Retry-After": "5", "Cache-Control": "no-store"})
 
     headers = {
         "Content-Disposition": 'inline; filename="poster.jpg"',
@@ -2061,6 +2072,7 @@ def _switch_item(fid, doc, label):
         quality_key, _ = _quality_label(detected, str(doc.get("file_name") or ""))
     return {"file_id": fid, "name": str(doc.get("file_name") or "Untitled"),
             "label": str(label or ""), "quality_key": quality_key,
+            "thumb_col": doc.get("source_col") or "master", "thumb_revision": _thumb_version(doc),
             "duration": get_duration_str(duration_seconds(doc)), "size": size, "res": detected}
 
 
@@ -2109,7 +2121,7 @@ def _series_episodes(rows, member_docs, current_id):
     return episodes, current_episode, total
 
 
-async def _switches_for(fid):
+async def _switches_for(fid, *, admin=False):
     candidates = []
     async for candidate in groups.find({"file_ids": fid}):
         candidates.append(candidate)
@@ -2130,6 +2142,8 @@ async def _switches_for(fid):
                   "name": _display_group_name(group, member_docs.values()), "type": gtype, "count": len(live)}
 
     if gtype == "series":
+        if admin:
+            group_info["episode_meta"] = _episode_cards(group)
         ordered = order_series([{"file_id": member, "name": str(member_docs[member].get("file_name") or "")}
                                 for member in live], group)
         episodes, current_episode, total = _series_episodes(ordered, member_docs, fid)
@@ -2168,7 +2182,7 @@ async def api_file_switches(req):
     if not fid or len(fid) > 200:
         return respond({"error": "Enter a valid file."}, status=400)
     try:
-        result = await _switches_for(fid)
+        result = await _switches_for(fid, admin=role == "admin")
     except Exception:
         logger.warning("in-player switch lookup failed", exc_info=True)
         return respond({"error": "Could not load other versions. Please try again."}, status=503)
@@ -3265,8 +3279,10 @@ async def api_group_save(req):
             "$addToSet": {"excluded": {"$each": file_ids}}, "$set": {"updated_at": now}})
         await groups.update_many({"_id": {"$ne": gid}, "thumb_fid": {"$in": file_ids}},
                                  {"$set": {"thumb_fid": "", "thumb_col": ""}})
-        await _mark_files(file_ids, gid)
-        await _group_cleanup(dissolve_ids=affected, strict=True)
+        try:
+            await _mark_files(file_ids, gid, strict=True)
+        finally:
+            await _group_cleanup(dissolve_ids=affected, strict=True)
         return web.json_response({"success": True, "group_id": gid, "num": num,
                                   "group_name": name, "group_type": saved_type}, dumps=fast_json)
     except Exception as e:
@@ -3418,7 +3434,10 @@ async def api_group_remove_file(req):
         if g.get("thumb_fid") == fid:
             upd["$set"].update({"thumb_fid": "", "thumb_col": ""})
         await _mark_files([fid], "", expected_gid=gid, suppress_auto=True, strict=True)
-        await groups.update_one({"_id": gid, "file_ids": fid}, upd)
+        result = await groups.update_one({"_id": gid, "file_ids": fid}, upd)
+        if not result.matched_count:
+            _invalidate_search_caches()
+            return _target_changed_response()
         await _group_cleanup(dissolve_ids=[gid], strict=True)
         return web.json_response({"success": True, "group_deleted": not bool(await groups.find_one({"_id": gid}, {"_id": 1}))}, dumps=fast_json)
     except Exception as e:
@@ -3495,9 +3514,11 @@ async def api_group_merge(req):
             return _target_changed_response()
         await groups.update_one({"_id": tgt_id}, {"$pull": {"excluded": {"$in": src.get("file_ids", [])}}})
         await groups.delete_one({"_id": src_id})
-        await _mark_files(src.get("file_ids", []), tgt_id)
-        thumb_cache.pop(f"g:{src_id}", None)
-        await _group_cleanup()
+        try:
+            await _mark_files(src.get("file_ids", []), tgt_id, strict=True)
+        finally:
+            thumb_cache.pop(f"g:{src_id}", None)
+            await _group_cleanup()
         return web.json_response({"success": True, "num": tgt.get("num", ""), "group_name": tgt.get("name", ""),
                                   "group_type": group_type(tgt)}, dumps=fast_json)
     except Exception as e:
@@ -3542,7 +3563,8 @@ async def api_group_upload_thumb(req):
         except Exception:
             new_id = msg.photo.file_id
 
-        fields = {"thumb_url": f"TG_ID:{new_id}", "thumb_revision": uuid.uuid4().hex}
+        revision = uuid.uuid4().hex
+        fields = {"thumb_url": f"TG_ID:{new_id}", "thumb_revision": revision}
         cache_key = f"g:{gid}"
         if episode:
             meta = _episode_meta(group, episode)
@@ -3554,6 +3576,7 @@ async def api_group_upload_thumb(req):
         if not result.matched_count:
             return _target_changed_response()
         thumb_cache.pop(cache_key, None)
+        _remember_upload(cache_key, revision, image_bytes)
         await _group_cleanup()
         return web.json_response({"success": True}, dumps=fast_json)
     except Exception as e:
@@ -3685,6 +3708,9 @@ async def api_upload_thumb(req):
             thumb_cache.pop(cache_k, None)
             _invalidate_file_caches(file_id_field)
 
+        _remember_upload(cache_k, revision, image_bytes)
+        if collection_field != "master":
+            _remember_upload(f"master:{file_id_field}", revision, image_bytes)
         return web.json_response({"success": True, "thumb_revision": revision}, dumps=fast_json)
 
     except Exception as e:

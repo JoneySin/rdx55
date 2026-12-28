@@ -465,6 +465,9 @@ function sgWatch(fid){
     window.open('/setup_stream?file_id='+encodeURIComponent(fid||'')+'&mode=watch','_blank','noopener');
 }
 function sgEsc(x){return String(x==null?'':x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
+function sgThumbUrl(it){
+    return '/api/thumb?file_id='+encodeURIComponent(it.file_id||'')+'&col='+encodeURIComponent(it.thumb_col||'master')+'&v='+encodeURIComponent(it.thumb_revision||'0');
+}
 function sgBuildGroup(d){
     
     var g0=d.group||{},isSeries=(g0.type==='series')||!!(d.episodes&&d.episodes.length);
@@ -488,8 +491,8 @@ function sgBuildGroup(d){
             size:it.size||'',
             duration:it.duration||'',
             res:it.label||it.res||'',
-            raw_collection:'master',
-            tg_thumb:'/api/thumb?file_id='+encodeURIComponent(fid)+'&col=master',
+            raw_collection:it.thumb_col||'master',
+            tg_thumb:sgThumbUrl(it),
             gid:String(g0.id||''),
             group_type:isSeries?'series':String(g0.type||'quality'),
             episode_detected_label:r.epKey||'',
@@ -509,7 +512,7 @@ function sgBuildGroup(d){
     return {
         key:'sg-'+String(g0.id||'0'),
         gid:String(g0.id||''),
-        num:g0.num,
+        num:g0.num,episode_meta:g0.episode_meta||{},
         name:g0.name||'',
         title:sgEsc(g0.name||('Group '+(g0.num||g0.id||''))),
         group_type:isSeries?'series':String(g0.type||'quality'),
@@ -534,8 +537,8 @@ function sgRow(it,epLabel,group){
         size:it.size||'',
         duration:it.duration||'',
         res:it.label||it.res||'',
-        tg_thumb:'/api/thumb?file_id='+encodeURIComponent(raw)+'&col=master',
-        raw_collection:'master',
+        tg_thumb:sgThumbUrl(it),
+        raw_collection:it.thumb_col||'master',
         gid:(group&&group.id)||'',
         group_type:(group&&group.type)||'',
         episode_label:epLabel||''
@@ -582,7 +585,7 @@ async function toggleShowGroup(btn,fid){
     btn.textContent='Loading…';
     view.timer=setTimeout(function(){view.controller.abort();},10000);
     try{
-        var response=await fetch('/api/file/switches?file_id='+encodeURIComponent(fid),{signal:view.controller.signal});
+        var response=await fetch('/api/file/switches?file_id='+encodeURIComponent(fid),{cache:'no-store',signal:view.controller.signal});
         if(!response.ok)throw Error('Group lookup failed');
         var d=await response.json();
         if(activeGroupPreview!==view)return;
@@ -914,7 +917,30 @@ async function saveAllChanges(){
     }
 }
 
+var libraryChangeKey='yourx:library-change';
+function readLibraryChange(){
+    try{return localStorage.getItem(libraryChangeKey);}catch(_){return null;}
+}
+var seenLibraryChange=readLibraryChange();
+function checkLibraryChange(){
+    if(document.hidden||typeof doSearch!=='function'||!document.getElementById('results'))return;
+    var current=readLibraryChange();
+    if(!current||current===seenLibraryChange)return;
+    seenLibraryChange=current;
+    reloadEditedGrid();
+}
+window.addEventListener('storage',function(e){if(e.key===libraryChangeKey)checkLibraryChange();});
+window.addEventListener('pageshow',checkLibraryChange);
+document.addEventListener('visibilitychange',checkLibraryChange);
 function refreshGridAfterEdit() {
+    try{
+        seenLibraryChange=Date.now()+'-'+Math.random();
+        localStorage.setItem(libraryChangeKey,seenLibraryChange);
+    }catch(_){}
+    return reloadEditedGrid();
+}
+function reloadEditedGrid() {
+    if(activeGroupPreview)closeGroupPreview(false);
     if(typeof window.recycleRefreshAfterEdit==='function')return window.recycleRefreshAfterEdit();
     if(typeof doSearch==='function')return doSearch(curOff,true,true);
     if(typeof triggerActorSearchAjax==='function')return triggerActorSearchAjax(true);
