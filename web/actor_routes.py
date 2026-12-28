@@ -1,3 +1,4 @@
+from collections import OrderedDict
 import io, time, html, re, uuid
 from urllib.parse import urlencode, urlsplit
 from aiohttp import web
@@ -6,7 +7,7 @@ from utils import temp
 from info import MAX_WEB_RESULTS, MEDIA_STORAGE_CHANNEL
 from database.ia_filterdb import actors, delete_actor_profile, delete_gallery_image_by_index
 from web.web_assets import build_page, get_auth, fast_json, DIRECTORY_CSS, DIRECTORY_FILTER_CSS, DEFAULT_CATALOG_MODE, DEFAULT_MEDIA_MODE, render_category_picker
-from web.search_api import actor_search_page, _invalidate_search_caches, _GroupCursorLimitError, _GroupCursorStorageError
+from web.search_api import _thumbnail_lock, thumb_semaphore, actor_search_page, _invalidate_search_caches, _GroupCursorLimitError, _GroupCursorStorageError
 from web.dashboard_routes import SEARCH_PANEL_CSS, GROUP_CARD_CSS, GROUP_ENGINE_JS
 from web.catalog_cards import render_catalog_card
 from web.catalog_search import CATALOG_PAGE_SIZE, catalog_page
@@ -441,6 +442,33 @@ async def api_create_actor(req):
         return _actor_result(req, '/admin/create_actor', str(e) or 'Could not create the profile.', 500)
 
 
+# Small, per-worker cache keyed by the current Telegram photo, never by user input.
+_avatar_cache = OrderedDict()
+
+
+async def _actor_image(raw_url, avatar):
+    if not raw_url or not raw_url.startswith("TG_ID:"):
+        return None
+    key = raw_url[6:]
+    async with _thumbnail_lock(("avatar", key)):
+        if avatar and key in _avatar_cache:
+            _avatar_cache.move_to_end(key)
+            return _avatar_cache[key]
+        async with thumb_semaphore:
+            file_data = await temp.BOT.download_media(key, in_memory=True)
+            if not file_data:
+                return None
+            try:
+                body = file_data.getvalue()
+            finally:
+                file_data.close()
+        if avatar and body and len(body) <= 512 * 1024:
+            _avatar_cache[key] = body
+            while len(_avatar_cache) > 24:
+                _avatar_cache.popitem(last=False)
+        return body
+
+
 @actor_routes.get('/api/actor/photo')
 async def get_actor_photo(req):
     role, _ = await get_auth(req)
@@ -449,22 +477,17 @@ async def get_actor_photo(req):
     actor_id, img_index = req.query.get("id"), req.query.get("gallery_idx")
     if not actor_id: return web.Response(status=400)
     try:
-        doc = await actors.find_one({"_id": ObjectId(actor_id)})
+        avatar = img_index is None
+        field = "photo_url" if avatar else "gallery"
+        doc = await actors.find_one({"_id": ObjectId(actor_id)}, {field: 1})
         if not doc: return web.Response(status=404)
-        if img_index is not None:
-            raw_url = doc.get("gallery", [])[int(img_index)]
-            headers = {"Cache-Control": "private, no-store", "Content-Disposition": 'inline; filename="photo.jpg"'}
-        else:
-            raw_url = doc.get("photo_url")
-            headers = {"Cache-Control": "private, no-store", "Content-Disposition": 'inline; filename="avatar.jpg"'}
-
-        if not raw_url or not raw_url.startswith("TG_ID:"): return web.Response(status=404)
-        file_data = await temp.BOT.download_media(raw_url.replace("TG_ID:", ""), in_memory=True)
-        if not file_data: return web.Response(status=404)
-
-        body_bytes = file_data.getvalue()
-        file_data.close()
-        del file_data
+        if not avatar and (not img_index.isdecimal() or int(img_index) >= len(doc.get("gallery") or [])):
+            return web.Response(status=404)
+        raw_url = doc.get(field) if avatar else doc[field][int(img_index)]
+        body_bytes = await _actor_image(raw_url, avatar)
+        if not body_bytes: return web.Response(status=404)
+        filename = "avatar.jpg" if avatar else "photo.jpg"
+        headers = {"Cache-Control": "private, no-store", "Content-Disposition": f'inline; filename="{filename}"'}
         return web.Response(body=body_bytes, content_type="image/jpeg", headers=headers)
     except Exception: return web.Response(status=500)
 
@@ -493,11 +516,10 @@ ACTOR_PROFILE_CSS = '''<style>
 .actor-tab-label{display:inline-flex;align-items:center;gap:6px;min-width:0}
 .actor-tab-badge{display:inline-block;min-width:19px;padding:1px 6px;border-radius:20px;background:var(--bg3);border:1px solid var(--border);font-size:10px;font-weight:800;color:var(--muted);line-height:1.4;text-align:center;transition:background .2s,color .2s,border-color .2s}
 .actor-tab.active .actor-tab-badge{background:var(--accent);border-color:var(--accent);color:#fff}
-.actor-panel{display:none;animation:actorPanelIn .42s cubic-bezier(.25,.8,.25,1) both}
+.actor-panel{display:none;animation:actorPanelIn .22s cubic-bezier(.25,.8,.25,1) both}
 .actor-panel.active{display:block!important}
-@keyframes actorPanelIn{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
-@keyframes actorFade{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:translateY(0)}}
-.actor-header-wrap{display:flex;gap:26px;flex-wrap:wrap;background:var(--card);border:1px solid var(--border);border-radius:16px;padding:24px;margin-bottom:18px;width:100%;box-sizing:border-box;animation:actorFade .5s ease both}
+@keyframes actorPanelIn{from{opacity:.7;transform:translateY(8px)}to{opacity:1;transform:none}}
+.actor-header-wrap{display:flex;gap:26px;flex-wrap:wrap;background:var(--card);border:1px solid var(--border);border-radius:16px;padding:24px;margin-bottom:18px;width:100%;box-sizing:border-box}
 .avatar-box-master{position:relative;flex:0 0 240px;width:240px;max-width:100%;aspect-ratio:3/4;background:var(--bg3);border-radius:12px;overflow:hidden;border:1px solid var(--border);cursor:zoom-in}
 .avatar-box-master img{display:block;width:100%;height:100%;object-fit:cover;transition:transform .3s ease}
 .avatar-box-master:hover img{transform:scale(1.03)}
@@ -606,7 +628,7 @@ async def actor_profile_display(req):
     <div class="edit-modal" id="actorEditModal" role="dialog" aria-modal="true" aria-labelledby="actorEditTitle" onclick="if(event.target===this)closeActorEditModal()">
       <div class="em-card profile-modal-card"><button class="em-close" type="button" aria-label="Close" onclick="closeActorEditModal()">&#10005;</button>
         <div class="profile-studio-kicker">Profile studio</div><h2 class="em-title" id="actorEditTitle">Edit profile</h2><p class="profile-help">Update the details below. Your photo can be changed here too.</p>
-        <div class="profile-section"><div class="profile-media"><div class="profile-photo"><img id="actorEditPreview" src="/api/actor/photo?id={actor_id}&amp;v={html.escape(str(photo_v), quote=True)}" alt="Current profile photo"></div>
+        <div class="profile-section"><div class="profile-media"><div class="profile-photo"><img loading="lazy" id="actorEditPreview" src="/api/actor/photo?id={actor_id}&amp;v={html.escape(str(photo_v), quote=True)}" alt="Current profile photo"></div>
           <div class="profile-media-copy"><label class="profile-field">Profile photo<input class="profile-file" type="file" accept="image/*" onchange="updateActorAvatar('{actor_id}',this)"></label><div class="profile-help">The photo is updated immediately when selected.</div></div></div></div>
         <form action="/api/actor/update_profile" method="post" data-profile-form><input type="hidden" name="actor_id" value="{actor_id}">
           <div class="err-box profile-form-error" role="alert" hidden></div>
