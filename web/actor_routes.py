@@ -903,6 +903,7 @@ var actMovieLiveTimer;'''
         "",
         "actors",
         role,
+        preload_image=f"/api/actor/photo?id={actor_id}&v={photo_v}",
     )
 
 @actor_routes.get('/api/actor/search')

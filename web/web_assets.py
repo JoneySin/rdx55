@@ -267,12 +267,16 @@ CSS = """
 .act-card{background:var(--card);border:1px solid var(--border);border-radius:10px;overflow:hidden;transition:transform .22s cubic-bezier(.4,0,.2,1),border-color .22s,box-shadow .22s;cursor:pointer;box-shadow:0 4px 10px rgba(0,0,0,0.2)}
 .act-card:hover{transform:translateY(-6px);border-color:rgba(229,9,20,.6);box-shadow:0 8px 22px rgba(229,9,20,.25)}
 @media(prefers-reduced-motion:no-preference){
-  .act-card.is-opening .act-poster{transform:scale(1.12);transition:transform .2s ease-out}
-  .act-card.is-opening .poster-wrap>:not(img){opacity:0;transition:opacity .15s}
-  .act-card.is-opening .act-poster{view-transition-name:catalog-photo}
-  .catalog-zoom::view-transition-group(catalog-photo){animation-duration:.34s;animation-timing-function:cubic-bezier(.22,.75,.25,1)}
+  .act-card.zoom-source{position:relative;z-index:100;pointer-events:none;transform:var(--zoom-target)!important;transition:transform .29s cubic-bezier(.22,.75,.25,1)!important;box-shadow:0 0 0 160vmax var(--bg)!important;border-color:transparent!important}
+  .act-card.zoom-wide .poster-wrap{clip-path:inset(29.16% 0 round 6px);transition:clip-path .29s ease-out}
+  .act-card.zoom-source .poster-wrap>:not(img),.act-card.zoom-source .card-body{opacity:0;transition:opacity .09s}
+  .act-card.zoom-source .act-poster{view-transition-name:catalog-photo;transform:none}
+  .catalog-zoom::view-transition-group(catalog-photo){animation-duration:.26s;animation-timing-function:cubic-bezier(.22,.75,.25,1)}
   .catalog-zoom::view-transition-image-pair(catalog-photo){overflow:hidden;border-radius:12px}
-  .catalog-zoom::view-transition-old(catalog-photo),.catalog-zoom::view-transition-new(catalog-photo){height:100%;width:100%;object-fit:cover;animation-duration:.34s}
+  .catalog-zoom::view-transition-old(catalog-photo),.catalog-zoom::view-transition-new(catalog-photo){height:100%;width:100%;object-fit:cover;animation-duration:.26s}
+  .catalog-wait::view-transition-old(catalog-photo){animation:catalogHold 1.6s both;mix-blend-mode:normal}
+  .catalog-wait::view-transition-new(catalog-photo){opacity:0;animation:none}
+  @keyframes catalogHold{from,to{opacity:1}}
 }
 .act-card:active{transform:scale(0.95);transition:transform .1s}
 
@@ -922,17 +926,36 @@ function prefetchCatalogUrl(url){
         document.head.appendChild(l);
     }catch(_){}
 }
+function resetCatalogZoom(){
+    document.querySelectorAll('.zoom-source').forEach(function(card){
+        if(card.getAnimations)card.getAnimations().forEach(function(a){a.cancel();});
+        card.classList.remove('zoom-source','zoom-wide','is-opening');
+        card.style.removeProperty('--zoom-target');
+    });
+}
 function beginCatalogZoom(card,url){
     var photo=card.querySelector('.act-poster');
     if(!photo||!photo.naturalWidth||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
-    var rect=photo.getBoundingClientRect();
+    var rect=photo.parentElement.getBoundingClientRect();
     if(!rect.width||!rect.height)return;
-    document.querySelectorAll('.act-card.is-opening').forEach(function(other){other.classList.remove('is-opening');});
-    try{
-        sessionStorage.setItem('catalogZoom',JSON.stringify({path:url,time:Date.now(),
-            x:rect.left,y:rect.top,w:rect.width,h:rect.height}));
-    }catch(_){}
-    setTimeout(function(){card.classList.remove('is-opening');},3500);
+    resetCatalogZoom();
+    var wide=url.startsWith('/post/');
+    var width=wide?Math.min(innerWidth-24,1052):innerWidth<=767?innerWidth-58:240;
+    var height=wide?width*9/16:width*4/3;
+    var top=(document.querySelector('.topbar')?.getBoundingClientRect().bottom||64)+(wide?8:150);
+    var x=innerWidth/2,y=top+height/2;
+    if(innerWidth>767&&!wide)x=Math.max(0,(innerWidth-1200)/2)+165;
+    var scale=width/rect.width;
+    if(wide)card.classList.add('zoom-wide');
+    var box=card.getBoundingClientRect();
+    scale*=box.width/card.offsetWidth;
+    var tx=x-box.left-box.width/2-(rect.left+rect.width/2-box.left-box.width/2)*scale;
+    var ty=y-box.top-box.height/2-(rect.top+rect.height/2-box.top-box.height/2)*scale;
+    card.style.setProperty('--zoom-target','translate('+tx+'px,'+ty+'px) scale('+scale+')');
+    card.classList.add('zoom-source');
+    clearTimeout(window.catalogZoomTimeout);
+    window.catalogZoomTimeout=setTimeout(resetCatalogZoom,4000);
+    try{sessionStorage.setItem('catalogZoom',JSON.stringify({path:url,time:Date.now()}));}catch(_){}
 }
 function finishCatalogZoom(transition){
     var start;
@@ -946,44 +969,27 @@ function finishCatalogZoom(transition){
         if(transition)transition.skipTransition();
         return;
     }
-    var root=document.documentElement;
-    root.classList.add('catalog-zoom');
-    var overview=photo.closest('#tab-info');
+    var root=document.documentElement,overview=photo.closest('#tab-info');
     if(overview){
         overview.style.animation='none';
         var tabs=document.querySelector('.actor-tab-bar');
         if(tabs)tabs.addEventListener('click',function(){overview.style.removeProperty('animation');},{once:true});
     }
+    // The list already animated. Never start another zoom on image load.
+    if(!transition)return;
+    root.classList.add('catalog-zoom');
+    photo.style.viewTransitionName='catalog-photo';
+    function reveal(){root.classList.remove('catalog-wait');}
+    if(!photo.complete){
+        root.classList.add('catalog-wait');
+        photo.decode().then(reveal,reveal);
+    }
     function cleanup(){
+        reveal();
         root.classList.remove('catalog-zoom');
         photo.style.removeProperty('view-transition-name');
     }
-    if(transition&&!photo.complete){
-        transition.skipTransition();
-        transition=null;
-    }
-    if(transition){
-        photo.style.viewTransitionName='catalog-photo';
-        transition.finished.then(cleanup,cleanup);
-        return;
-    }
-    // WebViews without cross-document transitions animate the real destination frame.
-    function expand(){
-        if(!photo.naturalWidth||Date.now()-start.time>5000){cleanup();return;}
-        var frame=photo.parentElement,rect=frame.getBoundingClientRect();
-        if(!frame.animate||!rect.width||!rect.height){cleanup();return;}
-        var scale=Math.min(start.w/rect.width,start.h/rect.height);
-        var x=start.x+start.w/2-rect.left-rect.width/2;
-        var y=start.y+start.h/2-rect.top-rect.height/2;
-        var animation=frame.animate([{transform:'translate('+x+'px,'+y+'px) scale('+scale+')'},{transform:'none'}],
-            {duration:340,easing:'cubic-bezier(.22,.75,.25,1)'});
-        animation.finished.then(cleanup,cleanup);
-    }
-    if(photo.complete)expand();
-    else{
-        photo.addEventListener('load',expand,{once:true});
-        photo.addEventListener('error',cleanup,{once:true});
-    }
+    transition.finished.then(cleanup,cleanup);
 }
 window.addEventListener('pagereveal',function(e){finishCatalogZoom(e.viewTransition);});
 if(!('onpagereveal' in window))document.addEventListener('DOMContentLoaded',function(){finishCatalogZoom(null);});
@@ -1008,6 +1014,7 @@ function openBackNav(el,ev){
     return true;
 }
 window.addEventListener('pageshow',function(){
+    resetCatalogZoom();
     document.querySelectorAll('.act-card.is-opening,.act-text-card.is-opening').forEach(function(c){
         c.classList.remove('is-opening');delete c.dataset.opening;
     });
@@ -1243,7 +1250,7 @@ _NAV_AUTH = ('<div class="topbar" style="position:absolute; width:100%; box-shad
     '<div class="topbar-right"><button class="theme-btn" onclick="toggleThemeFixed()"><span aria-hidden="true">🌗</span> Theme</button></div></div>')
 
 
-def build_page(title, body, cls="", active_tab="", role=None):
+def build_page(title, body, cls="", active_tab="", role=None, *, preload_image=""):
     admin = role == "admin"
     if admin:
         links = "".join(
@@ -1259,6 +1266,9 @@ def build_page(title, body, cls="", active_tab="", role=None):
     player = PLAYER_UI if admin else ""
     picker = PLAYLIST_PICKER if admin else ''
     head = _cached_head if _external_assets.get() else _HEAD_POST
+    if preload_image:
+        hint = f'<link rel="preload" as="image" fetchpriority="high" href="{html.escape(preload_image, quote=True)}">'
+        head = head.replace("</title>", "</title>" + hint, 1)
     if active_tab in ("actors", "posts"):
         head = head.replace('</head>', '<style>@view-transition{navigation:auto}</style></head>')
         head = head.replace('<script src="https://cdn.jsdelivr.net/npm/cropperjs', '<script defer src="https://cdn.jsdelivr.net/npm/cropperjs').replace(

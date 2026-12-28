@@ -666,7 +666,8 @@ async def single_post_display(req):
     except: return web.Response(text="Invalid ID", status=400)
 
     cover = post.get("cover_image", "")
-    img_src = html.escape(post_image_src(cover), quote=True)
+    image_url = post_image_src(cover)
+    img_src = html.escape(image_url, quote=True)
 
     title = html.escape(post.get("title") or "Untitled")
     description = html.escape((post.get("description") or "").strip())
@@ -803,4 +804,4 @@ async def single_post_display(req):
         {gallery_section}
     </main>
     '''
-    return build_page(f"{post.get('title', 'Post')} - Catalog", page_body, "", "posts", role)
+    return build_page(f"{post.get('title', 'Post')} - Catalog", page_body, "", "posts", role, preload_image=image_url)
