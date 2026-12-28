@@ -15,11 +15,19 @@ bluray blueray blu ray brrip bdrip bdremux remux webdl webrip web dl hdtv dvdrip
 cam hdcam predvd ts tc hdrip dvdscr r5 hindi english eng tamil telugu kannada
 malayalam bengali marathi punjabi dual multi audio org original esub esubs sub subs
 subtitle subtitles dd dd5 dd51 ddp ac3 aac mp3 flac truehd atmos 2ch 5ch 6ch
-imax extended proper repack unrated theatrical directors cut amzn nf netflix dsnp
+imax proper repack amzn nf netflix dsnp
 hmax hotstar prime zee sony mkv mp4 avi mov webm m4v wmv flv mpeg mpg m2ts vob
 3gp iso www http https com net org
 """.split())
 _RESOLUTION = re.compile(r"(?<![A-Za-z0-9])(?:\d{3,4}[x×]\d{3,4}|(?:240|360|480|540|576|720|1080|1440|2160|4320)\s*p|[48]k|fhd|qhd|uhd)(?![A-Za-z0-9])", re.I)
+
+
+_EDITION = re.compile(
+    r"(?<![a-z0-9])(?:extended(?:[ ._-]+(?:cut|edition))?|unrated|theatrical(?:[ ._-]+cut)?|"
+    r"director['’]?s[ ._-]+cut|final[ ._-]+cut)(?![a-z0-9])", re.I)
+_AUDIO_LAYOUT = re.compile(
+    r"(?<![a-z0-9])(?:aac|ddp?|e?ac3|dts|truehd)[ ._+-]*(?:2\.0|5\.1|7\.1)(?:ch)?(?![a-z0-9])", re.I)
+_YEAR = re.compile(r"(?<![a-z0-9])(?:19|20)\d{2}(?![a-z0-9])", re.I)
 
 
 # A separated suffix can be a release label, but can also be a subtitle.
@@ -36,6 +44,8 @@ def _is_release_segment(value, require_resolution=False):
     has_resolution = bool(_RESOLUTION.search(text))
     remainder = _RESOLUTION.sub(" ", text)
     words = re.findall(r"[^\W_]+", remainder, flags=re.UNICODE)
+    if _EDITION.search(text):
+        return False
     if require_resolution:
         return has_resolution and all(word in _RELEASE_WORDS for word in words)
     if not text or not words and not has_resolution:
@@ -132,6 +142,7 @@ def duration_seconds(value):
 
 def _normalized_title(text):
     text = unicodedata.normalize("NFKC", strip_release_segments(text)[0]).casefold()
+    text = _AUDIO_LAYOUT.sub(" ", text)
     # Ignore encoding markers, but retain release years, editions and part numbers.
     text = re.sub(r"(?<![a-z0-9])(?:[hx][. _-]?26[45]|(?:8|10|12)[. _-]?bit|av1)(?![a-z0-9])", " ", text)
 
@@ -141,8 +152,13 @@ def _normalized_title(text):
             return " " + content + " "
         # Years often share brackets with a language or release tag. Keep them
         # so remakes are not merged just because their runtime happens to match.
-        years = re.findall(r"(?<!\d)(?:19|20)\d{2}(?!\d)", content)
-        return " " + " ".join(years) + " "
+        years = _YEAR.findall(_RESOLUTION.sub(" ", content))
+        editions = [m.group() for m in _EDITION.finditer(content)]
+        return " " + " ".join(years + editions) + " "
+
+    def edition_token(match):
+        label = match.group().replace("’", "").replace("'", "")
+        return re.split(r"[ ._-]", label, maxsplit=1)[0] + "edition"
 
     normalized = []
     for index, part in enumerate(_RELEASE_SEPARATOR.split(text)):
@@ -151,6 +167,7 @@ def _normalized_title(text):
             part = re.sub(r"\[([^\[\]]*)\]|\(([^()]*)\)", bracket_metadata, part)
         # Separated title segments are not release tags: keep their words and
         # bracket contents, even if a word such as "Original" resembles a tag.
+        part = _EDITION.sub(edition_token, part)
         part = _RESOLUTION.sub(" ", part)
         chars = [ch if ch.isalnum() or unicodedata.category(ch).startswith("M") else " " for ch in part]
         words = "".join(chars).split()
@@ -178,7 +195,7 @@ _MULTI_EPISODE = re.compile(
     r"(?<![A-Za-z0-9])(?:"
     r"s(?:eason)?[\s._-]*\d{1,2}[\s._-]*e(?:p(?:isode)?)?[\s._-]*\d{1,3}"
     r"|\d{1,2}x\d{2,3}|(?:episode|ep|e|part|pt|chapter|ch)[\s._-]*\d{1,3}"
-    r")(?:[\s._]*(?:[-–—~&+]|/)[\s._]*(?:s(?:eason)?[\s._-]*\d{1,2}[\s._-]*)?"
+    r")(?:[\s._]*(?:[-–—~&+]|/|to|through)[\s._]*(?:s(?:eason)?[\s._-]*\d{1,2}[\s._-]*)?"
     r"(?:e(?:p(?:isode)?)?[\s._-]*)?\d{1,3}|e[\s._-]*\d{1,3})(?![A-Za-z0-9])",
     re.I,
 )
@@ -187,34 +204,35 @@ _MULTI_EPISODE = re.compile(
 _SLASH_DATE = re.compile(r"(?<![A-Za-z0-9])\d{1,4}\s*/\s*\d{1,2}\s*/\s*\d{1,4}(?![A-Za-z0-9])")
 
 
+_BRACKETS = str.maketrans("[](){}", "      ")
+
+
 @lru_cache(maxsize=2048)
 def _episode_matches(text):
+    """None means a pack or ambiguous markers, () means no episode."""
+    # Replace delimiters one-for-one to retain offsets in the original title.
+    text = text.translate(_BRACKETS)
+    if _MULTI_EPISODE.search(text):
+        return None
     dates = [match.span() for match in _SLASH_DATE.finditer(text)]
     found = []
     for index, (pattern, has_season) in enumerate(_EPISODE_PATTERNS):
         for match in pattern.finditer(text):
             if any(match.start() < end and match.end() > start for start, end in dates):
                 continue
+            if found and not any(match.start() < prev.end() and match.end() > prev.start()
+                                 for _, _, prev, _ in found):
+                return None
             found.append((match.start(), index, match, has_season))
     return tuple(found)
 
 
 def ambiguous_episode(name):
-    text = str(name or "")
-    if _MULTI_EPISODE.search(text):
-        return True
-    matches = []
-    for _, _, match, _ in _episode_matches(text):
-        if not any(match.start() < end and match.end() > start for start, end in matches):
-            matches.append(match.span())
-    return len(matches) > 1
+    return _episode_matches(str(name or "")) is None
 
 
 def _episode_match(name):
-    text = str(name or "")
-    if ambiguous_episode(text):
-        return None
-    matches = _episode_matches(text)
+    matches = _episode_matches(str(name or ""))
     if not matches:
         return None
     _, _, match, has_season = min(matches, key=lambda item: (item[0], item[1]))
@@ -258,7 +276,10 @@ def _series_title_part(name):
         if prefix.rfind(opening) > prefix.rfind(closing):
             prefix = prefix[:prefix.rfind(opening)]
     if _normalized_title(prefix):
-        return prefix
+        # Keep release years on either side of the episode, excluding dimensions.
+        suffix = _RESOLUTION.sub(" ", text[match.end():])
+        years = [year for year in _YEAR.findall(suffix) if year not in prefix]
+        return " ".join([prefix, *years])
     return re.sub(r"^(?:\s*\|\s*|\s*[lL]\s+)", " ", text[match.end():])
 
 
@@ -289,7 +310,7 @@ def auto_group_plan(rows, blocked=()):
     by_series = defaultdict(list)
     for fid, row in available.items():
         name = row.get("name") or row.get("file_name") or ""
-        key = series_key(name) if episode_identity(name) else ""
+        key = series_key(name)
         if len(key) >= 2:
             by_series[key].append((fid, row))
 

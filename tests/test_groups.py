@@ -77,6 +77,35 @@ class GroupingUnitTests(unittest.TestCase):
                             api._group_key("Show S01E02 720p.mkv"))
         self.assertIn("2024", api._group_key("Film 2024 1080p.mkv"))
 
+    def test_five_episodes_three_qualities_and_split_season_tags(self):
+        rows = [doc(f"{e}-{q}", f"River [S02] [E{e:02}] {q}p.mkv")
+                for e in range(1, 6) for q in (480, 720, 1080)]
+        plan, = auto_group_plan(rows)
+        self.assertEqual((plan["kind"], len(plan["items"])), ("series", 15))
+        from collections import Counter
+        self.assertEqual(Counter(episode_identity(row["file_name"]) for _, row in plan["items"]),
+                         {f"S02E{e:02}": 3 for e in range(1, 6)})
+        self.assertEqual(episode_identity("River [S01] [E03]"), "S01E03")
+
+    def test_series_year_and_episode_packs(self):
+        self.assertEqual(series_key("River S01E02 (2024) 1920x1080"), series_key("River 2024 1x02"))
+        self.assertEqual(auto_group_plan([doc("a", "River S01E01 (2023)"),
+                                          doc("b", "River S01E02 (2024)")]), [])
+        for name in ("River E02 to 05", "River S02E01 through 04", "River [S02][E01-E05]"):
+            self.assertTrue(ambiguous_episode(name), name)
+            self.assertFalse(api._join_compatible({"group_type": "series", "file_ids": ["a"]},
+                                                 doc("b", name), {"a": doc("a", "River S02E06")}))
+
+    def test_quality_audio_tags_and_editions(self):
+        self.assertEqual(quality_title_key("River [1920x1080]"), quality_title_key("River 720p"))
+        a = doc("a", "River 2024 720p AAC 2.0")
+        b = doc("b", "River 2024 1080p DDP5.1")
+        self.assertEqual(auto_group_plan([a, b])[0]["kind"], "quality")
+        for cut in ("(Extended Cut)", "[Unrated]", "Theatrical", "Director's Cut"):
+            c = doc("c", f"River 2024 {cut} 1080p")
+            self.assertFalse(auto_group_plan([a, c]))
+            self.assertFalse(api._join_compatible({"file_ids": ["a"]}, c, {"a": a}))
+
     def test_episode_parsing_and_order_are_conservative(self):
         self.assertEqual(episode_number("Show S02E03 720p"), (2, 3, "S02E03"))
         self.assertEqual(episode_number("Show Season 1 Episode 4"), (1, 4, "S01E04"))
