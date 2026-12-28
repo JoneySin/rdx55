@@ -654,6 +654,18 @@ class GroupingIntegrationTests(unittest.IsolatedAsyncioTestCase):
         await api._scan_all_groups()
         self.assertEqual(set((await self.groups.find_one({}))["file_ids"]), {"e1", "e2"})
 
+    async def test_home_only_shares_concurrent_requests(self):
+        args = ("", "all", "0", 21, "tg", False)
+        with (patch.dict(api.FILE_COLLECTIONS, master=self.db.Master),
+              patch.object(api, "_collection_results_page", new_callable=AsyncMock,
+                           return_value=([], "")) as build):
+            await asyncio.gather(*(api._catalog_page(*args) for _ in range(10)))
+            self.assertEqual(build.await_count, 1)
+            await api._catalog_page(*args)
+            self.assertEqual(build.await_count, 2)
+            await api._catalog_page(*args)
+            self.assertEqual(build.await_count, 3)
+
     async def test_master_episode_page_and_cache(self):
         master = self.db.Master
         cols = {**self.cols, "master": master}

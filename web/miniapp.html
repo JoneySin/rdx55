@@ -290,8 +290,7 @@ Q1('#q').addEventListener('input',()=>{
   clearTimeout(qLiveTimer);
   let val=Q1('#q').value.trim();
   miniClear.hidden=!val;
-  if(val.length<2){
-    searchReqId++;
+  if(!val){
     let qw=Q1('#qWrap');if(qw)qw.classList.remove('loading');
     doSearch(0,true);
     return;
@@ -374,12 +373,14 @@ async function doSearch(off,allowEmpty){
   miniClear.hidden=!q;
   if(!q && !allowEmpty)return toast('Kuch likho pehle!');
   if(!ID)return showErr('init');
+  const url=`/api/search?q=${encodeURIComponent(q)}&offset=${off}&col=${curCol}&mode=${pMode}`;
+  if(activeSearch&&activeSearch.url===url)return;
   curOff=off;if(!off){curPage=1;offHist=[];}
   if(q){sessionStorage.setItem('ff_ma_q',q);}else{sessionStorage.removeItem('ff_ma_q');}
 
   if(activeSearch)activeSearch.abort();
   const controller=new AbortController();
-  activeSearch=controller;
+  controller.url=url;activeSearch=controller;
   let myReq=++searchReqId;
   Q1('#results').setAttribute('aria-busy','true');
   let qWrap=Q1('#qWrap');
@@ -389,7 +390,7 @@ async function doSearch(off,allowEmpty){
   },150);
 
   try{
-    let r=await fetch(`/api/search?q=${encodeURIComponent(q)}&offset=${off}&col=${curCol}&mode=${pMode}`,{headers:H,signal:controller.signal});
+    let r=await fetch(url,{headers:H,signal:controller.signal});
     if(myReq!==searchReqId)return;
     if(r.status===403)return showErr('auth');
     if(r.status===429)return showErr('rate');

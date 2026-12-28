@@ -101,15 +101,19 @@ def playlist_page_body(default_mode='tg'):
    });
  }
  async function loadList(append){
+   clearTimeout(listTimer);
    if(listRequest)listRequest.abort();
-   listRequest=new AbortController();
-   let offset=append?next:0;if(offset===null)return;let token=++listToken,q=$('plListSearch').value.trim();try{let data=await api('/api/playlists?offset='+encodeURIComponent(offset)+'&q='+encodeURIComponent(q),{signal:listRequest.signal});if(token!==listToken)return;if(append){
+   let offset=append?next:0;if(offset===null)return;
+   let token=++listToken,q=$('plListSearch').value.trim();
+   const request=listRequest=new AbortController();
+   request.firstQuery=append?null:q;
+   try{let data=await api('/api/playlists?offset='+encodeURIComponent(offset)+'&q='+encodeURIComponent(q),{signal:listRequest.signal});if(token!==listToken)return;if(append){
      const seen=new Set(listed.map(p=>p.id));
      for(const entry of data.playlists){if(!seen.has(entry.id)){listed.push(entry);seen.add(entry.id);}}
-   }else listed=data.playlists;next=data.next_offset;listLoading=false;renderList();}catch(e){if(token!==listToken)return;listLoading=false;renderList();throw e;}}
+   }else listed=data.playlists;next=data.next_offset;listLoading=false;renderList();}catch(e){if(token!==listToken)return;listLoading=false;renderList();throw e;}finally{if(listRequest===request)listRequest=null;}}
  function searchPlaylists(){clearTimeout(listTimer);++listToken;if(listRequest)listRequest.abort();listed=[];next=null;listLoading=true;expanded=false;cancelVideoSearch();results.hidden=true;report('');paintDetail();listTimer=setTimeout(()=>loadList(false).catch(e=>report(e.message)),300);}
  $('plListSearch').addEventListener('input',searchPlaylists);
- $('plListSearch').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();clearTimeout(listTimer);loadList(false).catch(err=>report(err.message));}});
+ $('plListSearch').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();clearTimeout(listTimer);if(listRequest&&!listRequest.signal.aborted&&listRequest.firstQuery===e.target.value.trim())return;loadList(false).catch(err=>report(err.message));}});
  function paintDetail(){
    $('plEmpty').hidden=!!(current&&expanded);$('plDetail').hidden=!(current&&expanded);renderList();
    $('plDelete').disabled=busy;search.disabled=busy;$('plCreateToggle').disabled=busy;$('plCreateSubmit').disabled=busy;$('plCreateCancel').disabled=busy;$('plName').disabled=busy;

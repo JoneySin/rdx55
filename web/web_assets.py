@@ -946,17 +946,6 @@ function reloadEditedGrid() {
     if(typeof triggerActorSearchAjax==='function')return triggerActorSearchAjax(true);
     window.location.reload();
 }
-var _prefetchedCatalog={};
-function prefetchCatalogUrl(url){
-    if(url&&(url.startsWith('/actor/')||url.startsWith('/post/'))&&window.matchMedia('(hover: none)').matches)return;
-    if(!url||_prefetchedCatalog[url])return;
-    _prefetchedCatalog[url]=1;
-    try{
-        var l=document.createElement('link');
-        l.rel='prefetch';l.as='document';l.href=url;
-        document.head.appendChild(l);
-    }catch(_){}
-}
 function resetCatalogZoom(){
     document.querySelectorAll('.zoom-source').forEach(function(card){
         if(card.getAnimations)card.getAnimations().forEach(function(a){a.cancel();});
@@ -1041,7 +1030,6 @@ function openBackNav(el,ev){
     if(!url)return true;
     if(ev&&(ev.metaKey||ev.ctrlKey||ev.shiftKey||ev.altKey||ev.button===1))return true;
     el.classList.add('is-backing');
-    prefetchCatalogUrl(url);
     return true;
 }
 window.addEventListener('pageshow',function(){

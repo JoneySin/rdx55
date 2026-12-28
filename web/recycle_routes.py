@@ -218,17 +218,18 @@ _JS = """<script>
     if(locked){prev.disabled=true;next.disabled=true;}else{prev.disabled=offset<=0;next.disabled=offset+limit>=total;}
   }
   var listRequest=null;
-  async function load(){
+  async function load(force=false){
     clearTimeout(searchTimer);
     if(search.value.trim()!==query){query=search.value.trim();offset=0;}
     var viewKey=JSON.stringify([viewMode,collection,query,offset]);
+    if(!force&&busy&&!pending&&listRequest&&listRequest.viewKey===viewKey)return;
     if(grid.dataset.viewKey!==viewKey){
       grid.dataset.viewKey=viewKey;
       grid.replaceChildren();visibleVersions={};
     }
     grid.setAttribute('aria-busy','true');
     if(busy){pending=true;if(listRequest)listRequest.abort();return;}
-    listRequest=new AbortController();
+    listRequest=new AbortController();listRequest.viewKey=viewKey;
     busy=true;pending=false;retry.hidden=true;updateSelection();
     var loadingView=viewMode;setStatus(viewMode==='bin'?'Loading Recycle Bin…':viewMode==='failed'?'Loading resolution failures…':viewMode==='short'?'Loading short files…':'Loading active files…');prev.disabled=true;next.disabled=true;
     try{
@@ -252,7 +253,7 @@ _JS = """<script>
     }catch(e){if(!pending){setStatus(e.message||'Could not load the Recycle Bin.',true);grid.replaceChildren();count.textContent='';page.textContent='';retry.hidden=false;}}
     finally{
       listRequest=null;busy=false;updateSelection();
-      if(pending){pending=false;await load();}
+      if(pending){pending=false;await load(true);}
       else grid.setAttribute('aria-busy','false');
     }
   }
@@ -297,7 +298,7 @@ _JS = """<script>
     document.getElementById('rbConflictError').textContent='';
     try{
       await post(replace?'/api/recycle/restore':'/api/recycle/purge',replace?{id:conflictId,replace:true,revision:conflictRevision}:{id:conflictId});
-      selected.delete(conflictId);conflictBusy=false;closeConflict();await load();
+      selected.delete(conflictId);conflictBusy=false;closeConflict();await load(true);
       if(!status.classList.contains('error'))setStatus(replace?'Existing file replaced with the Recycle Bin version.':'Recycle Bin entry permanently deleted. The active file was not deleted.');
     }catch(e){
       if(e.data&&e.data.conflict){showConflict(conflictId,e.data,null);document.getElementById('rbConflictError').textContent='The existing file changed. Review it before choosing again.';}
@@ -352,7 +353,7 @@ _JS = """<script>
     button.disabled=true;setStatus(action==='restore'?'Restoring file…':'Deleting file permanently…');
     try{
       await post(action==='restore'?'/api/recycle/restore':'/api/recycle/purge',{id:id});
-      selected.delete(id);await load();
+      selected.delete(id);await load(true);
       if(!status.classList.contains('error'))setStatus(action==='restore'?'File restored successfully.':'Recycle Bin entry permanently deleted.');
     }catch(e){
       button.disabled=false;
@@ -401,7 +402,7 @@ _JS = """<script>
   next.addEventListener('click',function(){if(!busy&&offset+limit<total){offset+=limit;load();}});
   document.getElementById('rbClearSelection').onclick=clearSelection;
   viewFilter.addEventListener('change',function(){viewMode=viewFilter.value;clearSelection();offset=0;copyScope.value='';search.placeholder=viewMode==='bin'?'Search deleted file names…':'Search active names or captions…';search.setAttribute('aria-label',viewMode==='bin'?'Search deleted files':'Search active files');updateSelection();load();});
-  window.recycleRefreshAfterEdit=function(){load();};
+  window.recycleRefreshAfterEdit=function(){load(true);};
   document.getElementById('rbSelectAll').onclick=async function(){
     if(viewMode==='failed'||viewMode==='short'||busy||actionBusy)return;if(search.value.trim()!==query){setStatus('Wait for the current search to finish.',true);return;}actionBusy=true;updateSelection();setStatus('Selecting all matching entries…');
     try{var r=await fetch((viewMode==='bin'?'/api/recycle/select-all':'/api/recycle/active-select-all')+'?q='+encodeURIComponent(query)+'&col='+encodeURIComponent(collection),{cache:'no-store'}),d=await r.json();if(!r.ok)throw new Error(d.error||'Selection failed.');selectedVersions={};if(viewMode==='bin')selected=new Set(d.ids);else{selected=new Set((d.items||[]).map(function(i){selectedVersions[i.id]=i.revision;return i.id;}));}grid.querySelectorAll('[data-select-id]').forEach(function(c){c.checked=selected.has(c.dataset.selectId);});setStatus(selected.size+' entries selected across all pages.');}
@@ -417,7 +418,7 @@ _JS = """<script>
       try{await post('/api/recycle/'+action,purge?{id:ids[i],bulk:true}:{id:ids[i]});selected.delete(ids[i]);ok++;}
       catch(e){if(!e.data||e.status>=500){uncertain=true;break;}if(e.data.conflict)conflicts++;else failed++;}
     }
-    await load();actionBusy=false;updateSelection();
+    await load(true);actionBusy=false;updateSelection();
     if(!retry.hidden)return;
     setStatus(ok+' completed; '+conflicts+' conflicts skipped; '+failed+' failed.'+(uncertain?' Connection interrupted: check the library and Recycle Bin before retrying.':''),!!(failed||conflicts||uncertain));
   }
@@ -437,7 +438,7 @@ _JS = """<script>
       try{await post('/api/recycle/active-execute',{token:preview.token,id:ids[i]});selected.delete(ids[i]);delete selectedVersions[ids[i]];ok++;}
       catch(e){if(!e.data||e.status>=500||e.data.code==='preview_expired'){uncertain=true;break;}failed++;}
     }
-    await load();actionBusy=false;updateSelection();
+    await load(true);actionBusy=false;updateSelection();
     if(!retry.hidden)return;
     setStatus(ok+' files completed; '+failed+' need attention.'+(failed||uncertain?' Check the library and Recycle Bin before retrying.':''),!!(failed||uncertain));
   }
@@ -464,7 +465,7 @@ def _page_body():
         '<p class="rb-sub">Choose Delete to find active files and move them to the Recycle Bin. '
         'Choose Recycle Bin to restore entries or delete them permanently.</p></div>'
         '<div class="rb-headside"><span class="rb-count" id="rbCount">Loading…</span>'
-        '<a class="rb-back back-pill-btn" href="/dashboard" onclick="return openBackNav(this,event)" onpointerenter="prefetchCatalogUrl(\'/dashboard\')" ontouchstart="prefetchCatalogUrl(\'/dashboard\')">← Back</a></div></header>'
+        '<a class="rb-back back-pill-btn" href="/dashboard" onclick="return openBackNav(this,event)">← Back</a></div></header>'
         '<div class="rb-toolbar"><input class="rb-search" id="rbSearch" type="search" '
         'placeholder="Search deleted file names…" autocomplete="off" aria-label="Search deleted files">'
         '<select class="rb-scope" id="rbViewFilter" aria-label="File filter"><option value="delete">Delete</option><option value="bin" selected>Recycle Bin</option><option value="failed">Resolution Failed</option><option value="short">Under 2 minutes</option></select></div>'

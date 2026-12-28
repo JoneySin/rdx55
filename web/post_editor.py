@@ -216,7 +216,7 @@ def build_post_editor(post=None, post_id="", err="", msg=""):
     screenshots = '\n'.join(str(s) for s in (post.get('screenshots') or []))
     tags = ', '.join(str(t) for t in (post.get('tags') or []))
     return POST_EDITOR_CSS + f'''
-    <main class="post-studio"><header class="post-studio-header"><a class="post-back back-pill-btn" href="{esc(back)}" onclick="return openBackNav(this,event)" onpointerenter="prefetchCatalogUrl('{esc(back)}')" ontouchstart="prefetchCatalogUrl('{esc(back)}')">← Back</a><div><div class="post-kicker">Content studio</div><h1>{heading}</h1><p>Organize the details, artwork and videos your audience will see.</p></div></header>
+    <main class="post-studio"><header class="post-studio-header"><a class="post-back back-pill-btn" href="{esc(back)}" onclick="return openBackNav(this,event)">← Back</a><div><div class="post-kicker">Content studio</div><h1>{heading}</h1><p>Organize the details, artwork and videos your audience will see.</p></div></header>
     {notices}<div id="postEditorError" class="err-box" role="alert" hidden></div><form id="postEditorForm" action="{action}" method="post" enctype="multipart/form-data">{hidden}
     <div class="post-form-layout"><div>
       <section class="post-section"><div class="post-section-heading"><span class="post-step">✦</span><div><div class="post-section-kicker">Quick start</div><h2>Add a saved group</h2><p>Choose a series or quality group to add its files with suggested labels and order. Review the category and labels before publishing.</p></div></div>

@@ -473,7 +473,7 @@ async function grpPost(url,body){
     return d;
 }
 function selCount(){return Object.keys(SEL).length;}
-var scanTimer=null;
+var scanTimer=null,scanPollBusy=false;
 async function scanAllGroups(e){
     if(e)e.stopPropagation();
     if(typeof closeCdds==='function')closeCdds();
@@ -484,6 +484,8 @@ async function scanAllGroups(e){
         showToast(d.started?'Scan shuru ho gaya...':'Scan pehle se chal raha hai');
         clearInterval(scanTimer);
         scanTimer=setInterval(async function(){
+            if(scanPollBusy||document.hidden)return;
+            scanPollBusy=true;
             try{
                 var s=await (await fetch('/api/group/scan_status')).json();
                 if(s.running){showToast('Scan: '+s.phase+' ('+s.scanned+'/'+s.total+')');}
@@ -492,7 +494,7 @@ async function scanAllGroups(e){
                     if(s.error){showToast('Scan error: '+s.error,'error');}
                     else{showToast('Scan complete: '+s.created+' naye groups, '+s.added+' files jodi');refreshGridAfterEdit();}
                 }
-            }catch(x){}
+            }catch(x){}finally{scanPollBusy=false;}
         },3000);
     }catch(err){showToast(err.message,'error');}
 }
@@ -1131,7 +1133,7 @@ async function saveGroupModal(){
 
 JS_ENGINE = ("""
 var curOff=0,nextOff='',curCol='all',curPage=1;
-var searchReqId=0, nextPagePrefetch=null, activeSearch=null;
+var qLiveTimer, searchReqId=0, nextPagePrefetch=null, activeSearch=null;
 
 var pMode=MediaView.media('__DEFAULT_MEDIA_MODE__');
 
@@ -1222,6 +1224,9 @@ async function doSearch(o,allowEmpty,fresh){
 
     var q=document.getElementById('q').value.trim();
     if(!q && !allowEmpty){showToast('Please enter a movie name','error');return;}
+    clearTimeout(qLiveTimer);
+    var url='/api/search?q='+encodeURIComponent(q)+'&offset='+encodeURIComponent(o)+'&col='+curCol+'&mode='+pMode+'&group=1&gf='+curGF+(fresh?'&fresh=1':'');
+    if(!fresh&&activeSearch&&activeSearch.url===url)return;
     curOff=o;if(o===0){curPage=1;offHist=[];pageGroups={};}
     if(q){sessionStorage.setItem('ff_dash_q',q);}else{sessionStorage.removeItem('ff_dash_q');}
 
@@ -1235,13 +1240,12 @@ async function doSearch(o,allowEmpty,fresh){
     },150);
 
     try{
-        var url='/api/search?q='+encodeURIComponent(q)+'&offset='+encodeURIComponent(o)+'&col='+curCol+'&mode='+pMode+'&group=1&gf='+curGF+(fresh?'&fresh=1':'');
         var pref=nextPagePrefetch;nextPagePrefetch=null;
         if(activeSearch)activeSearch.abort();
-        var reuse=!fresh&&pref&&pref.url===url&&Date.now()-pref.started<5000;
-        if(pref&&!reuse)pref.controller.abort();
+        var reuse=!fresh&&pref&&pref.request&&pref.url===url&&Date.now()-pref.started<5000;
+        if(pref&&pref.controller&&!reuse)pref.controller.abort();
         var controller=reuse?pref.controller:new AbortController();
-        activeSearch=controller;
+        controller.url=url;activeSearch=controller;
         var fetchPage=function(){return fetch(url,{cache:'no-store',signal:controller.signal});};
         var r=reuse?await pref.request.catch(function(err){
             if(controller.signal.aborted)throw err;
@@ -1311,11 +1315,7 @@ async function doSearch(o,allowEmpty,fresh){
 
         if(nextOff) {
             var nextUrl='/api/search?q='+encodeURIComponent(q)+'&offset='+encodeURIComponent(nextOff)+'&col='+curCol+'&mode='+pMode+'&group=1&gf='+curGF;
-            var ahead=new AbortController();
-            var request=fetch(nextUrl,{cache:'no-store',signal:ahead.signal}).then(function(response){if(!response.ok)throw new Error('Prefetch failed');return response;});
-            
-            request.catch(function(){});
-            nextPagePrefetch={controller:ahead,url:nextUrl,request:request,started:Date.now()};
+            nextPagePrefetch={url:nextUrl};
         }
     }catch(e){
         if(myReq===searchReqId)searchFailure('Connection failed. Check your network.',o);
@@ -1326,6 +1326,20 @@ async function doSearch(o,allowEmpty,fresh){
 }
 
 var offHist=[],pageGroups={};
+// Only speculate on explicit navigation intent, never on every search result.
+function prepareNextPage(){
+    var pref=nextPagePrefetch;
+    if(!pref||pref.request||activeSearch||document.hidden||navigator.connection?.saveData)return;
+    pref.controller=new AbortController();
+    pref.started=Date.now();
+    pref.request=fetch(pref.url,{cache:'no-store',signal:pref.controller.signal}).then(function(response){
+        if(!response.ok)throw new Error('Prefetch failed');
+        return response;
+    });
+    pref.request.catch(function(){});
+}
+document.getElementById('nBtn').addEventListener('pointerenter',prepareNextPage);
+document.getElementById('nBtn').addEventListener('focus',prepareNextPage);
 function next(){if(nextOff&&!activeSearch){offHist.push(curOff);curPage++;doSearch(nextOff,true);scrollTo(0,0);}}
 function prev(){if(curPage>1&&!activeSearch){curPage--;doSearch(offHist.length?offHist.pop():0,true);scrollTo(0,0);}}
 
@@ -1333,12 +1347,10 @@ document.addEventListener('DOMContentLoaded',function(){
     var q=document.getElementById('q'),qClear=document.getElementById('qClear');
     function syncQClear(){if(qClear&&q)qClear.hidden=!q.value.length;}
     if(q){
-        var qLiveTimer;
         if(qClear){
             qClear.addEventListener('click',function(){
                 clearTimeout(qLiveTimer);
                 q.value='';syncQClear();
-                searchReqId++;
                 var qw=document.getElementById('qWrap');if(qw)qw.classList.remove('loading');
                 var pb=document.getElementById('pageBox');if(pb)pb.style.display='none';
                 q.focus();
@@ -1349,14 +1361,13 @@ document.addEventListener('DOMContentLoaded',function(){
             syncQClear();
             clearTimeout(qLiveTimer);
             var val=q.value.trim();
-            if(val.length<2){
-                searchReqId++;
+            if(!val){
                 var qw=document.getElementById('qWrap');if(qw)qw.classList.remove('loading');
                 var pb=document.getElementById('pageBox');if(pb)pb.style.display='none';
                 doSearch(0,true);
                 return;
             }
-            qLiveTimer=setTimeout(function(){doSearch(0);},200);
+            qLiveTimer=setTimeout(function(){doSearch(0);},300);
         });
         q.addEventListener('keydown',function(e){if(e.key==='Enter'){clearTimeout(qLiveTimer);doSearch(0);}});
     }

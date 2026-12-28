@@ -94,6 +94,8 @@ async def catalog_image(key, *, cache=True):
         return body
 
 
+# Opt in on larger deployments. A speculative page can trigger many Telegram reads.
+_PREFETCH_NEXT_PAGE = os.getenv("PREFETCH_NEXT_PAGE", "false").lower() in ("1", "true", "yes")
 _prefetch_pending = set()
 PREFETCH_CACHE = LRU(40)
 TRENDING_CACHE = LRU(40)
@@ -1863,7 +1865,7 @@ _master_pending = {}
 
 async def _catalog_page(q, col, off, limit, mode, groups_only):
     args = (q, col, off, limit, mode, groups_only)
-    if not q or off != "0" or FILE_COLLECTIONS.get("master") is None:
+    if off != "0" or FILE_COLLECTIONS.get("master") is None:
         return await _collection_results_page(*args)
     # Cache only shared catalog data, never the user's role or the HTTP response.
     key = (_SEARCH_CACHE_EPOCH, library_db._recent_generation, id(groups), *args)
@@ -1875,7 +1877,8 @@ async def _catalog_page(q, col, off, limit, mode, groups_only):
         async def run():
             try:
                 page = await _collection_results_page(*args)
-                if sum(len(c.get("variants", ())) for c in page[0]) <= 300:
+                # The home feed only shares in-flight work. Recent data has its own cache.
+                if q and key[0] == _SEARCH_CACHE_EPOCH and sum(len(c.get("variants", ())) for c in page[0]) <= 300:
                     _master_pages[key] = (time.monotonic() + 8, page)
                 return page
             finally:
@@ -1961,7 +1964,7 @@ async def api_search(req):
         if trend_key in TRENDING_CACHE and TRENDING_CACHE[trend_key]["expiry"] > now_ts:
             cached = TRENDING_CACHE[trend_key]
 
-            if cached["next_offset"]:
+            if _PREFETCH_NEXT_PAGE and cached["next_offset"]:
                 asyncio.create_task(bg_prefetch_worker(tg_id, q, col, mode, cached["next_offset"], lim))
 
             return web.json_response({
@@ -1984,7 +1987,7 @@ async def api_search(req):
 
     has_more = bool(next_offset)
 
-    if has_more:
+    if _PREFETCH_NEXT_PAGE and has_more:
         asyncio.create_task(bg_prefetch_worker(tg_id, q, col, mode, next_offset, lim))
 
     results_list = _build_results_list(all_m, mode)

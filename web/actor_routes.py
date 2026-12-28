@@ -386,7 +386,7 @@ async def create_actor_page(req):
     notices = (f'<div class="err-box">{err}</div>' if err else '') + (f'<div class="success-box">{msg}</div>' if msg else '')
     content = ACTOR_FORM_CSS + f'''
     <main class="profile-studio">
-      <header class="profile-studio-head"><a class="profile-back back-pill-btn" href="/actors" onclick="return openBackNav(this,event)" onpointerenter="prefetchCatalogUrl('/actors')" ontouchstart="prefetchCatalogUrl('/actors')">← Back</a><div><div class="profile-studio-kicker">Profile studio</div><h1>Create a profile</h1><p>Make a home for an actor, app or website.</p></div></header>
+      <header class="profile-studio-head"><a class="profile-back back-pill-btn" href="/actors" onclick="return openBackNav(this,event)">← Back</a><div><div class="profile-studio-kicker">Profile studio</div><h1>Create a profile</h1><p>Make a home for an actor, app or website.</p></div></header>
       {notices}
       <form action="/api/create_actor" method="post" enctype="multipart/form-data" data-profile-form>
         <div class="err-box profile-form-error" role="alert" hidden></div>
@@ -645,7 +645,7 @@ function backToActors(e){{
 }}
 var hideSelFab=true;
 var actorGalleryUrls={gallery_json_payload},actorLightboxIdx=-1;
-var actCurPage=1,actOffset=0,actNextOffset="",actOffHist=[],actPageGroups={{}},actLimit={MAX_WEB_RESULTS},actCol="all",actGF="all",actMovieReqId=0,actVideosLoaded=false;
+var actCurPage=1,actOffset=0,actNextOffset="",actOffHist=[],actPageGroups={{}},actLimit={MAX_WEB_RESULTS},actCol="all",actGF="all",actMovieReqId=0,actRequest=null,actVideosLoaded=false;
 var actMode=MediaView.media("{DEFAULT_MEDIA_MODE}");
 var pMode=actMode;
 document.addEventListener('DOMContentLoaded',function(){{isAdminView=(document.getElementById('editCombinedModal')!==null);}});
@@ -834,14 +834,19 @@ function openActorEditModal(){{document.getElementById('actorEditModal').classLi
 function closeActorEditModal(){{var m=document.getElementById('actorEditModal'),f=m&&m.querySelector('form[data-profile-form]');if(f&&f.dataset.saving==='true'){{showToast('Please wait for the save to finish.');return;}}if(m)m.classList.remove('open');}}
 function resetActorSearchPage(){{actCurPage=1;actOffset=0;actOffHist=[];actPageGroups={{}};}}
 async function triggerActorSearchAjax(fresh){{
+    clearTimeout(actMovieLiveTimer);
     if(fresh&&typeof actOffset==='string'&&/^g[12]_/.test(actOffset)){{actOffset=0;actCurPage=1;actOffHist=[];actPageGroups={{}};}}
     var q=document.getElementById('actor_movie_q').value.trim(),grid=document.getElementById('actor_video_results');
+    var url='/api/actor/search?q='+encodeURIComponent(q)+'&offset='+encodeURIComponent(actOffset)+'&col='+actCol+'&mode='+actMode+'&group=1&gf='+actGF+'&id={actor_id}'+(fresh?'&fresh=1':'');
+    if(!fresh&&actRequest&&actRequest.url===url)return;
+    if(actRequest)actRequest.abort();
+    var request=new AbortController();
+    request.url=url;actRequest=request;
     var wrap=document.getElementById('actMovieWrap');var myReq=++actMovieReqId;
     if(!actVideosLoaded&&grid&&!grid.children.length)grid.innerHTML='<div class="empty"><p>Loading linked media…</p></div>';
     var loadTimer=setTimeout(function(){{if(myReq!==actMovieReqId)return;if(wrap)wrap.classList.add('loading');}},150);
     try{{
-        var url='/api/actor/search?q='+encodeURIComponent(q)+'&offset='+encodeURIComponent(actOffset)+'&col='+actCol+'&mode='+actMode+'&group=1&gf='+actGF+'&id={actor_id}'+(fresh?'&fresh=1':'');
-        var r=await fetch(url,{{cache:'no-store'}});
+        var r=await fetch(url,{{cache:'no-store',signal:request.signal}});
         if(myReq!==actMovieReqId){{clearTimeout(loadTimer);return;}}
         clearTimeout(loadTimer);if(wrap)wrap.classList.remove('loading');
         var d=null;try{{d=await r.json();}}catch(_){{d=null;}}
@@ -874,7 +879,7 @@ async function triggerActorSearchAjax(fresh){{
     }}catch(e){{
         clearTimeout(loadTimer);if(myReq!==actMovieReqId)return;if(wrap)wrap.classList.remove('loading');
         grid.innerHTML='<div class="empty"><p>Could not load linked videos. Please retry.</p></div>';
-    }}
+    }}finally{{if(actRequest===request)actRequest=null;}}
 }}
 var actorAvatarInProgress=false;async function updateActorAvatar(aid,input){{var field=input,f=field&&field.files[0];if(!f)return;if(actorAvatarInProgress){{field.value='';showToast('Please wait for the current photo upload.');return;}}actorAvatarInProgress=true;var save=document.querySelector('#actorEditModal button[type=submit]'),oldLabel=save&&save.textContent;if(save){{save.disabled=true;save.textContent='Uploading photo…';}}var fd=new FormData();fd.append('actor_id',aid);fd.append('photo',f);field.disabled=true;try{{var r=await fetch('/api/actor/update_avatar',{{method:'POST',body:fd}}),d=await r.json();if(!r.ok||!d.success)throw new Error(d.error||'Upload failed');var src='/api/actor/photo?id='+encodeURIComponent(aid)+'&v='+encodeURIComponent(d.photo_revision||Date.now());document.getElementById('actorMasterAvatarImage').src=src;var preview=document.getElementById('actorEditPreview');if(preview)preview.src=src;showToast('Profile photo updated.');}}catch(e){{showToast(e.message||'Network update error','error');}}finally{{field.value='';field.disabled=false;actorAvatarInProgress=false;if(save){{save.disabled=false;save.textContent=oldLabel;}}}}}}
 async function deleteGalleryImage(aid,idx,e){{if(e)e.stopPropagation();if(!confirm("Delete this photo from gallery permanently?"))return;try{{var r=await fetch('/api/actor/gallery_delete',{{method:'POST',body:JSON.stringify({{actor_id:aid,index:idx}}),headers:{{'Content-Type':'application/json'}}}}),d=await r.json();if(d.success){{alert("Image removed from gallery!");window.location.reload();}}else alert(d.error||"Delete failed!");}}catch(e){{alert("Network deletion error!");}}}}

@@ -21,7 +21,7 @@ class CatalogCardTests(unittest.TestCase):
             self.assertNotIn('<Profile>', card)
             self.assertIn('class="act-name"', card)
             self.assertIn('openCatalogCard(', card)
-            self.assertIn('prefetchCatalogUrl(', card)
+            self.assertNotIn('prefetchCatalogUrl(', card)
         self.assertIn('act-text-card', render_catalog_card(item, 'actor', 'text'))
         self.assertIn('act-poster', render_catalog_card(item, 'actor', 'poster'))
 
@@ -60,7 +60,7 @@ class CatalogCardTests(unittest.TestCase):
         self.assertIn('.back-pill-btn.is-backing', web_assets.CSS)
         self.assertIn('openCatalogCard', web_assets.JS)
         self.assertIn('openBackNav', web_assets.JS)
-        self.assertIn('prefetchCatalogUrl', web_assets.JS)
+        self.assertNotIn('prefetchCatalogUrl', web_assets.JS)
         self.assertNotIn('setTimeout(function(){window.location.href', web_assets.JS)
         res = web_assets._h('<html>test</html>')
         self.assertTrue(res.compression)
