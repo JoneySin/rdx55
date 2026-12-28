@@ -21,5 +21,24 @@ const assert=require('node:assert/strict');
  await Promise.all([page.waitForResponse(r=>r.url().includes('gf=single')&&r.url().includes('offset=21')),page.locator('#nBtn').focus()]);
  await page.locator('#nBtn').click();await page.locator('#pgInfo').filter({hasText:'Page 2'}).waitFor();
  assert.equal(count,2);assert.ok(await page.locator('#results > .file-card').count()>0);assert.deepEqual(errors,[]);
+ // A slow response must not replace the current query during the debounce window.
+ const queries=[];
+ await page.route('**/api/search?**',async route=>{
+   const q=new URL(route.request().url()).searchParams.get('q');
+   queries.push(q);
+   if(q==='slow')await new Promise(resolve=>setTimeout(resolve,450));
+   await route.fulfill({json:{results:[],next_offset:'',total:0,is_admin:true}});
+ });
+ const field=page.locator('#q');
+ await field.fill('slow');
+ await page.waitForFunction(()=>activeSearch?.url.includes('q=slow'));
+ await page.evaluate(()=>window.oldSignal=activeSearch.signal);
+ await field.fill('fast');
+ assert.equal(await page.evaluate(()=>window.oldSignal.aborted),true);
+ await field.press('Enter');
+ await page.waitForFunction(()=>!activeSearch);
+ await page.waitForTimeout(500);
+ assert.deepEqual(queries,['slow','fast']);
+ assert.deepEqual(errors,[]);
  await browser.close();console.log('Failed prefetch retries on navigation OK');
 })().catch(e=>{console.error(e);process.exit(1)});

@@ -654,6 +654,47 @@ class GroupingIntegrationTests(unittest.IsolatedAsyncioTestCase):
         await api._scan_all_groups()
         self.assertEqual(set((await self.groups.find_one({}))["file_ids"]), {"e1", "e2"})
 
+    async def test_master_cache_expiry_and_edit(self):
+        args = ("Monsoon", "all", "0", 21, "none", False)
+        clock = SimpleNamespace(monotonic=lambda: now)
+        now = 100
+        with (patch.dict(api.FILE_COLLECTIONS, master=self.db.Master),
+              patch.object(api, "time", clock),
+              patch.object(api, "_collection_results_page", new_callable=AsyncMock,
+                           return_value=([], "")) as build):
+            api._invalidate_search_caches()
+            await api._catalog_page(*args)
+            now += 59
+            await api._catalog_page(*args)
+            self.assertEqual(build.await_count, 1)
+            now += 1
+            await api._catalog_page(*args)
+            self.assertEqual(build.await_count, 2)
+            api._invalidate_search_caches()
+            await api._catalog_page(*args)
+            self.assertEqual(build.await_count, 3)
+
+    async def test_partial_group_page_overlaps_only_required_file_read(self):
+        started = asyncio.Event()
+
+        async def render(*args, **kwargs):
+            await asyncio.wait_for(started.wait(), 1)
+            return [{"group": True, "variants": []}]
+
+        async def files(*args):
+            started.set()
+            return [], ""
+
+        with (patch.dict(api.FILE_COLLECTIONS, master=self.db.Master),
+              patch.object(api, "_group_records_query", AsyncMock(return_value={})),
+              patch.object(api, "_group_records_page", AsyncMock(return_value=([{}], False))),
+              patch.object(api, "_group_cards", side_effect=render),
+              patch.object(api, "_ordered_file_page", side_effect=files) as read):
+            for only in (False, True):
+                cards, nxt = await api._collection_results_page("Monsoon", "all", "0", 21, "none", only)
+                self.assertEqual((len(cards), nxt), (1, ""))
+                self.assertEqual(read.await_count, 1)
+
     async def test_home_only_shares_concurrent_requests(self):
         args = ("", "all", "0", 21, "tg", False)
         with (patch.dict(api.FILE_COLLECTIONS, master=self.db.Master),

@@ -1807,6 +1807,7 @@ async def _collection_results_page(q, col, offset, limit, mode, groups_only):
     master_only = col in ("all", "master") and FILE_COLLECTIONS.get("master") is not None
     complete_groups = master_only and state["phase"] == "groups" and not state["gg"]
     file_plans = {}
+    initial_files = None
     first = []
 
     async def get_group_plan():
@@ -1821,7 +1822,13 @@ async def _collection_results_page(q, col, offset, limit, mode, groups_only):
             plan = await get_group_plan()
             records, more = first.pop() if first else await _group_records_page(q, state['gg'], wanted, plan)
             if records:
-                rendered = await _group_cards(records, mode, master_only=master_only)
+                # Only overlap reads when even one card per group cannot fill the page.
+                render = _group_cards(records, mode, master_only=master_only)
+                if master_only and q and not groups_only and not more and len(records) < wanted:
+                    rendered, initial_files = await asyncio.gather(
+                        render, _ordered_file_page(q, col, state['fp'], limit, file_plans))
+                else:
+                    rendered = await render
                 cards.extend(card for card in rendered if card.get('group') and
                              (col == 'all' or any(_row_in_collection(v, col) for v in card.get('variants', []))))
                 state['gg'] += len(records)
@@ -1839,7 +1846,11 @@ async def _collection_results_page(q, col, offset, limit, mode, groups_only):
     # When this response already contains every matching group, membership is known.
     members = {v["file_id"] for card in cards for v in card["variants"]} if complete_groups else None
     for _ in range(12):
-        docs, nxt = await _ordered_file_page(q, col, state['fp'], max(limit, 1), file_plans)
+        if initial_files is not None:
+            docs, nxt = initial_files
+            initial_files = None
+        else:
+            docs, nxt = await _ordered_file_page(q, col, state['fp'], max(limit, 1), file_plans)
         if not docs:
             return cards, ''
         grouped_ids = members if members is not None else await _saved_member_ids(
@@ -1859,6 +1870,7 @@ async def _collection_results_page(q, col, offset, limit, mode, groups_only):
     return cards, await _encode_group_cursor(state)
 
 
+_MASTER_SEARCH_TTL = 60
 _master_pages = LRU(32)
 _master_pending = {}
 
@@ -1879,7 +1891,7 @@ async def _catalog_page(q, col, off, limit, mode, groups_only):
                 page = await _collection_results_page(*args)
                 # The home feed only shares in-flight work. Recent data has its own cache.
                 if q and key[0] == _SEARCH_CACHE_EPOCH and sum(len(c.get("variants", ())) for c in page[0]) <= 300:
-                    _master_pages[key] = (time.monotonic() + 8, page)
+                    _master_pages[key] = (time.monotonic() + _MASTER_SEARCH_TTL, page)
                 return page
             finally:
                 _master_pending.pop(key, None)

@@ -1344,7 +1344,8 @@ var offHist=[],pageGroups={};
 // Only speculate on explicit navigation intent, never on every search result.
 function prepareNextPage(){
     var pref=nextPagePrefetch;
-    if(!pref||pref.request||activeSearch||document.hidden||navigator.connection?.saveData)return;
+    const net=navigator.connection;
+    if(!pref||pref.request||activeSearch||document.hidden||net?.saveData||/2g$/.test(net?.effectiveType||''))return;
     pref.controller=new AbortController();
     pref.started=Date.now();
     pref.request=fetch(pref.url,{cache:'no-store',signal:pref.controller.signal}).then(function(response){
@@ -1353,6 +1354,14 @@ function prepareNextPage(){
     });
     pref.request.catch(function(){});
 }
+// On touch screens wait for an actual downward scroll close to pagination.
+let previousY=window.scrollY;
+window.addEventListener('scroll',function(){
+    const y=window.scrollY, down=y>previousY;
+    previousY=y;
+    if(!down||!nextPagePrefetch||nextPagePrefetch.request||activeSearch)return;
+    if(document.documentElement.scrollHeight-y-window.innerHeight<320)prepareNextPage();
+},{passive:true});
 document.getElementById('nBtn').addEventListener('pointerenter',prepareNextPage);
 document.getElementById('nBtn').addEventListener('focus',prepareNextPage);
 function next(){if(nextOff&&!activeSearch){offHist.push(curOff);curPage++;doSearch(nextOff,true);scrollTo(0,0);}}
@@ -1375,14 +1384,19 @@ document.addEventListener('DOMContentLoaded',function(){
         q.addEventListener('input',function(){
             syncQClear();
             clearTimeout(qLiveTimer);
+            // Invalidate the old response immediately, before the typing delay.
+            ++searchReqId;
+            if(activeSearch){activeSearch.abort();activeSearch=null;}
+            nextPagePrefetch?.controller?.abort();
+            nextPagePrefetch=null;
+            document.getElementById('pageBox').style.display='none';
+            document.getElementById('qWrap')?.classList.remove('loading');
             var val=q.value.trim();
             if(!val){
-                var qw=document.getElementById('qWrap');if(qw)qw.classList.remove('loading');
-                var pb=document.getElementById('pageBox');if(pb)pb.style.display='none';
                 doSearch(0,true);
                 return;
             }
-            qLiveTimer=setTimeout(function(){doSearch(0);},300);
+            qLiveTimer=setTimeout(function(){doSearch(0);},150);
         });
         q.addEventListener('keydown',function(e){if(e.key==='Enter'){clearTimeout(qLiveTimer);doSearch(0);}});
     }
