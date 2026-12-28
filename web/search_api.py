@@ -33,6 +33,7 @@ from web.utils.custom_dl import TGCustomYield
 from web.utils.media_info import get_media_info, prime_media_info
 from media_probe import probe_telegram_file, should_probe_media
 from database.users_chats_db import db
+from database import ia_filterdb as library_db
 from web.web_assets import get_auth as web_get_auth, get_client_ip, fast_json, fast_json_response, DEFAULT_MEDIA_MODE
 from web.media_cards import MEDIA_CARD_JS
 from web.playlist_picker import PLAYLIST_PICKER
@@ -82,6 +83,7 @@ def _invalidate_search_caches():
     invalidate_recent()
     PREFETCH_CACHE.clear()
     TRENDING_CACHE.clear()
+    _master_pages.clear()
     _GH_CACHE.clear()
     _SIB_CACHE.clear()
     invalidate_group_tag_cache()
@@ -495,7 +497,7 @@ def _build_results_list(all_m, mode):
 
 
 _RES_TOKEN_RE = re.compile(
-    r"(?<![A-Za-z0-9])(?:(?:240|360|480|540|576|720|1080|1440|2160|4320)\s*[pP]|4[kK]|8[kK]|[uU][hH][dD])(?![A-Za-z0-9])")
+    r"(?<![A-Za-z0-9])(?:(?:240|360|480|540|576|720|1080|1440|2160|4320)\s*[pP]|4[kK]|8[kK]|(?i:fhd|qhd|uhd))(?![A-Za-z0-9])")
 _EXT_TAIL_RE = re.compile(
     r"[\s._\-]*(?<![A-Za-z0-9])(?:mp4|mkv|avi|mov|webm|m4v|ts|wmv|flv|mpg|mpeg)\s*$", re.I)
 _SEP_RE = re.compile(r"[\s|_\-–.,:;()\[\]{}+~!@#$%^&*=/\\'\"`<>?·•]+")
@@ -538,7 +540,7 @@ def _quality_label(res_text, name=""):
         t = _RES_TOKEN_RE.search(value) or _RES_TOKEN_RE.search(str(name or ""))
         if t:
             tok = t.group(0).lower().replace(" ", "")
-            eh = {"4k": 2160, "8k": 4320, "uhd": 2160}.get(tok) or int(re.sub(r"\D", "", tok) or 0)
+            eh = {"4k": 2160, "8k": 4320, "uhd": 2160, "fhd": 1080, "qhd": 1440}.get(tok) or int(re.sub(r"\D", "", tok) or 0)
     if not eh:
         return "", 0
     for lim, lab in ((4000, "8K"), (2000, "2160p"), (1300, "1440p"), (1000, "1080p"),
@@ -623,6 +625,23 @@ def _stored_auto_keys(group):
     return {key for key in keys if key}
 
 
+def _next_episode(group, incoming, members):
+    # An unedited auto group of E01 encodes can become the series when E02 arrives.
+    if (group_type(group) != "quality" or not group.get("auto_created")
+            or group.get("manual_edit") or group.get("excluded") or group.get("episode_labels")
+            or group.get("episode_order") or group.get("updated_at") != group.get("created_at")):
+        return False
+    name = _row_name(incoming)
+    key, episode = series_key(name), episode_identity(name)
+    ids = group.get("file_ids") or []
+    if len(key) < 2 or not episode or len(ids) < 2:
+        return False
+    names = [_row_name(members.get(fid, {})) for fid in ids]
+    previous = episode_identity(names[0])
+    return bool(previous and previous != episode and all(
+        episode_identity(n) == previous and series_key(n) == key for n in names))
+
+
 def _join_compatible(group, incoming, members):
     ids = list(dict.fromkeys(group.get("file_ids") or []))
     if not ids or any(fid not in members for fid in ids):
@@ -637,6 +656,8 @@ def _join_compatible(group, incoming, members):
         key = series_key(name) if episode else ""
         return bool(key) and all(episode_identity(_row_name(members[fid]))
                                  and series_key(_row_name(members[fid])) == key for fid in ids)
+    if episode and _next_episode(group, incoming, members):
+        return True
     key, seconds = quality_title_key(name), duration_seconds(incoming)
     return bool(key and seconds) and all(
         quality_title_key(_row_name(members[fid])) == key
@@ -770,7 +791,7 @@ def group_results(results, manual=None, blocked=None):
             override = str(it.get("quality_override") or "")
             detected = it.get("detected_res") or (it.get("res") if not override else "")
             lab, height = _quality_description(override, detected, it.get("name"))
-            variants.append((height, dict(it, ql=lab, gid=gid, group_num=num, group_type=gtype)))
+            variants.append((height, dict(it, ql=lab, quality_height=height, gid=gid, group_num=num, group_type=gtype)))
         if gtype == "series":
             vlist = order_series([d for _, d in variants], mg)
         else:
@@ -826,8 +847,7 @@ def group_results(results, manual=None, blocked=None):
             "key": key,
             "title": title,
             "count": len(vlist),
-            "episode_count": len({("episode", episode_identity(item.get("name")))
-                                  if episode_identity(item.get("name")) else ("file", item.get("file_id"))
+            "episode_count": len({item.get("episode_detected_label") or ("file", item["file_id"])
                                   for item in vlist}) if gtype == "series" else None,
             "type": rep.get("type", "VIDEO"),
             "tg_thumb": thumb,
@@ -949,16 +969,22 @@ async def _persist_joins_locked(joins, strict=False):
             for field in ("group_type", "auto_keys"):
                 flt[field] = group[field] if field in group else {"$exists": False}
             added_keys = set().union(*(_file_auto_keys(_row_name(row)) for row in items.values()))
-            result = await groups.update_one(flt, {"$addToSet": {
+            update = {"$addToSet": {
                 "file_ids": {"$each": ids},
                 "files": {"$each": [{"id": fid, "name": _row_name(row)} for fid, row in items.items()]},
-                "auto_keys": {"$each": sorted(added_keys)}}})
+                "auto_keys": {"$each": sorted(added_keys)}}}
+            if any(_next_episode(group, row, member_meta) for row in items.values()):
+                flt.update(auto_created=True, manual_edit={"$ne": True}, updated_at=group.get("updated_at"))
+                first = _row_name(member_meta[group["file_ids"][0]])
+                update["$set"] = {"group_type": "series", "name": (series_title(first) or group["name"])[:200],
+                                  "updated_at": int(time.time())}
+            result = await groups.update_one(flt, update)
             if result.matched_count:
                 accepted.update((gid, fid) for fid in ids)
                 await _mark_files(ids, gid, only_unassigned=True, strict=strict)
                 logger.info(f"🗂️ Group #{gid}: {len(ids)} new file(s) added")
         if accepted:
-            _GH_CACHE.clear()
+            _invalidate_search_caches()
     except Exception as e:
         logger.warning(f"persist group joins failed: {e}")
         if strict:
@@ -1048,7 +1074,7 @@ async def _auto_persist(cards, scan=False):
                 stats["created"] += 1
                 logger.info(f"🗂️ Auto {plan['kind']} group #{gid} saved ({len(member_ids)} files)")
             if stats["created"] or stats["added"]:
-                _GH_CACHE.clear()
+                _invalidate_search_caches()
         except Exception as e:
             logger.warning(f"auto group persist failed: {e}")
             if scan:
@@ -1282,11 +1308,31 @@ async def _group_hits(q):
     return gs
 
 
-async def _group_cards(page_groups, mode):
+async def _group_cards(page_groups, mode, *, master_only=False):
     ids = list(dict.fromkeys(m for g in page_groups for m in g.get("file_ids", []) if m))
-    docs = await get_files_by_ids(ids) if ids else []
-    rows = _build_results_list(docs, mode)
-    rows, _ = await _refresh_group_rows(rows, set(), set(ids))
+    master = FILE_COLLECTIONS.get("master")
+    if master_only and master is not None:
+        docs = []
+        for start in range(0, len(ids), 1000):
+            batch = ids[start:start + 1000]
+            docs.extend(await master.find({"_id": {"$in": batch}},
+                        {**FILE_PROJECTION, "sources": 1}).to_list(length=len(batch)))
+        # Legacy rows may lack source labels. Fetch IDs only, never file metadata.
+        legacy = [d["_id"] for d in docs if not d.get("sources")]
+        labels = defaultdict(list)
+        if legacy:
+            async def find_labels(name, col):
+                async for hit in col.find({"_id": {"$in": legacy}}, {"_id": 1}):
+                    labels[hit["_id"]].append(name)
+            await asyncio.gather(*(find_labels(n, c) for n, c in FILE_COLLECTIONS.items() if n != "master"),
+                                 return_exceptions=True)
+        for d in docs:
+            d.update(source_col="master", copies=sorted(d.get("sources") or labels[d["_id"]]))
+        rows = _build_results_list(docs, mode)
+    else:
+        docs = await get_files_by_ids(ids) if ids else []
+        rows = _build_results_list(docs, mode)
+        rows, _ = await _refresh_group_rows(rows, set(), set(ids))
     by = {row["file_id"]: row for row in rows}
     cards = []
     for group in page_groups:
@@ -1557,7 +1603,7 @@ async def _ordered_file_page(q, col, offset, limit, plans=None, *, actor_filter=
                 plans['_tag'] = await group_tag_or_clause(q, regex) if q else None
                 plans['_idq'] = bool(q and is_group_id_query(q))
             query, text_search = build_query_filter(q, regex) if q else ({}, False)
-            if query is not None and text_search:
+            if query is not None and text_search and plans['_tag'] and not plans['_idq']:
                 try:
                     has_text = bool(await collection.find(query, {'_id': 1}).limit(1).to_list(length=1))
                 except Exception as exc:
@@ -1577,8 +1623,25 @@ async def _ordered_file_page(q, col, offset, limit, plans=None, *, actor_filter=
         take = target - len(result)
         projection = FILE_PROJECTION_SCORED if text_search else FILE_PROJECTION
         order = [('score', {'$meta': 'textScore'}), ('_id', -1)] if text_search else [('_id', -1)]
-        cursor = collection.find(query, projection).sort(order)
-        docs = await cursor.skip(skip).limit(take).to_list(length=take)
+        async def read_page(flt, fields, sort):
+            return await collection.find(flt, fields).sort(sort).skip(skip).limit(take).to_list(length=take)
+        try:
+            docs = await read_page(query, projection, order)
+        except Exception as exc:
+            if not text_search:
+                raise
+            logger.warning("%s text search unavailable: %s", source, exc)
+            docs = None
+        # Only probe when an empty later page could also mean the end of text results.
+        fallback = docs is None or (text_search and not docs and not skip)
+        if text_search and skip and docs == []:
+            fallback = not await collection.find(query, {'_id': 1}).limit(1).to_list(length=1)
+        if fallback:
+            query, text_search = build_query_filter('', regex)
+            plans[source] = query, text_search
+            if query is None:
+                continue
+            docs = await read_page(query, FILE_PROJECTION, [('_id', -1)])
         if docs:
             for doc in docs:
                 if actor_filter is not None:
@@ -1586,12 +1649,20 @@ async def _ordered_file_page(q, col, offset, limit, plans=None, *, actor_filter=
                 doc['source_col'] = source
             result.extend(docs)
             skip = 0
-        elif skip:
+        elif skip and len(sources) > 1:
             skip = max(0, skip - await collection.count_documents(query))
     return result[:limit], (offset + limit if len(result) > limit else '')
 
 
-async def _group_records_query(q):
+async def _group_records_query(q, first=None, limit=0):
+    async def matches(plan):
+        if first is None:
+            return await groups.find(plan[0], {"_id": 1}).limit(1).to_list(length=1)
+        docs, more = await _group_records_page(q, 0, limit, plan)
+        if docs:
+            first.append((docs, more))
+        return docs
+
     query, projection, sorting = {}, GROUP_PROJECTION, [('updated_at', -1), ('_id', -1)]
     if q:
         if is_group_id_query(q):
@@ -1607,7 +1678,7 @@ async def _group_records_query(q):
         if clauses:
             union = clauses[0] if len(clauses) == 1 else {'$or': clauses}
             try:
-                hit = await groups.find(union, {'_id': 1}).limit(1).to_list(length=1)
+                hit = await matches((union, projection, sorting))
             except Exception:
                 hit = True
             if hit:
@@ -1616,10 +1687,10 @@ async def _group_records_query(q):
         text_query = {'$text': {'$search': strict}} if strict else None
         if text_query:
             try:
-                if await groups.find(text_query, {'_id': 1}).limit(1).to_list(length=1):
-                    return (text_query,
-                            {**GROUP_PROJECTION, 'score': {'$meta': 'textScore'}},
-                            [('score', {'$meta': 'textScore'}), ('_id', -1)])
+                plan = (text_query, {**GROUP_PROJECTION, 'score': {'$meta': 'textScore'}},
+                        [('score', {'$meta': 'textScore'}), ('_id', -1)])
+                if await matches(plan):
+                    return plan
             except Exception as exc:
                 logger.warning(f'group text search unavailable: {exc}')
         return None, projection, sorting
@@ -1635,7 +1706,7 @@ async def _group_records_page(q, offset, limit, plan=None):
     return docs[:limit], len(docs) > limit
 
 
-async def _saved_member_ids(ids, q='', plan=None):
+async def _saved_member_ids(ids, q='', plan=None, master_only=False):
     if not ids:
         return set()
     query, _, _ = plan if plan is not None else await _group_records_query(q)
@@ -1649,9 +1720,10 @@ async def _saved_member_ids(ids, q='', plan=None):
     # This pass only checks membership, so avoid fetching captions, thumbnails
     # and a second set of copy-presence queries for every member.
     live = set()
+    collections = (FILE_COLLECTIONS["master"],) if master_only else FILE_COLLECTIONS.values()
     for start in range(0, len(all_members), 1000):
         missing = set(all_members[start:start + 1000])
-        for collection in FILE_COLLECTIONS.values():
+        for collection in collections:
             if not missing:
                 break
             found = {row['_id'] async for row in collection.find(
@@ -1678,20 +1750,24 @@ async def _collection_results_page(q, col, offset, limit, mode, groups_only):
                  'seen': [], 'gg': legacy_offset, 'phase': 'groups'}
     cards = []
     group_plan = None
+    master_only = col in ("all", "master") and FILE_COLLECTIONS.get("master") is not None
+    complete_groups = master_only and state["phase"] == "groups" and not state["gg"]
     file_plans = {}
+    first = []
 
     async def get_group_plan():
         nonlocal group_plan
         if group_plan is None:
-            group_plan = await _group_records_query(q)
+            group_plan = await _group_records_query(q, first if complete_groups else None, limit)
         return group_plan
 
     if state['phase'] == 'groups':
         for _ in range(12):
             wanted = max(limit - len(cards), 1)
-            records, more = await _group_records_page(q, state['gg'], wanted, await get_group_plan())
+            plan = await get_group_plan()
+            records, more = first.pop() if first else await _group_records_page(q, state['gg'], wanted, plan)
             if records:
-                rendered = await _group_cards(records, mode)
+                rendered = await _group_cards(records, mode, master_only=master_only)
                 cards.extend(card for card in rendered if card.get('group') and
                              (col == 'all' or any(_row_in_collection(v, col) for v in card.get('variants', []))))
                 state['gg'] += len(records)
@@ -1706,11 +1782,14 @@ async def _collection_results_page(q, col, offset, limit, mode, groups_only):
             return cards, ''
     if len(cards) >= limit:
         return cards, await _encode_group_cursor(state)
+    # When this response already contains every matching group, membership is known.
+    members = {v["file_id"] for card in cards for v in card["variants"]} if complete_groups else None
     for _ in range(12):
         docs, nxt = await _ordered_file_page(q, col, state['fp'], max(limit, 1), file_plans)
         if not docs:
             return cards, ''
-        grouped_ids = await _saved_member_ids([doc['_id'] for doc in docs], q, await get_group_plan())
+        grouped_ids = members if members is not None else await _saved_member_ids(
+            [doc['_id'] for doc in docs], q, await get_group_plan(), master_only)
         for index, doc in enumerate(docs):
             if doc['_id'] in grouped_ids:
                 continue
@@ -1724,6 +1803,35 @@ async def _collection_results_page(q, col, offset, limit, mode, groups_only):
         if not nxt:
             return cards, ''
     return cards, await _encode_group_cursor(state)
+
+
+_master_pages = LRU(32)
+_master_pending = {}
+
+
+async def _catalog_page(q, col, off, limit, mode, groups_only):
+    args = (q, col, off, limit, mode, groups_only)
+    if not q or off != "0" or FILE_COLLECTIONS.get("master") is None:
+        return await _collection_results_page(*args)
+    # Cache only shared catalog data, never the user's role or the HTTP response.
+    key = (_SEARCH_CACHE_EPOCH, library_db._recent_generation, id(groups), *args)
+    cached = _master_pages.get(key)
+    if cached and cached[0] > time.monotonic():
+        return cached[1]
+    task = _master_pending.get(key)
+    if task is None:
+        async def run():
+            try:
+                page = await _collection_results_page(*args)
+                if sum(len(c.get("variants", ())) for c in page[0]) <= 300:
+                    _master_pages[key] = (time.monotonic() + 8, page)
+                return page
+            finally:
+                _master_pending.pop(key, None)
+        task = asyncio.create_task(run())
+        _master_pending[key] = task
+        task.add_done_callback(lambda done: None if done.cancelled() else done.exception())
+    return await asyncio.shield(task)
 
 
 @search_routes.get("/api/search")
@@ -1759,7 +1867,7 @@ async def api_search(req):
 
     if want_group:
         try:
-            cards, nxt = (await _collection_results_page(q, col, off, MAX_WEB_RESULTS, mode, gf == 'group')
+            cards, nxt = (await _catalog_page(q, col, off, MAX_WEB_RESULTS, mode, gf == 'group')
                           if gf in ('all', 'group') else await _grouped_cursor_page(q, col, off, MAX_WEB_RESULTS, mode, gf))
         except ValueError:
             return web.json_response({"error": "Invalid or expired pagination cursor. Start the search again."}, status=400, dumps=fast_json)
@@ -3090,6 +3198,7 @@ async def api_group_update(req):
         if data.get("clear_custom"):
             upd["thumb_url"] = ""
             thumb_cache.pop(f"g:{gid}", None)
+        upd["manual_edit"] = True
         await groups.update_one({"_id": gid}, {"$set": upd})
         await _group_cleanup()
         return web.json_response({"success": True}, dumps=fast_json)

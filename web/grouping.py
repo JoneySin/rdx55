@@ -1,6 +1,7 @@
 import re
 import unicodedata
 from collections import defaultdict
+from functools import lru_cache
 
 GROUP_TYPES = frozenset(("quality", "series"))
 AUTO_GROUP_MIN = 2
@@ -8,7 +9,7 @@ AUTO_QUALITY_MAX = 30
 AUTO_SERIES_MAX = 500
 
 _RELEASE_WORDS = frozenset("""
-144p 240p 360p 480p 540p 576p 720p 1080p 1440p 2160p 4320p 4k 8k uhd hd sd
+144p 240p 360p 480p 540p 576p 720p 1080p 1440p 2160p 4320p 4k 8k uhd fhd qhd hd sd
 hdr hdr10 hdr10plus dv sdr 10bit 8bit hevc x264 x265 h264 h265 avc xvid divx
 bluray blueray blu ray brrip bdrip bdremux remux webdl webrip web dl hdtv dvdrip dvd
 cam hdcam predvd ts tc hdrip dvdscr r5 hindi english eng tamil telugu kannada
@@ -18,7 +19,7 @@ imax extended proper repack unrated theatrical directors cut amzn nf netflix dsn
 hmax hotstar prime zee sony mkv mp4 avi mov webm m4v wmv flv mpeg mpg m2ts vob
 3gp iso www http https com net org
 """.split())
-_RESOLUTION = re.compile(r"(?<![A-Za-z0-9])(?:\d{3,4}[x×]\d{3,4}|(?:240|360|480|540|576|720|1080|1440|2160|4320)\s*p|[48]k)(?![A-Za-z0-9])", re.I)
+_RESOLUTION = re.compile(r"(?<![A-Za-z0-9])(?:\d{3,4}[x×]\d{3,4}|(?:240|360|480|540|576|720|1080|1440|2160|4320)\s*p|[48]k|fhd|qhd|uhd)(?![A-Za-z0-9])", re.I)
 
 
 # A separated suffix can be a release label, but can also be a subtitle.
@@ -131,6 +132,8 @@ def duration_seconds(value):
 
 def _normalized_title(text):
     text = unicodedata.normalize("NFKC", strip_release_segments(text)[0]).casefold()
+    # Ignore encoding markers, but retain release years, editions and part numbers.
+    text = re.sub(r"(?<![a-z0-9])(?:[hx][. _-]?26[45]|(?:8|10|12)[. _-]?bit|av1)(?![a-z0-9])", " ", text)
 
     def bracket_metadata(match):
         content = (match.group(1) or match.group(2) or "").strip()
@@ -184,6 +187,7 @@ _MULTI_EPISODE = re.compile(
 _SLASH_DATE = re.compile(r"(?<![A-Za-z0-9])\d{1,4}\s*/\s*\d{1,2}\s*/\s*\d{1,4}(?![A-Za-z0-9])")
 
 
+@lru_cache(maxsize=2048)
 def _episode_matches(text):
     dates = [match.span() for match in _SLASH_DATE.finditer(text)]
     found = []
@@ -192,7 +196,7 @@ def _episode_matches(text):
             if any(match.start() < end and match.end() > start for start, end in dates):
                 continue
             found.append((match.start(), index, match, has_season))
-    return found
+    return tuple(found)
 
 
 def ambiguous_episode(name):

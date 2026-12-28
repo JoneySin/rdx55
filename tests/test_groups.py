@@ -625,6 +625,55 @@ class GroupingIntegrationTests(unittest.IsolatedAsyncioTestCase):
         await api._scan_all_groups()
         self.assertEqual(set((await self.groups.find_one({}))["file_ids"]), {"e1", "e2"})
 
+    async def test_master_episode_page_and_cache(self):
+        master = self.db.Master
+        cols = {**self.cols, "master": master}
+        with (patch.object(api, "FILE_COLLECTIONS", cols), patch.object(db, "FILE_COLLECTIONS", cols),
+              patch.object(db, "actors", self.db.Actors)):
+            docs = [doc(f"{ep}-{q}", f"Monsoon S01E{ep:02} {q}p.mkv", sources=["primary"])
+                    for ep in range(1, 6) for q in (480, 720, 1080)]
+            await master.insert_many(docs)
+            await api._scan_all_groups()
+            self.assertEqual(api.SCAN_STATE["error"], "")
+            api._invalidate_search_caches()
+            with (patch.object(api, "build_query_filter", lambda raw, regex: ({"file_name": regex}, False)),
+                  patch.object(api, "_collection_results_page", wraps=api._collection_results_page) as build,
+                  patch.object(api, "_live_group_files", side_effect=AssertionError("duplicate lookup")),
+                  patch.object(api, "get_files_by_ids", side_effect=AssertionError("copy lookup")),
+                  patch.object(self.cols["primary"], "find", side_effect=AssertionError("source read"))):
+                async def page():
+                    return await api._catalog_page("Monsoon", "all", "0", 20, "none", False)
+                (cards, nxt), _ = await asyncio.gather(page(), page())
+                self.assertEqual(len(cards), 1)
+                self.assertFalse(nxt)
+                card = cards[0]
+                self.assertEqual((card["episode_count"], card["count"]), (5, 15))
+                for ep in range(1, 6):
+                    versions = [v for v in card["variants"] if v["episode_detected_label"] == f"S01E{ep:02}"]
+                    self.assertEqual({v["ql"] for v in versions}, {"480p","720p","1080p"})
+                await page()
+                self.assertEqual(build.await_count, 1)
+                api._invalidate_search_caches()
+                await page()
+                self.assertEqual(build.await_count, 2)
+
+    async def test_next_episode_upgrades_auto_quality_group_only(self):
+        await self.insert_files(doc("a", "Monsoon S01E01 FHD H.265.mkv"),
+                                doc("b", "Monsoon S01E01 720p AV1.mkv"))
+        await api._scan_all_groups()
+        group = await self.groups.find_one({})
+        self.assertEqual(group["group_type"], "quality")
+        await self.insert_files(doc("c", "Monsoon S01E02 720p.mkv", duration=500),
+                                doc("d", "Monsoon S01E02 480p.mkv", duration=500))
+        await api._scan_all_groups()
+        self.assertEqual(await self.groups.count_documents({}), 1)
+        updated = await self.groups.find_one({"_id": group["_id"]})
+        self.assertEqual(updated["group_type"], "series")
+        self.assertEqual(set(updated["file_ids"]), set("abcd"))
+        members = {f: doc(f, "Monsoon S01E01 720p") for f in "ab"}
+        for flags in ({"manual_edit": True}, {"auto_created": False}):
+            self.assertFalse(api._join_compatible({**group, **flags}, doc("c", "Monsoon S01E02"), members))
+
     async def test_group_scan_uses_master_only_and_marks_every_copy(self):
         master = self.db.Master
         with patch.object(api, "FILE_COLLECTIONS", {**self.cols, "master": master}), \
