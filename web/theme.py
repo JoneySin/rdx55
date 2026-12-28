@@ -33,13 +33,13 @@ html.light, body.light {
   80%{opacity:1;transform:scale(.993)}
   100%{opacity:1;transform:none}
 }
-#results>.card-enter.card-visible{
+.scroll-entries>.card-enter.card-visible{
   transform-origin:center bottom;
   animation:libraryEnter .54s cubic-bezier(.25,.65,.35,1) both;
 }
-#results>.entry-top.card-visible{transform-origin:center top}
-#results>:is(.entry-top,.entry-bottom).card-visible{animation-duration:.48s}
-@media(prefers-reduced-motion:reduce){.card-enter{opacity:1}.card-enter.card-visible,#results>.card-enter.card-visible{animation:none}}
+.scroll-entries>.entry-top.card-visible{transform-origin:center top}
+.scroll-entries>:is(.entry-top,.entry-bottom).card-visible{animation-duration:.48s}
+@media(prefers-reduced-motion:reduce){.card-enter{opacity:1}.card-enter.card-visible,.scroll-entries>.card-enter.card-visible{animation:none}}
 
 
 #qWrap:before{content:"";flex:none;width:17px;height:17px;background:var(--muted);

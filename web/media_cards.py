@@ -1,6 +1,6 @@
 MEDIA_CARD_JS = r'''
 
-function staggerCards(container,onReveal){
+function staggerCards(container,onReveal,repeat){
     var cards=container.querySelectorAll('.card-enter');
     if(!cards.length) return null;
     function showImmediately(){
@@ -13,7 +13,7 @@ function staggerCards(container,onReveal){
        (typeof window.matchMedia==='function'&&window.matchMedia('(prefers-reduced-motion: reduce)').matches)){
         showImmediately();return null;
     }
-    var library = container.id === 'results';
+
     var visible=new WeakSet(),initialBatch=true;
     function resetCard(c){
         clearTimeout(c._entryTimer);
@@ -24,19 +24,21 @@ function staggerCards(container,onReveal){
     var obs;
     try{
         obs=new window.IntersectionObserver(function(entries){
+            if(repeat && container._entryObserver!==obs)return;
             var seen=0;
             entries.forEach(function(entry){
                 var c=entry.target;
                 if(!entry.isIntersecting){
-                    if(library && visible.delete(c))resetCard(c);
+                    if(repeat && visible.delete(c))resetCard(c);
                     return;
                 }
                 // Re-arm only after a full exit, not on every threshold crossing.
                 if(visible.has(c))return;
                 visible.add(c);
+                if(initialBatch && c._skipFirstEntry){resetCard(c);return;}
                 c.classList.add('card-enter');
-                var delay=library ? (initialBatch ? Math.min(seen,4)*0.025 : 0) : Math.min(seen,10)*0.08;
-                if(library&&!initialBatch){
+                var delay=repeat ? (initialBatch ? Math.min(seen,4)*0.025 : 0) : Math.min(seen,10)*0.08;
+                if(repeat&&!initialBatch){
                     // Scale from the entering edge so the observed card stays in view.
                     var top=entry.rootBounds ? entry.rootBounds.top : 0;
                     c.classList.add(entry.boundingClientRect.top<=top?'entry-top':'entry-bottom');
@@ -45,9 +47,9 @@ function staggerCards(container,onReveal){
                 c.style.animationDelay=delay+'s';
                 c.classList.add('card-visible');
                 if(typeof onReveal==='function')onReveal(c);
-                var totalDur=((library ? (initialBatch ? 0.54 : 0.48) : 0.6)+delay)*1000;
+                var totalDur=((repeat ? (initialBatch ? 0.54 : 0.48) : 0.6)+delay)*1000;
                 c._entryTimer=setTimeout(function(){resetCard(c);},totalDur);
-                if(!library)obs.unobserve(c);
+                if(!repeat)obs.unobserve(c);
             });
             initialBatch=false;
         },{threshold:0.01});
@@ -58,14 +60,22 @@ function staggerCards(container,onReveal){
         showImmediately();return null;
     }
 }
-function animateLibrary(container){
+function stopLibraryAnimation(container){
     if(container._entryObserver)container._entryObserver.disconnect();
-    container.querySelectorAll(':scope > :is(.grp-card,.file-card,.fc)').forEach(function(card){
+    container._entryObserver=null;
+}
+function animateLibrary(container,seenKeys){
+    stopLibraryAnimation(container);
+    container.classList.add('scroll-entries');
+    container.querySelectorAll(':scope > :is(.grp-card,.file-card,.fc,.act-card,.act-text-card,.rb-card,.pl-entry:not(.active))').forEach(function(card){
         clearTimeout(card._entryTimer);
         card.classList.remove('card-visible','entry-top','entry-bottom');
+        card._skipFirstEntry=!!seenKeys&&seenKeys.has(card._playlistEntranceKey);
         card.classList.add('card-enter');
     });
-    container._entryObserver=staggerCards(container);
+    container._entryObserver=staggerCards(container,seenKeys?function(card){
+        seenKeys.add(card._playlistEntranceKey);
+    }:null,true);
 }
 
 var MediaView = {

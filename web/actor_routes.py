@@ -91,7 +91,7 @@ async def actors_directory_page(req):
             document.getElementById('dir_mode_lbl').innerText = currentMode === 'text' ? '📄 Text' : '🖼️ Poster';
             if(currentMode !== '{DEFAULT_CATALOG_MODE}') {{ searchDirectory(true); return; }}
             updatePgUI();
-            staggerCards(document.getElementById('dir_grid_container'));
+            animateLibrary(document.getElementById('dir_grid_container'));
         }}
     }});
 
@@ -150,7 +150,7 @@ async def actors_directory_page(req):
             if (myReq !== dirReqId) return;
             grid.innerHTML = data.html;
             // Stagger entrance animation
-            staggerCards(grid);
+            animateLibrary(grid);
             hasNext = data.has_next;
             
             if(currentMode === 'text') {{
@@ -803,7 +803,7 @@ function activateActorTab(name,init){{
     }});
     if(tId==='tab-video'){{
         if(!actVideosLoaded)triggerActorSearchAjax();
-        else staggerCards(document.getElementById('actor_video_results'));
+        else animateLibrary(document.getElementById('actor_video_results'));
     }}
     if(tId==='tab-gallery')staggerActorGallery();
     if(!init&&window.history&&window.history.replaceState){{
@@ -857,7 +857,7 @@ async function triggerActorSearchAjax(fresh){{
         var rows=d.results.filter(function(f){{return !(f.group&&earlier[f.key]);}});
         actPageGroups[actOffset]=rows.filter(function(f){{return f.group;}}).map(function(f){{return f.key;}});
         var h='';rows.forEach(function(f){{h+=f.group?groupHtml(f):cardHtml(f,false);}});
-        grid.innerHTML=h;renderSelBar();staggerCards(grid);
+        grid.innerHTML=h;renderSelBar();animateLibrary(grid);
         actNextOffset=d.next_offset||'';
         document.getElementById('actor_page_box').style.display='flex';
         document.getElementById('actor_pBtn').disabled=(actCurPage<=1);

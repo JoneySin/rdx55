@@ -245,6 +245,7 @@ _JS = """<script>
       count.textContent=total+(total===1?' item':' items');
       page.textContent='Page '+(Math.floor(offset/limit)+1);
       grid.innerHTML=(d.items&&d.items.length)?d.items.map(loadingView==='bin'?card:(loadingView==='failed'||loadingView==='short')?failedCard:activeCard).join(''):'<div class="rb-empty"><b>'+(query||collection!=='all'?'No files match these filters':loadingView==='bin'?'Recycle Bin is empty':loadingView==='failed'?'No recorded resolution failures':loadingView==='short'?'No short files found':'No active files')+'</b>'+(loadingView==='bin'?'Deleted files will appear here for admin restore.':loadingView==='failed'?'Failures recorded by repair will appear here.':loadingView==='short'?'Files with a stored duration under two minutes, including zero, appear here.':'Search for active files to move to the Recycle Bin.')+'</div>';
+      animateLibrary(grid);
       prev.disabled=offset<=0;next.disabled=offset+limit>=total;updateSelection();
       setStatus('');
     }catch(e){if(!pending){setStatus(e.message||'Could not load the Recycle Bin.',true);grid.replaceChildren();count.textContent='';page.textContent='';retry.hidden=false;}}

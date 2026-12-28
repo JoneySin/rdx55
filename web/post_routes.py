@@ -532,13 +532,13 @@ async def posts_directory_page(req):
             applyPostViewMode();
             if(!pOff && !document.getElementById('post_q').value && currentPCat==='All'){{
                 updatePgUI();
-                staggerCards(document.getElementById('post_grid_container'));
+                animateLibrary(document.getElementById('post_grid_container'));
             }}else searchPosts(true);
         }} else {{
             document.getElementById('post_view_lbl').innerText = currentPView === 'text' ? '📄 Text' : '🖼️ Poster';
             applyPostViewMode();
             updatePgUI();
-            staggerCards(document.getElementById('post_grid_container'));
+            animateLibrary(document.getElementById('post_grid_container'));
         }}
     }});
 
@@ -601,7 +601,7 @@ async def posts_directory_page(req):
             var data = await res.json();
             if (myReq !== postReqId) return;
             grid.innerHTML = data.html;
-            staggerCards(grid);
+            animateLibrary(grid);
             pNext = data.has_next;
             applyPostViewMode();
             updatePgUI();
