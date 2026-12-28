@@ -153,7 +153,11 @@ body.light .grp-card.open .grp-open-title{color:#d40813;background:rgba(229,9,20
 .sel-bar button:hover,.gm-btn:hover{background:var(--accent-hover)}
 .sel-bar button.alt,.sel-bar button.sel-scan,.gm-btn.alt{background:var(--bg4);color:var(--text);border:1px solid var(--border)}
 .sel-bar button.alt:hover,.sel-bar button.sel-scan:hover,.gm-btn.alt:hover{background:var(--bg3);border-color:var(--accent);color:var(--accent)}
-.sel-fab{flex:none;width:42px;height:42px;background:var(--bg3);color:var(--text);border:1px solid var(--border);border-radius:8px;font:inherit;font-size:13px;cursor:pointer}.sel-fab:hover{border-color:var(--accent)}@media(max-width:767px){.sel-fab span{display:none}}
+.topbar-right:has(.sel-fab){display:flex;align-items:stretch;gap:6px}
+.topbar-right .sel-fab{display:inline-flex;align-items:center;justify-content:center;gap:6px;margin:0;padding:0 8px;min-width:32px}
+.sel-fab:hover{border-color:var(--accent)}
+@media(max-width:767px){.sel-fab span{display:none}}
+
 .gm-card{max-width:620px!important;padding:24px!important}
 .gm-saving .gm-card{pointer-events:none}
 .gm-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
@@ -438,9 +442,16 @@ function renderSelBar(){
     if(!isAdminView){if(bar)bar.remove();if(fab)fab.remove();return;}
     if(typeof hideSelFab!=='undefined'&&hideSelFab){if(fab)fab.remove();}
     else{
-        if(!fab){fab=document.createElement('button');fab.id='selFab';fab.className='sel-fab';fab.onclick=function(){toggleSelMode();};(document.querySelector('.home-search-panel .search-row2')||document.body).appendChild(fab);}
-        fab.style.display=selMode?'none':'block';
-        fab.title='Group Mode';fab.setAttribute('aria-label','Group Mode');fab.innerHTML='&#9745;<span> Group Mode</span>';
+        var actions=document.querySelector('.topbar-right');
+        if(!fab && actions){
+            fab=document.createElement('button');
+            fab.type='button';fab.id='selFab';fab.className='theme-btn sel-fab';
+            fab.onclick=function(){toggleSelMode();};
+            fab.title='Group Mode';fab.setAttribute('aria-label','Group Mode');
+            fab.innerHTML='<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="m7 12 3 3 7-7"/></svg><span>Group Mode</span>';
+            actions.prepend(fab);
+        }
+        if(fab)fab.style.display=selMode?'none':'inline-flex';
     }
     if(!selMode){if(bar)bar.remove();return;}
     if(!bar){bar=document.createElement('div');bar.id='selBar';bar.className='sel-bar';document.body.appendChild(bar);}
@@ -1011,12 +1022,8 @@ function resetLibraryFilters(){
     document.getElementById('cddGfWrap').style.display='';
     closeCdds();document.getElementById('q').focus();doSearch(0,true);
 }
-function reportLibraryPage(count,query){
-    var filtered=curCol!=='all'||curGF!=='all';
-    var line=document.getElementById('resInfo');
-    line.style.display=filtered||query||curPage>1?'flex':'none';
-    document.getElementById('resCount').textContent=count+(count===1?' result':' results')+' on page '+curPage;
-    document.getElementById('resetLibraryFilters').hidden=!filtered;
+function updateFilterReset(){
+    document.getElementById('resInfo').style.display=curCol!=='all'||curGF!=='all'?'flex':'none';
 }
 function pickMode(val,label,el,e){
     if(e){e.stopPropagation();}
@@ -1096,7 +1103,7 @@ async function doSearch(o,allowEmpty,fresh){
         }
         // Selection stores its own file objects across pages. Discard old render data.
         FILE_DATA=Object.create(null);GROUP_DATA=Object.create(null);
-        if(!d.results.length)reportLibraryPage(0,q);
+        updateFilterReset();
         isAdminView=!!d.is_admin;
         if(!d.results||!d.results.length){
             nextOff=d.next_offset;pageGroups[o]=[];
@@ -1114,7 +1121,6 @@ async function doSearch(o,allowEmpty,fresh){
         var earlier={};
         offHist.forEach(function(oo){(pageGroups[oo]||[]).forEach(function(k){earlier[k]=1;});});
         var rows=d.results.filter(function(f){return !(f.group&&earlier[f.key]);});
-        reportLibraryPage(rows.length,q);
         pageGroups[o]=rows.filter(function(f){return f.group;}).map(function(f){return f.key;});
         rows.forEach(function(f){
             h+=f.group?groupHtml(f):cardHtml(f,false);
@@ -1255,8 +1261,7 @@ SEARCH_ZONE = (
     '</div>'
     '<div class="main" style="padding-top:4px;">'
         '<div class="results-info" id="resInfo" style="padding:0 12px 8px;">'
-            '<span class="results-count" role="status" id="resCount"></span>'
-            '<button type="button" id="resetLibraryFilters" onclick="resetLibraryFilters()" hidden>Reset filters</button>'
+            '<button type="button" id="resetLibraryFilters" onclick="resetLibraryFilters()">Reset filters</button>'
         '</div>'
         '<div style="padding:0 2px">'
             '<div id="results" class="res-grid">'

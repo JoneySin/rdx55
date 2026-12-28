@@ -88,12 +88,6 @@ WEB_SKIN = r'''
 ''' + FOCUS_STYLE + r'''
 @media(prefers-reduced-motion:reduce){.topbar,.theme-btn,.sidebar,.sidebar.open,.ham-line,.sb-logout,.file-card,.act-card{transition:none}.sb-link,.sb-footer,.sidebar.open .sb-link,.sidebar.open .sb-footer{transition:none!important}}
 
-@media(min-width:768px){
-  .home-search-panel:has(.sel-fab:not([style*="display: none"])){
-    grid-template-columns:repeat(3,minmax(0,1fr)) auto;
-    grid-template-areas:'search search search search' 'group collection mode select'}
-  .home-search-panel .sel-fab{grid-area:select;width:auto;padding:0 14px}
-}
 #results.mode-none .grp-chip i{color:inherit}
 .search-zone{padding-inline:clamp(14px,4vw,50px);padding-bottom:12px}
 .search-zone .home-search-panel{padding:12px}
