@@ -12,9 +12,6 @@ SEARCH_PANEL_CSS = """
 .search-row1{display:flex;align-items:center;gap:10px;margin-bottom:10px}
 .search-row2{display:flex;align-items:center;justify-content:center;gap:10px}
 .home-search-panel{margin-bottom:0}
-#resInfo{display:none;align-items:center;justify-content:space-between;gap:8px;color:var(--muted);font-size:13px;min-height:32px}
-#resetLibraryFilters{background:var(--bg3);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:9px 12px;cursor:pointer;font:inherit}
-#resetLibraryFilters:hover{border-color:var(--accent)}
 .actor-search-panel{margin-bottom:16px}
 @media(min-width:768px){
   .search-zone{padding:24px 24px 10px}
@@ -406,6 +403,10 @@ document.addEventListener('click',function(){
     document.querySelectorAll('.grp-card.grp-active').forEach(function(c){setGroupMenu(c,false);});
 });
 function toggleGroup(el){
+    var preview=el.parentElement;
+    if(preview&&preview.classList.contains('sg-inline')&&preview._closePreview){
+        preview._closePreview();return;
+    }
     var k=el.getAttribute('data-gk'),title=el.querySelector('.grp-title-button'),head=el.querySelector('.grp-openhead');
     var openTitle=el.querySelector('.grp-open-title');
     var focusWasTitle=document.activeElement===title,focusWasHead=document.activeElement===head||document.activeElement===openTitle;
@@ -1130,17 +1131,6 @@ function pickCol(val,label,el,e){
     if(e&&e.detail===0)document.getElementById('cddColBtn').focus();
     doSearch(0,true);
 }
-function resetLibraryFilters(){
-    curCol=curGF='all';
-    ['Col','Gf'].forEach(function(kind){
-        applyFilter(kind,'all','All',document.querySelector('#cdd'+kind+'Menu [data-val="all"]'));
-    });
-    document.getElementById('cddGfWrap').style.display='';
-    closeCdds();document.getElementById('q').focus();doSearch(0,true);
-}
-function updateFilterReset(){
-    document.getElementById('resInfo').style.display=curCol!=='all'||curGF!=='all'?'flex':'none';
-}
 function pickMode(val,label,el,e){
     if(e){e.stopPropagation();}
     pMode=val;
@@ -1164,7 +1154,6 @@ document.querySelectorAll('.cdd-menu').forEach(function(m){
 });
 """.replace("__DEFAULT_MEDIA_MODE__", DEFAULT_MEDIA_MODE)) + GROUP_ENGINE_JS + ("""
 function searchFailure(message,offset){
-    document.getElementById('resInfo').style.display='none';
     var grid=document.getElementById('results');
     var panel=document.createElement('div');panel.className='empty';panel.setAttribute('role','alert');
     var copy=document.createElement('p');copy.textContent=message;
@@ -1180,6 +1169,7 @@ function searchFailure(message,offset){
     nextOff='';
 }
 async function doSearch(o,allowEmpty,fresh){
+    if(typeof closeGroupPreview==='function')closeGroupPreview(false);
     
     if(fresh&&typeof o==='string'&&/^g[12]_/.test(o))o=0;
     var q=document.getElementById('q').value.trim();
@@ -1219,7 +1209,6 @@ async function doSearch(o,allowEmpty,fresh){
         }
         // Selection stores its own file objects across pages. Discard old render data.
         FILE_DATA=Object.create(null);GROUP_DATA=Object.create(null);
-        updateFilterReset();
         isAdminView=!!d.is_admin;
         if(!d.results||!d.results.length){
             nextOff=d.next_offset;pageGroups[o]=[];
@@ -1283,7 +1272,6 @@ document.addEventListener('DOMContentLoaded',function(){
                 q.value='';syncQClear();
                 searchReqId++;
                 var qw=document.getElementById('qWrap');if(qw)qw.classList.remove('loading');
-                var ri=document.getElementById('resInfo');if(ri)ri.style.display='none';
                 var pb=document.getElementById('pageBox');if(pb)pb.style.display='none';
                 q.focus();
                 doSearch(0,true);
@@ -1296,7 +1284,6 @@ document.addEventListener('DOMContentLoaded',function(){
             if(val.length<2){
                 searchReqId++;
                 var qw=document.getElementById('qWrap');if(qw)qw.classList.remove('loading');
-                var ri=document.getElementById('resInfo');if(ri)ri.style.display='none';
                 var pb=document.getElementById('pageBox');if(pb)pb.style.display='none';
                 doSearch(0,true);
                 return;
@@ -1376,9 +1363,6 @@ SEARCH_ZONE = (
       '</div>'
     '</div>'
     '<div class="main" style="padding-top:4px;">'
-        '<div class="results-info" id="resInfo" style="padding:0 12px 8px;">'
-            '<button type="button" id="resetLibraryFilters" onclick="resetLibraryFilters()">Reset filters</button>'
-        '</div>'
         '<div style="padding:0 2px">'
             '<div id="results" class="res-grid">'
                 '<div class="empty"><div class="empty-icon">&#8981;</div>'

@@ -105,7 +105,7 @@ function renderMediaFile(f, mode, opts) {
     }
     var actions = opts.actions || '';
     var hasGroup = !!(f.gid || f.group_num);
-    var showGroupBtn = (hasGroup && !opts.nested) ? `<button type="button" class="show-group-btn" onclick="toggleShowGroup(this,'${fid}')">&#128193; Show Group</button>` : '';
+    var showGroupBtn = (hasGroup && !opts.nested) ? `<button type="button" class="show-group-btn" aria-expanded="false" onclick="event.stopPropagation();toggleShowGroup(this,this.closest('.file-card').dataset.fid)">&#128193; Show Group</button>` : '';
     var trigger = (opts.admin || hasGroup || playlist) ? `<button type="button" class="file-poster-trigger" aria-label="${opts.admin ? 'Show file editing options' : (playlist ? 'Show video options' : 'Show group options')}" aria-expanded="false" onclick="posterTap(this.closest('.file-card'),event)"></button>` : '';
     if(!text&&showGroupBtn&&actions.indexOf('<!--row-->')>=0){
         actions=actions.split('<!--row-->').map(function(r){return '<div class="admin-row">'+r.split('__SG__').join(showGroupBtn)+'</div>';}).join('');
@@ -114,7 +114,7 @@ function renderMediaFile(f, mode, opts) {
         actions=actions.split('<!--row-->').join('').split('__SG__').join('');
     }
     if(playlist) actions += '<div class="admin-row">'+playlist+'</div>';
-    var visual = text ? '<div class="fc-text-info">'+badges+'</div>'+(opts.admin?'<div class="text-admin-row">'+actions+'</div>':'') :
+    var visual = text ? '<div class="fc-text-info">'+badges+showGroupBtn+'</div>'+(opts.admin?'<div class="text-admin-row">'+actions+'</div>':'') :
         '<div class="poster-box" id="poster-box-'+fid+'"><img src="'+mediaEscape(f.tg_thumb || '')+'" id="img-poster-'+fid+'" class="fc-poster" onerror="handleThumbError(this.closest(\'.file-card\').dataset.fid)" loading="lazy" decoding="async"><div class="poster-top">'+badges+'</div>'+trigger+showGroupBtn+((opts.admin||playlist)?'<div class="poster-admin">'+actions+'</div>':'')+'</div>';
     var control = opts.admin && text ? ' role="button" tabindex="0" aria-label="Show file editing options" aria-expanded="false" onclick="textFileClick(this,event)" onkeydown="textFileKey(this,event)"' : '';
     return '<div class="file-card'+(opts.selected?' sel':'')+(control?' text-file-trigger':'')+'" data-fid="'+fid+'"'+control+'>'+visual+'<div class="fc-body"><button type="button" class="fc-name" id="name-title-'+fid+'" onclick="'+opts.play+'">'+name+'</button></div></div>';
