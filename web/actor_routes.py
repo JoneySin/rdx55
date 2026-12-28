@@ -41,7 +41,7 @@ async def actors_directory_page(req):
                 </div>
             </div>
             <div class="cdd-wrap" onclick="toggleDirCDD('mode', event)">
-                <span id="dir_mode_lbl">{'📄 Text' if DEFAULT_CATALOG_MODE == 'text' else '🖼️ Poster'}</span> <span class="cdd-arrow" aria-hidden="true">▼</span>
+                <span id="dir_mode_lbl"></span> <span class="cdd-arrow" aria-hidden="true">▼</span>
                 <div class="cdd-menu" id="dir_mode_menu">
                     <div class="cdd-item" onclick="pickDirMode('poster', '🖼️ Poster', event)">🖼️ Poster</div>
                     <div class="cdd-item" onclick="pickDirMode('text', '📄 Text', event)">📄 Text</div>
@@ -52,10 +52,14 @@ async def actors_directory_page(req):
     </div>
     '''
 
-    act_items = ''.join(render_catalog_card(a, 'actor', DEFAULT_CATALOG_MODE) for a in all_actors)
-
-    dir_grid_style = ' style="display:flex; flex-direction:column; gap:10px;"' if DEFAULT_CATALOG_MODE == "text" else ""
-    initial_grid = f'<div id="dir_grid_container" class="dir-grid"{dir_grid_style}>{act_items}</div>' if all_actors else '<div id="dir_grid_container" style="color:var(--muted); text-align:center; padding:60px 20px;">📇 No profiles found.</div>'
+    # Inert templates keep the unselected layout and its images out of the live grid.
+    templates = ''.join(
+        f'<template id="dir_initial_{mode}">'
+        + ''.join(render_catalog_card(actor, 'actor', mode) for actor in all_actors)
+        + '</template>'
+        for mode in ('poster', 'text')
+    )
+    initial_grid = f'<div id="dir_grid_container" class="dir-grid"></div>{templates}'
 
     has_nxt_str = "true" if has_next_init else "false"
 
@@ -70,30 +74,40 @@ async def actors_directory_page(req):
     var dirOffset = 0; var dirLimit = {CATALOG_PAGE_SIZE}; var dirPage = 1;
     var hasNext = {has_nxt_str};
     var currentCat = 'all'; var currentMode = MediaView.get('{DEFAULT_CATALOG_MODE}');
-    var lastQ = "", lastCat = "all", lastMode = "{DEFAULT_CATALOG_MODE}", lastOffset = 0;
-    var dirReqId = 0;
+    var lastQ = "", lastCat = "all", lastMode = currentMode, lastOffset = 0;
+    var dirReqId = 0, catalogController=null;
     
-    document.addEventListener("DOMContentLoaded", () => {{ 
+    function applyDirLayout(grid) {{
+        grid.style.display = currentMode === 'text' ? 'flex' : 'grid';
+        grid.style.flexDirection = currentMode === 'text' ? 'column' : '';
+        grid.style.gap = currentMode === 'text' ? '10px' : '';
+    }}
+
+    // The controls and templates above are already parsed.
+    (function initDirectory() {{
+        var grid=document.getElementById('dir_grid_container');
+        var input=document.getElementById('dir_q');
         if(sessionStorage.getItem('ff_dir_state')) {{
-            document.getElementById('dir_q').value = sessionStorage.getItem('ff_dir_q') || "";
-            currentCat = sessionStorage.getItem('ff_dir_cat') || "all";
-            currentMode = MediaView.get('{DEFAULT_CATALOG_MODE}');
-            dirOffset = parseInt(sessionStorage.getItem('ff_dir_off') || "0");
-            dirPage = parseInt(sessionStorage.getItem('ff_dir_page') || "1");
-            
-            const catMap = {{'all':'All', 'actor':'🎭 Actor', 'app':'📱 App', 'website':'🌐 Website'}};
-            const modeMap = {{'poster':'🖼️ Poster', 'text':'📄 Text'}};
-            document.getElementById('dir_cat_lbl').innerText = catMap[currentCat] || 'All';
-            document.getElementById('dir_mode_lbl').innerText = modeMap[currentMode] || modeMap['{DEFAULT_CATALOG_MODE}'];
-            
-            searchDirectory(true);
-        }} else {{
-            document.getElementById('dir_mode_lbl').innerText = currentMode === 'text' ? '📄 Text' : '🖼️ Poster';
-            if(currentMode !== '{DEFAULT_CATALOG_MODE}') {{ searchDirectory(true); return; }}
-            updatePgUI();
-            animateLibrary(document.getElementById('dir_grid_container'));
+            input.value=sessionStorage.getItem('ff_dir_q')||'';
+            currentCat=sessionStorage.getItem('ff_dir_cat')||'all';
+            dirOffset=Number(sessionStorage.getItem('ff_dir_off'))||0;
+            dirPage=Number(sessionStorage.getItem('ff_dir_page'))||1;
         }}
-    }});
+        const catMap = {{'all':'All', 'actor':'🎭 Actor', 'app':'📱 App', 'website':'🌐 Website'}};
+        document.getElementById('dir_cat_lbl').textContent=catMap[currentCat]||'All';
+        document.getElementById('dir_mode_lbl').textContent=currentMode==='text'?'📄 Text':'🖼️ Poster';
+        applyDirLayout(grid);
+        var restore=input.value.trim()||currentCat!=='all'||dirOffset;
+        if(!restore) {{
+            grid.appendChild(document.getElementById('dir_initial_'+currentMode).content);
+            if(!grid.childElementCount)grid.innerHTML='<div class="empty">📇 No profiles found.</div>';
+            updatePgUI();
+            animateLibrary(grid);
+        }}
+        document.getElementById('dir_initial_text').remove();
+        document.getElementById('dir_initial_poster').remove();
+        if(restore)searchDirectory(true);
+    }})();
 
     MediaView.subscribe(function(value) {{
         if(value===currentMode)return;
@@ -115,7 +129,7 @@ async def actors_directory_page(req):
     function pickDirCat(val, lbl, e) {{ e.stopPropagation(); currentCat = val; document.getElementById('dir_cat_lbl').innerText = lbl; closeAllDirCDD(); resetDir(); searchDirectory(); }}
     function pickDirMode(val, lbl, e) {{ e.stopPropagation(); currentMode = MediaView.set(val); document.getElementById('dir_mode_lbl').innerText = lbl; closeAllDirCDD(); resetDir(); searchDirectory(); }}
 
-    var catalogController=null;
+
     async function searchDirectory(forceRestore = false) {{
         var q = document.getElementById('dir_q').value.trim();
         
@@ -149,15 +163,9 @@ async def actors_directory_page(req):
             var data = await res.json();
             if (myReq !== dirReqId) return;
             grid.innerHTML = data.html;
-            // Stagger entrance animation
+            applyDirLayout(grid);
             animateLibrary(grid);
             hasNext = data.has_next;
-            
-            if(currentMode === 'text') {{
-                grid.style.display = 'flex'; grid.style.flexDirection = 'column'; grid.style.gap = '10px';
-            }} else {{
-                grid.style.display = 'grid'; grid.style.gap = '';
-            }}
             updatePgUI();
         }} catch(e) {{ clearTimeout(loadTimer); if (myReq !== dirReqId) return; if (row) row.classList.remove('loading'); lastQ = null; grid.innerHTML = '<div style="grid-column:1/-1; text-align:center; color:var(--accent); font-weight:bold;">Search Error! Please retry.</div>'; }}
     }}
