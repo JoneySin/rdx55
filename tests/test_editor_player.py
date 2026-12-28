@@ -285,7 +285,10 @@ class EditorPlayerTests(unittest.IsolatedAsyncioTestCase):
         html_body = await page.text()
         self.assertIn('data-fid="a"', html_body)
         self.assertIn('data-fid="b"', html_body)
-        self.assertIn('▶ 1080p', html_body)
+        self.assertRegex(html_body, r'class="ep-btn"[^>]*>1080p</button>')
+        self.assertIn('aspect-ratio:16/9', html_body)
+        self.assertNotIn('aspect-ratio:3/4', html_body)
+        self.assertNotIn('View Post</h2>', html_body)
 
     async def _bulk_fixture(self, group_id='31', missing=False):
         group = {'_id': group_id, 'name': 'Bulk Series', 'group_type': 'series',

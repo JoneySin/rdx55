@@ -490,7 +490,16 @@ async def posts_directory_page(req):
 
     grid_mode_cls = ' grid-text-mode' if DEFAULT_CATALOG_MODE == 'text' else ''
     empty_grid = '<div style="grid-column:1/-1;text-align:center;padding:60px 20px;color:var(--muted);">No posts found.</div>'
-    initial_grid = f'<div id="post_grid_container" class="dir-grid{grid_mode_cls}">{post_items or empty_grid}</div>'
+    initial_grid = '''<style>
+    #post_grid_container:not(.grid-text-mode){grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:16px}
+    #post_grid_container .poster-wrap{padding-top:0!important;aspect-ratio:16/9}
+    #post_grid_container .act-poster{object-position:center 32%}
+    #post_grid_container .catalog-poster-title{display:none}
+    #post_grid_container:not(.grid-text-mode) .card-body{display:block;padding:12px 14px}
+    #post_grid_container:not(.grid-text-mode) .card-body>div+div{display:none}
+    #post_grid_container .act-card{min-width:0;border-radius:14px}
+    #post_grid_container .poster-wrap>div:first-of-type{max-width:85%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    </style>''' + f'<div id="post_grid_container" class="dir-grid{grid_mode_cls}">{post_items or empty_grid}</div>'
 
     has_nxt_str = "true" if has_next_init else "false"
 
@@ -657,16 +666,21 @@ async def single_post_display(req):
     cover = post.get("cover_image", "")
     img_src = html.escape(post_image_src(cover), quote=True)
 
-    cat = post.get("category", "")
-    cat_html = f'<span style="background:var(--accent); border:1px solid var(--accent); color:#fff; font-size:12px; padding:5px 12px; border-radius:6px; font-weight:800; letter-spacing:0.5px;">📁 {html.escape(cat)}</span>' if cat else ""
-
-    tags_html = "".join([f'<span style="background:var(--bg4); border:1px solid var(--border); color:var(--text); font-size:12px; padding:5px 12px; border-radius:6px; font-weight:700;">#{html.escape(t)}</span>' for t in post.get("tags", [])])
-    tags_div = f'<div style="display:flex; flex-wrap:wrap; gap:10px; background:var(--bg); padding:15px; border-radius:8px; margin-top:15px; margin-bottom:15px;">{cat_html}{tags_html}</div>' if (tags_html or cat_html) else ""
+    title = html.escape(post.get("title") or "Untitled")
+    description = html.escape((post.get("description") or "").strip())
+    cat = html.escape(post.get("category") or "")
+    category = f'<span class="post-category">{cat}</span>' if cat else ""
+    tags = "".join(f'<span>#{html.escape(t)}</span>' for t in post.get("tags", []) if t)
+    poster = f'''<div class="post-art">
+        <img src="{img_src}" alt="{title}" fetchpriority="high" decoding="async"
+             onload="if(this.naturalWidth/this.naturalHeight&lt;1.48){{this.classList.add('portrait');this.parentElement.style.backgroundImage='url('+JSON.stringify(this.src)+')'}}"
+             onerror="this.parentElement.hidden=true">
+    </div>''' if img_src else ""
 
     video_buttons = ""
     videos = post.get("videos", [])
     if not videos:
-        video_buttons = '<div style="color:var(--muted); font-size:14px; font-weight:bold;">No media attached.</div>'
+        video_buttons = '<div style="margin-top:16px;color:var(--muted);font-size:14px;">No media attached.</div>'
     else:
         grouped_vids = {}
         for v in videos:
@@ -675,84 +689,74 @@ async def single_post_display(req):
             grouped_vids[h].append(v)
 
         for heading, v_list in grouped_vids.items():
-            video_buttons += f'''
-            <div style="margin-bottom:20px; background:var(--bg2); border:1px solid var(--border); border-radius:10px; padding:15px; box-shadow:0 4px 12px rgba(0,0,0,0.1);">
-                <div style="font-size:16px; font-weight:900; color:var(--text); margin-bottom:12px; display:flex; align-items:center; gap:10px;">
-                    <span style="background:var(--accent); width:5px; height:18px; border-radius:4px;"></span>
-                    {html.escape(heading)}
-                </div>
-                <div style="display:flex; flex-wrap:wrap; gap:10px; padding-left:15px;">'''
-
+            video_buttons += f'<section class="post-links"><h2>{html.escape(heading)}</h2><div class="post-actions">'
             for v in v_list:
                 vid_id = html.escape(str(v.get('file_id') or ''), quote=True)
                 v_name = html.escape(v.get('custom_name', 'Play'))
                 player_title = html.escape(f"{heading} · {v.get('custom_name', 'Play')}", quote=True)
-                video_buttons += f'<button type="button" class="ep-btn" data-fid="{vid_id}" data-title="{player_title}" onclick="openInlinePlayer(this.dataset.fid,this.dataset.title)">▶ {v_name}</button>'
+                video_buttons += f'<button type="button" class="ep-btn" data-fid="{vid_id}" data-title="{player_title}" onclick="openInlinePlayer(this.dataset.fid,this.dataset.title)">{v_name}</button>'
 
-            video_buttons += '</div></div>'
+            video_buttons += '</div></section>'
 
-    ss_html = ""
+    shots = []
     for ss in post.get("screenshots", []):
-        s_src = html.escape(post_image_src(ss), quote=True)
-        ss_html += f'<div style="border:1px solid var(--border); border-radius:8px; overflow:hidden; aspect-ratio:16/9; background:var(--bg3); box-shadow:0 4px 15px rgba(0,0,0,0.2);"><img src="{s_src}" style="width:100%; height:100%; object-fit:cover; cursor:pointer; transition:0.3s;" onmouseover="this.style.transform=\'scale(1.03)\'" onmouseout="this.style.transform=\'scale(1)\'" onclick="window.open(this.src, \'_blank\')"></div>'
-
-    gallery_section = f'''
-    <h3 style="font-size:20px; font-weight:800; color:var(--text); border-bottom:1px solid var(--border); padding-bottom:12px; margin-bottom:20px; margin-top:40px; display:flex; align-items:center; gap:10px;">📸 Screenshots</h3>
-    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:20px;">{ss_html}</div>
-    ''' if ss_html else ""
+        src = html.escape(post_image_src(ss), quote=True)
+        if src:
+            shots.append(f'<a href="{src}" target="_blank" rel="noopener"><img loading="lazy" decoding="async" src="{src}" alt="Screenshot {len(shots) + 1}"></a>')
+    gallery_section = f'<section><h2>Screenshots</h2><div class="post-shots">{"".join(shots)}</div></section>' if shots else ""
 
     admin_actions = f'''
-    <div style="margin-top:30px; padding:20px; border:1px dashed rgba(160,8,8,0.5); border-radius:12px; display:flex; gap:10px; background:var(--bg2);">
-        <a href="/admin/edit_post/{str(post['_id'])}" style="background:var(--bg3); border:1px solid var(--border); color:var(--text); padding:12px 24px; border-radius:8px; font-weight:800; text-decoration:none; font-size:14px; transition:0.2s;">✏️ Edit Post</a>
-        <button onclick="if(confirm('Are you sure you want to delete this post?')) {{ fetch('/api/post/delete', {{method:'POST', body:JSON.stringify({{post_id:'{str(post['_id'])}'}})}}).then(r=>r.json()).then(d=>{{ if(d.success) window.location.href='/posts'; else alert('Failed to delete'); }}) }}" style="background:rgba(160,8,8,0.8); border:none; color:#fff; padding:12px 24px; border-radius:8px; font-weight:800; cursor:pointer; font-size:14px; transition:0.2s;">🗑️ Delete</button>
+    <div class="post-admin">
+        <a href="/admin/edit_post/{str(post['_id'])}">Edit Post</a>
+        <button onclick="if(confirm('Are you sure you want to delete this post?')) {{ fetch('/api/post/delete', {{method:'POST', body:JSON.stringify({{post_id:'{str(post['_id'])}'}})}}).then(r=>r.json()).then(d=>{{ if(d.success) window.location.href='/posts'; else alert('Failed to delete'); }}) }}">Delete</button>
     </div>
     ''' if role == 'admin' else ""
 
     page_body = f'''
     <style>
-        .ep-btn {{ background:var(--bg); border:1px solid var(--accent); color:var(--accent); font-family:inherit; font-weight:800; font-size:13px; text-decoration:none; padding:10px 20px; border-radius:6px; transition:0.2s; box-shadow:0 4px 10px rgba(0,0,0,0.2); display:inline-block; cursor:pointer; }}
-        .ep-btn:hover {{ background:var(--accent); color:#fff; transform:translateY(-2px); }}
-        .ep-btn:active {{ background:#fff !important; color:var(--accent) !important; border-color:#fff !important; transform:scale(0.92); transition:0s; }}
-        
-        /* 🔥 Hero Section Flexbox Layout */
-        .hero-section {{ display:flex; flex-wrap:wrap; gap:30px; margin-bottom:35px; align-items:flex-start; }}
-        .hero-poster {{ flex:1 1 250px; max-width:320px; margin:0 auto; width:100%; aspect-ratio:3/4; overflow:hidden; border-radius:12px; box-shadow:0 12px 35px rgba(0,0,0,0.4); border:1px solid var(--border); }}
-        .hero-poster img {{ width:100%; height:100%; object-fit:cover; }}
-        .hero-details {{ flex:2 1 400px; background:var(--bg2); border:1px solid var(--border); border-radius:12px; padding:30px; box-shadow:0 4px 15px rgba(0,0,0,0.1); }}
-        
-        @media(max-width:768px) {{
-            .hero-poster {{ max-width:280px; }}
-            .hero-details {{ padding:20px; }}
-        }}
+    .post-page{{max-width:1100px;margin:auto;padding:clamp(12px,3vw,30px) clamp(12px,3vw,24px) 60px;color:var(--text);overflow-wrap:anywhere}}
+    .post-page .back-pill-btn{{position:absolute;inset:12px auto auto 12px;z-index:2;display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border:1px solid #ffffff45;border-radius:24px;background:#08090dcc;color:white;text-decoration:none;font-size:14px;font-weight:700}}
+    .post-hero{{position:relative;overflow:hidden;border-radius:18px;background:var(--card);box-shadow:0 5px 20px #0001;outline:1px solid var(--border)}}
+    .post-art{{width:100%;aspect-ratio:16/9;position:relative;overflow:hidden;background:var(--bg3) center/cover}}
+    .post-art:has(.portrait):before{{content:"";position:absolute;inset:-24px;background:inherit;filter:blur(18px) brightness(.62)}}
+    .post-art img{{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}}
+    .post-art img.portrait{{object-fit:contain}}
+    .post-info{{min-width:0;align-self:center;padding:clamp(16px,3vw,30px)}}
+    .post-hero:not(:has(.post-art:not([hidden]))) .post-info{{padding-top:66px}}
+    .post-category{{font-size:11px;letter-spacing:.09em;text-transform:uppercase;font-weight:800;display:inline-flex;align-items:center;gap:7px;margin-bottom:7px}}
+    .post-category:before,.post-page h2:before{{content:"";display:block;flex:none;background:var(--accent);border-radius:4px;width:4px;height:1em}}
+    .post-info h1{{font-size:clamp(23px,3vw,36px);line-height:1.15;letter-spacing:-.035em;text-wrap:balance;margin:0}}
+    .post-tags{{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}}
+    .post-tags span{{border-radius:20px;background:var(--bg3);padding:5px 10px;font-size:12px;max-width:100%}}
+    .post-info p{{margin-top:12px;white-space:pre-line;font-size:15px;line-height:1.6;color:var(--muted)}}
+    .post-info :is(p,.post-tags):empty{{display:none}}
+    .post-page section{{margin-top:22px}}
+    .post-page h2{{display:flex;align-items:center;gap:9px;font-size:18px;line-height:1.35;margin:0 0 12px}}
+    .post-actions,.post-shots{{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,135px),1fr))}}
+    .post-actions .ep-btn,.post-admin>*{{font:inherit;font-weight:700;font-size:14px;min-height:44px;cursor:pointer;background:var(--bg2);color:var(--text);border-radius:10px;border:1px solid var(--border);padding:11px 14px;text-decoration:none;overflow-wrap:anywhere}}
+    .post-actions .ep-btn:before{{content:"";display:inline-block;border-left:9px solid currentColor;border-block:6px solid transparent;margin-right:8px;vertical-align:-1px}}
+    .post-actions .ep-btn:first-child,.post-actions .ep-btn:hover{{background:#cf0713;color:white;border-color:#cf0713}}
+    .post-actions .ep-btn:only-child{{max-width:360px}}
+    .post-shots{{grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr))}}
+    .post-shots img{{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:12px}}
+    .post-admin{{display:flex;gap:10px;border-top:1px solid var(--border);margin-top:26px;padding-top:16px}}
+    .post-admin button{{color:var(--accent)}}
+    @media(min-width:820px){{.post-hero:has(.post-art:not([hidden])){{display:grid;grid-template-columns:58% 1fr;align-items:center}}}}
     </style>
-
-    <div class="main" style="max-width:950px; margin:30px auto; padding:0 20px;">
-        <div style="display:flex; align-items:center; gap:15px; margin-bottom:25px;">
+    <main class="post-page">
+        <article class="post-hero">
             <a class="back-pill-btn" href="/posts" onclick="return openBackNav(this,event)" onpointerenter="prefetchCatalogUrl('/posts')" ontouchstart="prefetchCatalogUrl('/posts')">← Back</a>
-            <h2 style="font-size:22px; font-weight:800; color:var(--text); margin:0;">View Post</h2>
-        </div>
-        
-        <div class="hero-section">
-            <div class="hero-poster">
-                <img src="{img_src}" alt="Poster">
+            {poster}
+            <div class="post-info">
+                {category}
+                <h1>{title}</h1>
+                <div class="post-tags">{tags}</div>
+                <p>{description}</p>
             </div>
-            <div class="hero-details">
-                <h1 style="font-size:32px; font-weight:900; color:var(--text); margin:0;">{html.escape(post.get("title", ""))}</h1>
-                {tags_div}
-                <div style="font-size:15px; color:var(--muted); line-height:1.7; margin-top:10px; white-space:pre-line; font-weight:500;">
-                    {html.escape(post.get("description", ""))}
-                </div>
-            </div>
-        </div>
-
-        <div style="margin-bottom:25px;">
-            <h3 style="font-size:20px; font-weight:800; color:var(--text); border-bottom:1px solid var(--border); padding-bottom:12px; margin-bottom:25px; display:flex; align-items:center; gap:10px;">🍿 Episodes / Download Links</h3>
-            {video_buttons}
-        </div>
-        
+        </article>
+        {video_buttons}
         {gallery_section}
         {admin_actions}
-
-    </div>
+    </main>
     '''
     return build_page(f"{post.get('title', 'Post')} - Catalog", page_body, "", "posts", role)
