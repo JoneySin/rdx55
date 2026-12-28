@@ -652,36 +652,50 @@ async def sync_master_collection(batch_size=500):
     if _MASTER_SYNC_STATE.get("running"):
         return {"error": "already running"}
     _MASTER_SYNC_STATE["running"] = True
-    stats = {"scanned": 0, "copied": 0, "existing": 0, "errors": 0}
+    stats = dict(scanned=0, copied=0, existing=0, errors=0, hidden=0, unconfirmed=0)
+    sources = source_file_collections()
+
+    async def sync_batch(name, batch):
+        stats["scanned"] += len(batch)
+        ids = [doc["_id"] for doc in batch if not doc.get("master_hidden")]
+
+        async def hidden_in(other):
+            return {d["_id"] async for d in other.find(
+                {"_id": {"$in": ids}, "master_hidden": True}, {"_id": 1})}
+
+        async def mirror():
+            blocked = await asyncio.gather(*(hidden_in(col) for key, col in sources.items() if key != name))
+            hidden = set().union(*blocked)
+            visible = [d for d in batch if not d.get("master_hidden") and d["_id"] not in hidden]
+            count = await _insert_missing_into_master(visible, tag=name, strict=True)
+            return len(visible), count
+
+        try:
+            visible, copied = await _index_retry(mirror)
+        except Exception:
+            stats["errors"] += 1
+            stats["unconfirmed"] += len(batch)
+            logger.exception("Master batch failed for %s", name)
+            return
+        stats["hidden"] += len(batch) - visible
+        stats["copied"] += copied
+        stats["existing"] += visible - copied
+
     try:
-        for name, col in source_file_collections().items():
+        for name, col in sources.items():
             buf = []
             try:
                 async for doc in col.find({}).batch_size(batch_size):
-                    stats["scanned"] += 1
                     buf.append(doc)
                     if len(buf) >= batch_size:
-                        mirrored = await _insert_missing_into_master(buf, tag=name)
-                        stats["copied"] += mirrored
-                        stats["existing"] += len(buf) - mirrored
+                        await sync_batch(name, buf)
                         buf = []
-                        await asyncio.sleep(0)
-                if buf:
-                    mirrored = await _insert_missing_into_master(buf, tag=name)
-                    stats["copied"] += mirrored
-                    stats["existing"] += len(buf) - mirrored
-            except Exception as e:
-                logger.error(f"Master sync failed while scanning {name}: {e}")
+            except Exception:
+                logger.exception("Master scan interrupted for %s", name)
                 stats["errors"] += 1
-        try:
-            missing = [d["_id"] async for d in mcol.find({"sources": {"$exists": False}}, {"_id": 1})]
-            for fid in missing:
-                tags = [name for name, col in source_file_collections().items()
-                        if await col.find_one({"_id": fid}, {"_id": 1})]
-                if tags:
-                    await mcol.update_one({"_id": fid}, {"$set": {"sources": tags}})
-        except Exception:
-            logger.warning("Master sources backfill failed", exc_info=True)
+            if buf:
+                await sync_batch(name, buf)
+        # Existing mirrors receive their source tags in the same bulk pass.
         logger.info(
             "🌟 Master sync done: scanned=%s copied=%s existing=%s errors=%s",
             stats["scanned"], stats["copied"], stats["existing"], stats["errors"],

@@ -1,7 +1,8 @@
 import asyncio
 import time
+import html
+import secrets
 from pymongo import AsyncMongoClient
-from pymongo.errors import BulkWriteError
 from pyrogram import Client, ContinuePropagation, filters
 from keyboards import ui_button, ui_keyboard
 from info import ADMINS, DATABASE_URL, DATABASE_NAME
@@ -11,7 +12,7 @@ STATUS_EDIT_INTERVAL = 4
 DECISION_TIMEOUT = 300
 
 PENDING = {}
-CHOOSING_COLLECTION = {}
+ACTIVE = {}
 SOURCE = {}
 DECISION_FUTURES = {}
 
@@ -39,344 +40,324 @@ async def check_db_cmd(bot, message):
         check_url = DATABASE_URL
         check_db_name = DATABASE_NAME
 
-    SOURCE[message.from_user.id] = {"url": check_url, "db_name": check_db_name}
+    uid = message.from_user.id
     status = await message.reply("🔎 Checking DB info...")
-
+    if len(message.command) > 1:
+        await _forget_uri(message)
+    if uid in ACTIVE:
+        return await status.edit("Copy running. Use /cancel first.")
+    _clear(uid)
+    token = secrets.token_hex(6)
+    SOURCE[uid] = {"token": token}
     old_client = None
     try:
-        old_client = AsyncMongoClient(check_url)
+        old_client = AsyncMongoClient(check_url, serverSelectionTimeoutMS=12000)
         old_db = old_client[check_db_name]
         await old_client.admin.command("ping")
-    except Exception as e:
+    except Exception:
+        _expire(uid, token)
         if old_client is not None:
             await old_client.close()
-        return await status.edit(f"❌ Could not connect (Auth/Network Error):\n{e}")
+        return await status.edit("❌ Could not connect. Check credentials and network.")
 
     try:
-        collections = await old_db.list_collection_names()
+        names = sorted(c for c in await old_db.list_collection_names()
+                       if not c.startswith(("system.", "_yourx_stage_")))
+        slots = asyncio.Semaphore(6)
 
-        counts = await asyncio.gather(
-            *(old_db[c].estimated_document_count() for c in collections)
-        )
-        db_stats = await old_db.command("dbStats")
-        storage_used = _size_fmt(db_stats.get("storageSize", 0))
-        col_lines = [f"📁 {c}\n    Docs : {n:,}" for c, n in zip(collections, counts)]
+        async def summary(c):
+            async with slots:
+                try:
+                    count = format(await old_db[c].estimated_document_count(), ",")
+                except Exception:
+                    count = "unavailable"
+                return f"📁 {html.escape(c)} · {count}"
 
-        text = (
-            f"✅ MongoDB Connected\n\n"
-            f"Database : {check_db_name}\n"
-            f"Collections : {len(collections)}\n\n"
-            + "\n\n".join(col_lines) +
-            f"\n\nStorage : {storage_used}"
-        )
-
-        buttons = ui_keyboard([
-            [
-                ui_button("📦 Copy", callback_data="dbop:copy_db"),
-                ui_button("📁 Select", callback_data="dbop:copy_collection"),
-                ui_button("🔁 Migrate", callback_data="dbop:migrate"),
-            ],
-            [ui_button("❌ Cancel", callback_data="dbop:cancel")],
-        ])
-        await status.edit(text, reply_markup=buttons)
-    except Exception as e:
-        await status.edit(f"❌ Failed to fetch DB info:\n{e}")
+        lines = await asyncio.gather(*(summary(c) for c in names))
+        try:
+            storage = _size_fmt((await old_db.command("dbStats"))["storageSize"])
+        except Exception:
+            storage = "unavailable"
+        text = (f"✅ MongoDB · {html.escape(check_db_name)}\nCollections: {len(names)} · Storage: {storage}"
+                "\n\nEstimated document counts\n")
+        for i, line in enumerate(lines):
+            if len(text) + len(line) > 3400:
+                text += f"… {len(lines) - i} more"
+                break
+            text += line + "\n"
+        if SOURCE.get(uid, {}).get("token") != token:
+            return await status.edit("Check superseded or cancelled.")
+        SOURCE[uid] = dict(url=check_url, db_name=check_db_name, token=token, names=names)
+        asyncio.get_running_loop().call_later(DECISION_TIMEOUT, _expire, uid, token)
+        panel = [[ui_button(label, callback_data=f"dbop:{token}:{action}") for label, action in
+                  [("📦 Copy", "copy_db"), ("📁 Select", "page0"), ("🔁 Migrate", "migrate")]],
+                 [ui_button("Cancel", callback_data=f"dbop:{token}:cancel")]]
+        await status.edit(text, reply_markup=ui_keyboard(panel))
+    except Exception:
+        _expire(uid, token)
+        await status.edit("Could not read database information. Check permissions.")
     finally:
         await old_client.close()
 
 
 @Client.on_callback_query(filters.user(ADMINS) & filters.regex(r"^dbop:"))
 async def dbop_callback(bot, cq):
-    action = cq.data.split(":", 1)[1]
-
+    uid = cq.from_user.id
+    src = SOURCE.get(uid)
+    parts = cq.data.split(":")
+    if not src or "names" not in src or len(parts) != 3 or parts[1] != src["token"] or uid in ACTIVE:
+        return await cq.answer("Expired. Run /check_db again.", show_alert=True)
+    _, token, action = parts
+    await cq.answer()
+    if SOURCE.get(uid) is not src:
+        return
+    PENDING.pop(uid, None)
     if action == "cancel":
-        PENDING.pop(cq.from_user.id, None)
-        CHOOSING_COLLECTION.pop(cq.from_user.id, None)
-        return await cq.message.edit("❌ Cancelled.")
-
-    if action == "copy_collection":
-        src = SOURCE.get(cq.from_user.id, {"url": DATABASE_URL, "db_name": DATABASE_NAME})
-        old_client = None
-        try:
-            old_client = AsyncMongoClient(src["url"])
-            old_db = old_client[src["db_name"]]
-            collections = await old_db.list_collection_names()
-        except Exception as e:
-            return await cq.message.edit(f"❌ Could not load collections:\n{e}")
-        finally:
-            if old_client is not None:
-                await old_client.close()
-
-        if not collections:
-            return await cq.message.edit("❌ No collections found.")
-
-        rows = [[ui_button(c, callback_data=f"colsel:{c}")] for c in collections]
-        rows.append([ui_button("❌ Cancel", callback_data="dbop:cancel")])
-        CHOOSING_COLLECTION[cq.from_user.id] = True
-        await cq.message.edit("📁 Which collection do you want to copy?", reply_markup=ui_keyboard(rows))
-        return await cq.answer()
-
-    PENDING[cq.from_user.id] = {"action": action, "collection": None}
-    label = "Full DB Copy" if action == "copy_db" else "Migrate"
-    await cq.message.edit(
-        f"✏️ Send the new MongoDB URI for {label} (reply in this chat):\n\n"
-        f"mongodb+srv://user:pass@cluster0.xxxxx.mongodb.net/?retryWrites=true&w=majority\n\n"
-        f"Optionally add a DB_NAME after it, separated by a space:\n"
-        f"mongodb+srv://... mydbname\n\n"
-        f"Send /cancel to abort."
-    )
-    await cq.answer()
+        _clear(uid)
+        return await cq.message.edit("Cancelled.")
+    names = src["names"]
+    if action.startswith("page") and action[4:].isdigit():
+        start = int(action[4:])
+        rows = [[ui_button(c[:60], callback_data=f"dbop:{token}:col{i}")]
+                for i, c in enumerate(names[start:start + 12], start)]
+        rows.append([ui_button(title, callback_data=f"dbop:{token}:page{offset}")
+                     for title, offset in [("Previous", start - 12), ("Next", start + 12)]
+                     if 0 <= offset < len(names)] + [ui_button("Cancel", callback_data=f"dbop:{token}:cancel")])
+        return await cq.message.edit("Select a collection", reply_markup=ui_keyboard(rows))
+    collection = None
+    if action.startswith("col") and action[3:].isdigit() and int(action[3:]) < len(names):
+        collection = names[int(action[3:])]
+        action = "copy_collection"
+    elif action not in ("copy_db", "migrate"):
+        return
+    PENDING[uid] = dict(action=action, collection=collection)
+    label = html.escape(collection or src["db_name"])
+    await cq.message.edit(f"Source: {label}\nSend the destination MongoDB URI and optional database name "
+                          f"(default {html.escape(DATABASE_NAME)}).\nUse /cancel to stop.")
 
 
-@Client.on_callback_query(filters.user(ADMINS) & filters.regex(r"^colsel:"))
-async def collection_selected(bot, cq):
-    col_name = cq.data.split(":", 1)[1]
-    CHOOSING_COLLECTION.pop(cq.from_user.id, None)
-    PENDING[cq.from_user.id] = {"action": "copy_collection", "collection": col_name}
-
-    await cq.message.edit(
-        f"✏️ Send the new MongoDB URI to copy collection '{col_name}':\n\n"
-        f"mongodb+srv://user:pass@cluster0.xxxxx.mongodb.net/?retryWrites=true&w=majority\n\n"
-        f"Optionally add a DB_NAME after it, separated by a space:\n"
-        f"mongodb+srv://... mydbname\n\n"
-        f"Send /cancel to abort."
-    )
-    await cq.answer()
+async def _forget_uri(message):
+    try:
+        await message.delete()
+    except Exception:
+        await message.reply("Please delete the message containing the database URI.")
 
 
-@Client.on_callback_query(filters.user(ADMINS) & filters.regex(r"^existwarn:"))
-async def existing_collection_decision(bot, cq):
-    action = cq.data.split(":", 1)[1]
-    fut = DECISION_FUTURES.get(cq.from_user.id)
-    if fut and not fut.done():
-        fut.set_result(action)
-    label = {"resume": "▶️ Resume", "replace": "♻️ Replace", "skip": "⏭️ Skip", "cancel": "❌ Cancel"}[action]
-    await cq.message.edit(f"Chosen: {label}")
-    await cq.answer()
+def _clear(uid):
+    PENDING.pop(uid, None)
+    SOURCE.pop(uid, None)
+
+
+def _expire(uid, token):
+    if SOURCE.get(uid, {}).get("token") == token:
+        _clear(uid)
+
+
+async def _report(status, text):
+    try:
+        await status.edit(text)
+    except Exception:
+        pass
 
 
 @Client.on_message(filters.private & filters.user(ADMINS) & filters.command("cancel"))
 async def cancel_pending(bot, message):
-    had = PENDING.pop(message.from_user.id, None) or CHOOSING_COLLECTION.pop(message.from_user.id, None)
-    fut = DECISION_FUTURES.get(message.from_user.id)
-    if fut and not fut.done():
-        fut.set_result("cancel")
-        had = True
-    if had:
-        await message.reply("❌ Cancelled.")
+    uid = message.from_user.id
+    if uid not in ACTIVE and uid not in SOURCE and uid not in PENDING:
+        raise ContinuePropagation
+    _clear(uid)
+    if uid in ACTIVE:
+        ACTIVE[uid].set()
+        if uid in DECISION_FUTURES:
+            _, future = DECISION_FUTURES[uid]
+            if not future.done():
+                future.set_result("cancel")
+        return await message.reply("Stopping after the current database request.")
+    await message.reply("Cancelled.")
 
 
-async def _ask_existing_collection_decision(bot, chat_id, user_id, col_name, dest_count):
-    fut = asyncio.get_event_loop().create_future()
-    DECISION_FUTURES[user_id] = fut
+@Client.on_callback_query(filters.user(ADMINS) & filters.regex(r"^existwarn:"))
+async def existing_collection_decision(bot, cq):
+    token, future = DECISION_FUTURES.get(cq.from_user.id, (None, None))
+    fields = cq.data.split(":")
+    if (len(fields) != 3 or fields[1] != token or future.done()
+            or fields[2] not in ("resume", "replace", "skip", "cancel")):
+        return await cq.answer("This decision expired.", show_alert=True)
+    future.set_result(fields[2])
+    await cq.answer()
+    await cq.message.edit("Selected " + fields[2])
 
-    buttons = ui_keyboard([
-        [
-            ui_button("▶️ Resume", callback_data="existwarn:resume"),
-            ui_button("♻️ Replace", callback_data="existwarn:replace"),
-        ],
-        [
-            ui_button("⏭️ Skip", callback_data="existwarn:skip"),
-            ui_button("❌ Cancel", callback_data="existwarn:cancel"),
-        ],
-    ])
-    await bot.send_message(
-        chat_id,
-        f"⚠️ Destination collection '{col_name}' already contains {dest_count:,} docs.\n\n"
-        f"▶️ Resume — copy only what's missing\n"
-        f"♻️ Replace — drop it and copy fresh\n"
-        f"⏭️ Skip — leave it untouched, move on\n"
-        f"❌ Cancel — stop the whole operation",
-        reply_markup=buttons,
-    )
 
+async def _decision(bot, message, name, count):
+    uid = message.from_user.id
+    token = secrets.token_hex(6)
+    future = asyncio.get_running_loop().create_future()
+    DECISION_FUTURES[uid] = token, future
     try:
-        return await asyncio.wait_for(fut, timeout=DECISION_TIMEOUT)
+        rows = [[ui_button(a.title(), callback_data=f"existwarn:{token}:{a}") for a in pair]
+                for pair in (("resume", "replace"), ("skip", "cancel"))]
+        await bot.send_message(message.chat.id,
+            f"{html.escape(name)} contains {count:,} documents.\nResume adds missing IDs only. "
+            "Replace overwrites the destination collection after copying and checking counts. "
+            "Destination-only data and custom options will be lost.",
+            reply_markup=ui_keyboard(rows))
+        return await asyncio.wait_for(future, DECISION_TIMEOUT)
     except asyncio.TimeoutError:
-        return "skip"
+        return "cancel"
     finally:
-        DECISION_FUTURES.pop(user_id, None)
+        DECISION_FUTURES.pop(uid, None)
 
 
-@Client.on_message(
-    filters.private & filters.user(ADMINS) & filters.text & ~filters.command(["check_db", "cancel"])
-)
-async def receive_new_url(bot, message):
-    pending = PENDING.get(message.from_user.id)
-    if not pending:
-        raise ContinuePropagation
+async def _insert_batch(dest, batch, fresh=False):
+    if fresh:
+        missing = batch
+    else:
+        ids = [doc["_id"] for doc in batch]
+        present = {doc["_id"] async for doc in dest.find({"_id": {"$in": ids}}, {"_id": 1})}
+        missing = [doc for doc in batch if doc["_id"] not in present]
+    if not missing:
+        return 0
+    result = await dest.insert_many(missing, ordered=False)
+    if not result.acknowledged or len(result.inserted_ids) != len(missing):
+        raise RuntimeError("Incomplete batch")
+    return len(missing)
 
-    if message.text.startswith("/"):
-        raise ContinuePropagation
 
-    parts = message.text.strip().split()
-    if not parts or not parts[0].startswith("mongodb"):
-        return await message.reply("⚠️ That doesn't look like a valid MongoDB URI. Send again, or /cancel.")
+async def _indexes(source, dest, stop):
+    async for index in await source.list_indexes():
+        if stop.is_set():
+            return
+        if index["name"] == "_id_":
+            continue
+        opts = {k: v for k, v in index.items() if k not in ("key", "v", "ns", "background")}
+        keys = []
+        for field, kind in index["key"].items():
+            if field == "_fts" and kind == "text":
+                keys.extend((k, "text") for k in opts["weights"])
+            elif field != "_ftsx" or "weights" not in opts:
+                keys.append((field, kind))
+        await dest.create_index(keys, **opts)
 
-    new_url = parts[0]
-    db_name = parts[1] if len(parts) > 1 else DATABASE_NAME
-    action = pending["action"]
-    target_collection = pending.get("collection")
-    PENDING.pop(message.from_user.id, None)
 
-    label = {
-        "copy_db": "Copy Database",
-        "copy_collection": f"Copy Collection ({target_collection})",
-        "migrate": "Migration",
-    }[action]
-    status = await message.reply(f"🚚 Starting {label}...\n\nConnecting to the new DB...")
-
-    src = SOURCE.get(message.from_user.id, {"url": DATABASE_URL, "db_name": DATABASE_NAME})
-    old_client = new_client = None
+async def _copy(source, database, name, replace, stop, status, stats):
+    stage = "_yourx_stage_" + secrets.token_hex(12) if replace else None
+    total = await source.count_documents({})
+    if stop.is_set():
+        return
+    if stage:
+        dest = await database.create_collection(stage)
+    else:
+        dest = database[name]
+        if total == 0 and name not in await database.list_collection_names():
+            dest = await database.create_collection(name)
     try:
+        scanned = copied = 0
+        last = time.monotonic()
+        cursor = source.find({}, batch_size=BATCH_SIZE)
         try:
-            old_client = AsyncMongoClient(src["url"])
-            new_client = AsyncMongoClient(new_url)
-            old_db = old_client[src["db_name"]]
-            new_db = new_client[db_name]
-            await new_client.admin.command("ping")
-        except Exception as e:
-            return await status.edit(
-                f"❌ Could not connect to the new DB (Auth/Network Error):\n{e}\n\n"
-                f"👉 Make sure 0.0.0.0/0 is whitelisted in Atlas Network Access."
-            )
-
-        all_collections = await old_db.list_collection_names()
-        if not all_collections:
-            return await status.edit("❌ No collections found in the source DB.")
-
-        if action == "copy_collection":
-            if target_collection not in all_collections:
-                return await status.edit(f"❌ Collection '{target_collection}' no longer exists.")
-            collections_to_copy = [target_collection]
-        else:
-            collections_to_copy = all_collections
-
-        grand_total = 0
-        grand_failed = 0
-        last_edit = time.time()
-
-        for col_name in collections_to_copy:
-            old_col = old_db[col_name]
-            new_col = new_db[col_name]
-
-            query = {}
-            dest_count = await new_col.count_documents({})
-            if dest_count > 0:
-                decision = await _ask_existing_collection_decision(
-                    bot, message.chat.id, message.from_user.id, col_name, dest_count
-                )
-                if decision == "cancel":
-                    return await status.edit("❌ Operation cancelled.")
-                if decision == "skip":
-                    continue
-                elif decision == "replace":
-                    await new_col.drop()
-                    query = {}
-                else:
-                    last_doc = await new_col.find_one({}, sort=[("_id", -1)])
-                    if last_doc:
-                        query = {"_id": {"$gt": last_doc["_id"]}}
-
-            total = await old_col.count_documents(query)
-            if total == 0:
-                continue
-
-            copied, failed, batch = 0, 0, []
-
-            cursor = old_col.find(query, batch_size=BATCH_SIZE).sort("_id", 1)
-            async for doc in cursor:
-                batch.append(doc)
-                if len(batch) >= BATCH_SIZE:
-                    ins, err = await _insert_batch(new_col, batch)
-                    copied += ins
-                    failed += err
-                    batch = []
-                    if time.time() - last_edit > STATUS_EDIT_INTERVAL:
-                        last_edit = time.time()
-                        try:
-                            await status.edit(
-                                f"🚚 {label} in progress...\n\n"
-                                f"📁 {col_name}: {copied}/{total}\n"
-                                f"{_progress_bar(copied, total)}"
-                            )
-                        except Exception:
-                            pass
-
-            if batch:
-                ins, err = await _insert_batch(new_col, batch)
-                copied += ins
-                failed += err
-
-            try:
-                existing_indexes = await new_col.index_information()
-                async for index in await old_col.list_indexes():
-                    if index["name"] == "_id_" or index["name"] in existing_indexes:
-                        continue
-                    keys = list(index["key"].items())
-                    opts = {k: v for k, v in index.items() if k not in ("key", "v", "ns")}
-                    await new_col.create_index(keys, **opts)
-            except Exception:
-                pass
-
-            grand_total += copied
-            grand_failed += failed
-            try:
-                await status.edit(
-                    f"✅ {col_name} done: {copied}/{total}\n{_progress_bar(copied, total)}\n\n"
-                    f"⏳ Moving to next collection..."
-                )
-            except Exception:
-                pass
-
-        failed_note = f"\n⚠️ {grand_failed} documents failed to copy (real errors, not just duplicates).\n" if grand_failed else ""
-
-        if action == "migrate":
-            final_text = (
-                f"🎉 Migration complete!\n\n"
-                f"📦 Collections: {len(collections_to_copy)}\n"
-                f"📄 Documents copied: {grand_total}\n"
-                f"{failed_note}\n"
-                f"👉 Now update DATABASE_URL in Koyeb to the new URI and restart the bot.\n"
-                f"⚠️ Then delete this message and remove this file from plugins."
-            )
-        elif action == "copy_collection":
-            final_text = (
-                f"🎉 Collection copy complete!\n\n"
-                f"📁 Collection: {target_collection}\n"
-                f"📄 Documents copied: {grand_total}\n"
-                f"{failed_note}\n"
-                f"ℹ️ The original DB is untouched, nothing else to change.\n"
-                f"⚠️ Delete this message (it contains a password)."
-            )
-        else:
-            final_text = (
-                f"🎉 Database copy complete!\n\n"
-                f"📦 Collections: {len(collections_to_copy)}\n"
-                f"📄 Documents copied: {grand_total}\n"
-                f"{failed_note}\n"
-                f"ℹ️ The original DB is untouched, nothing else to change.\n"
-                f"The new DB is just a ready backup/copy.\n"
-                f"⚠️ Delete this message (it contains a password)."
-            )
-
-        await status.edit(final_text)
+            while not stop.is_set():
+                batch = await cursor.to_list(length=BATCH_SIZE)
+                if not batch or stop.is_set():
+                    break
+                copied += await _insert_batch(dest, batch, bool(stage))
+                scanned += len(batch)
+                if time.monotonic() - last > STATUS_EDIT_INTERVAL:
+                    last = time.monotonic()
+                    await _report(status, f"📁 {html.escape(name)} · Checked {scanned:,}/{total:,} · Copied {copied:,}\n{_progress_bar(scanned,total)}")
+        finally:
+            await cursor.close()
+        if stop.is_set():
+            return
+        if scanned != total or await source.count_documents({}) != total:
+            raise RuntimeError("Source changed")
+        await _indexes(source, dest, stop)
+        if stop.is_set():
+            return
+        if stage:
+            if await dest.count_documents({}) != total:
+                raise RuntimeError("Staging count mismatch")
+            if stop.is_set():
+                return
+            await dest.rename(name, dropTarget=True)
+            stage = None
+        stats["copied"] += copied
+        stats["existing"] += scanned - copied
+        stats["done"] += 1
     finally:
-        if old_client is not None:
-            await old_client.close()
-        if new_client is not None:
-            await new_client.close()
+        if stage:
+            await database.drop_collection(stage)
 
 
-async def _insert_batch(new_col, batch):
+@Client.on_message(filters.private & filters.user(ADMINS) & filters.text & ~filters.command(["check_db", "cancel"]))
+async def receive_new_url(bot, message):
+    uid = message.from_user.id
+    pending = PENDING.get(uid)
+    if not pending or message.text.startswith("/"):
+        raise ContinuePropagation
+    parts = message.text.strip().split()
+    if not parts or len(parts) > 2 or not parts[0].startswith(("mongodb://", "mongodb+srv://")):
+        if parts and parts[0].startswith("mongodb"):
+            await _forget_uri(message)
+        return await message.reply("Send a MongoDB URI or /cancel.")
+    src = SOURCE.get(uid, {"url": DATABASE_URL, "db_name": DATABASE_NAME})
+    name = parts[1] if len(parts) > 1 else DATABASE_NAME
+    _clear(uid)
+    stop = ACTIVE[uid] = asyncio.Event()
+    old = new = None
+    status = None
     try:
-        res = await new_col.insert_many(batch, ordered=False)
-        return len(res.inserted_ids), 0
-    except BulkWriteError as e:
-        write_errors = e.details.get("writeErrors", [])
-        dup_errors = sum(1 for we in write_errors if we.get("code") == 11000)
-        real_errors = len(write_errors) - dup_errors
-        inserted = len(batch) - len(write_errors)
-        return inserted, real_errors
-    except Exception:
-        return 0, len(batch)
+        status = await message.reply("Connecting to the destination…")
+        if hasattr(message, "delete"):
+            await _forget_uri(message)
+        old = AsyncMongoClient(src["url"], serverSelectionTimeoutMS=12000)
+        new = AsyncMongoClient(parts[0], serverSelectionTimeoutMS=12000)
+        await asyncio.gather(old.admin.command("ping"), new.admin.command("ping"))
+        source, dest = old[src["db_name"]], new[name]
+        names = [c for c in await source.list_collection_names()
+                 if not c.startswith(("system.", "_yourx_stage_"))]
+        if not names:
+            return await status.edit("No collections found in the source DB.")
+        if name == src["db_name"] and (src["url"] == parts[0] or old.nodes & new.nodes):
+            return await status.edit("Source and destination must be different databases.")
+        if pending["action"] == "copy_collection":
+            if pending["collection"] not in names:
+                return await status.edit("Selected collection is unavailable.")
+            names = [pending["collection"]]
+        stats = dict(done=0, copied=0, existing=0, skipped=0)
+        for col in names:
+            if stop.is_set():
+                break
+            count = await dest[col].count_documents({})
+            if stop.is_set():
+                break
+            choice = await _decision(bot, message, col, count) if count else "resume"
+            if choice == "cancel" or stop.is_set():
+                stop.set()
+                break
+            if choice == "skip":
+                stats["skipped"] += 1
+                continue
+            if choice == "replace" and name == src["db_name"]:
+                # Separate host aliases can still refer to the same collection.
+                async def collection_id(database):
+                    cursor = await database.list_collections(filter={"name": col})
+                    entries = await cursor.to_list(length=1)
+                    return entries[0]["info"]["uuid"]
+                if await collection_id(source) == await collection_id(dest):
+                    return await status.edit("Stopped. Source and destination are the same collection.")
+            await _copy(source[col], dest, col, choice == "replace", stop, status, stats)
+        heading = ("Stopped" if stop.is_set() else "Finished with skipped collections"
+                   if stats["skipped"] else "Copy complete")
+        text = (f"{heading}\nCollections completed: {stats['done']}/{len(names)}"
+                f"\nCopied in completed collections: {stats['copied']:,}"
+                f"\nExisting IDs retained: {stats['existing']:,}\nSkipped: {stats['skipped']}")
+        if pending["action"] == "migrate" and stats["done"] == len(names) and not stop.is_set():
+            text += "\nVerify the destination before changing DATABASE_URL and DATABASE_NAME."
+        await status.edit(text)
+    except Exception as exc:
+        if status is not None:
+            await _report(status, f"Copy incomplete ({type(exc).__name__}). Check the destination and resume. "
+                          "Existing IDs are retained on Resume.")
+    finally:
+        ACTIVE.pop(uid, None)
+        await asyncio.gather(*(c.close() for c in (old, new) if c is not None), return_exceptions=True)

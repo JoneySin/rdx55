@@ -84,6 +84,8 @@ async def _send_group_media(client, target, media, **kwargs):
             if delay > 0:
                 await asyncio.sleep(delay)
             try:
+                if not temp.SEND_ALL_ENABLED:
+                    return None
                 message = await client.send_cached_media(target, media, **kwargs)
             except FloodWait as exc:
                 _group_send_not_before = max(_group_send_not_before, monotonic() + max(0, exc.value))
@@ -131,7 +133,8 @@ def _group_member_order(group):
     if (group.get("group_type") or "quality") != "series":
         return members
     saved = [str(x) for x in (group.get("episode_order") or [])]
-    return list(dict.fromkeys([x for x in saved if x in members] + members))
+    member_ids = set(members)
+    return list(dict.fromkeys([x for x in saved if x in member_ids] + members))
 
 
 def _group_action_label(group):
@@ -282,30 +285,53 @@ async def start(client, message):
     )
 
 
+_settings_lock = asyncio.Lock()
+
+
+async def _save_setting(key, value):
+    async with _settings_lock:
+        try:
+            if key == "mode":
+                await db.set_search_mode(value)
+                temp.SEARCH_MODE = value
+            else:
+                await db.set_send_all_enabled(value)
+                temp.SEND_ALL_ENABLED = value
+        except Exception:
+            logger.exception("Could not persist %s", key)
+            return False
+    return True
+
+
+def _send_panel():
+    current = "ON" if temp.SEND_ALL_ENABLED else "OFF"
+    return (f"⚙️ <b>Send All Buttons · {current}</b>\n/sendAll on  ·  /sendAll off",
+            ui_keyboard([[ui_button(("✅ " if current == v else "") + v,
+                                    callback_data="sendall#" + v.lower()) for v in ("ON", "OFF")]]))
+
+
 @Client.on_message(filters.command(["sendall", "send_all"]) & filters.user(ADMINS))
 async def send_all_toggle(client, message):
-    arg = message.command[1].lower() if len(message.command) > 1 else ""
-    current = "ON" if temp.SEND_ALL_ENABLED else "OFF"
-    if arg not in ("on", "off"):
-        return await message.reply(
-            "⚙️ <b>Send All Buttons</b>\n\n"
-            f"Current: <b>{current}</b>\n\n"
-            "Usage: <code>/sendAll on</code> or <code>/sendAll off</code>"
-        )
+    arg = message.command[1].lower() if len(message.command) == 2 else ""
+    if arg in ("on", "off") and not await _save_setting("sendall", arg == "on"):
+        return await message.reply("⚠️ Could not save Send All. Please retry.")
+    text, panel = _send_panel()
+    await message.reply(text, reply_markup=panel)
 
-    enabled = arg == "on"
-    temp.SEND_ALL_ENABLED = enabled
+
+@Client.on_callback_query(filters.regex(r"^sendall#(on|off)$"))
+async def send_all_cb(client, query):
+    if not query.from_user or query.from_user.id not in ADMINS:
+        return await query.answer("Admin access required.", show_alert=True)
+    enabled = query.data == "sendall#on"
+    if not await _save_setting("sendall", enabled):
+        return await query.answer("Could not save Send All. Retry.", show_alert=True)
+    await query.answer("Send All " + ("ON" if enabled else "OFF"))
+    text, panel = _send_panel()
     try:
-        await db.set_send_all_enabled(enabled)
-    except Exception as e:
-        logger.error("Could not persist Send All setting: %s", e)
-        return await message.reply(
-            f"⚠️ Send All is <b>{'ON' if enabled else 'OFF'}</b> for this run, "
-            "but saving it to the database failed. It may reset after a restart."
-        )
-    await message.reply(
-        f"✅ Send All buttons are now <b>{'ON' if enabled else 'OFF'}</b>."
-    )
+        await query.message.edit_text(text, reply_markup=panel)
+    except Exception:
+        logger.debug("Could not refresh Send All panel", exc_info=True)
 
 
 SEARCH_MODE_LABELS = {
@@ -348,6 +374,14 @@ def _search_mode_markup(current):
 
 @Client.on_message(filters.command("mode") & filters.user(ADMINS))
 async def search_mode_cmd(client, message):
+    if len(message.command) > 1:
+        mode = message.command[1].lower()
+        if mode == "all":
+            mode = "master"
+        if len(message.command) != 2 or mode not in SEARCH_MODE_LABELS:
+            return await message.reply("Use /mode master, primary, cloud or archive.")
+        if not await _save_setting("mode", mode):
+            return await message.reply("⚠️ Could not save mode. Please retry.")
     await message.reply(_search_mode_text(temp.SEARCH_MODE),
                         reply_markup=_search_mode_markup(temp.SEARCH_MODE))
 
@@ -359,15 +393,8 @@ async def search_mode_cb(client, query):
     mode = query.data.split("#", 1)[1].strip().lower()
     if mode not in SEARCH_MODE_LABELS:
         return await query.answer("❌ Invalid search mode.", show_alert=True)
-    temp.SEARCH_MODE = mode
-    try:
-        await db.set_search_mode(mode)
-    except Exception as e:
-        logger.error("Could not persist search mode: %s", e)
-        return await query.answer(
-            f"⚠️ Mode is {mode.upper()} for this run, but saving to DB failed.",
-            show_alert=True,
-        )
+    if not await _save_setting("mode", mode):
+        return await query.answer("Could not save mode. Retry.", show_alert=True)
     await query.answer(f"✅ Search mode: {mode.upper()}")
     try:
         await query.message.edit_text(_search_mode_text(mode),
@@ -393,8 +420,12 @@ async def sync_master_cmd(client, message):
             elif stats.get("error"):
                 text = f"⚠️ All catalog sync {stats['error']}."
             else:
+                _clear_web_search_cache()
+                heading = "⚠️ Master sync incomplete" if stats["errors"] else "✅ Master sync complete"
                 text = (
-                    "✅ <b>All catalog sync complete</b>\n\n"
+                    f"<b>{heading}</b>\n\n"
+                    f"Hidden: <code>{stats['hidden']}</code>\n"
+                    f"Unconfirmed records: <code>{stats['unconfirmed']}</code>\n"
                     f"🔎 Scanned: <code>{stats['scanned']}</code>\n"
                     f"🌟 Newly mirrored: <code>{stats['copied']}</code>\n"
                     f"♻️ Already in All catalog: <code>{stats['existing']}</code>\n"
@@ -404,7 +435,7 @@ async def sync_master_cmd(client, message):
         except Exception as e:
             logger.exception("All catalog sync task failed")
             try:
-                await msg.edit(f"❌ All catalog sync failed: <code>{e}</code>")
+                await msg.edit("❌ Master sync failed. Check server logs.")
             except Exception:
                 pass
 
@@ -417,6 +448,8 @@ async def send_group_files(client, query):
         return await query.answer("❌ Invalid request.", show_alert=True)
 
     uid = query.from_user.id
+    if uid not in ADMINS:
+        return await query.answer("Admin access required.", show_alert=True)
     if not temp.SEND_ALL_ENABLED:
         return await query.answer("❌ Send All buttons are turned off by the admin.", show_alert=True)
 
@@ -462,6 +495,8 @@ async def send_group_files(client, query):
         scheduled = 0
 
         for file in ordered:
+            if not temp.SEND_ALL_ENABLED:
+                break
             fid = str(file.get("_id"))
             buttons = [[ui_button("❌ Close", callback_data=f"close_{uid}")]]
             if IS_STREAM:
