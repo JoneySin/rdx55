@@ -70,7 +70,6 @@ class CatalogCardTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1] / 'web'
         for filename, expected_href in (
             ('actor_routes.py', 'href="/actors"'),
-            ('post_routes.py', 'href="/posts"'),
             ('recycle_routes.py', 'href="/dashboard"'),
             ('post_editor.py', 'href="{esc(back)}"'),
         ):
@@ -79,6 +78,16 @@ class CatalogCardTests(unittest.TestCase):
             self.assertIn('openBackNav(this,event)', src, filename)
             self.assertIn('>← Back</a>', src, filename)
             self.assertIn(expected_href, src, filename)
+
+    def test_post_toolbar_replaces_bottom_actions(self):
+        from pathlib import Path
+        src = (Path(__file__).resolve().parents[1] / "web/post_routes.py").read_text()
+        self.assertLess(src.index('class="post-tools"'), src.index('class="post-hero"'))
+        self.assertNotIn('class="post-admin"', src)
+        self.assertIn('href="/posts" aria-label="Back to posts"', src)
+        self.assertIn('history.back()', src)
+        for name in ("Edit post", "Delete post"):
+            self.assertIn(f'aria-label="{name}"', src)
 
     def test_post_escapes_content_and_rejects_unsafe_image_url(self):
         card = render_catalog_card({'_id': 'two', 'title': '<script>', 'category': 'A&B',

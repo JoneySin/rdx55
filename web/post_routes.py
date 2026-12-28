@@ -531,7 +531,10 @@ async def posts_directory_page(req):
             document.getElementById('post_view_lbl').innerText = viewMap[currentPView] || viewMap['{DEFAULT_CATALOG_MODE}'];
 
             applyPostViewMode();
-            searchPosts(true);
+            if(!pOff && !document.getElementById('post_q').value && currentPCat==='All'){{
+                updatePgUI();
+                staggerCards(document.getElementById('post_grid_container'));
+            }}else searchPosts(true);
         }} else {{
             document.getElementById('post_view_lbl').innerText = currentPView === 'text' ? '📄 Text' : '🖼️ Poster';
             applyPostViewMode();
@@ -706,23 +709,46 @@ async def single_post_display(req):
     gallery_section = f'<section><h2>Screenshots</h2><div class="post-shots">{"".join(shots)}</div></section>' if shots else ""
 
     admin_actions = f'''
-    <div class="post-admin">
-        <a href="/admin/edit_post/{str(post['_id'])}">Edit Post</a>
-        <button onclick="if(confirm('Are you sure you want to delete this post?')) {{ fetch('/api/post/delete', {{method:'POST', body:JSON.stringify({{post_id:'{str(post['_id'])}'}})}}).then(r=>r.json()).then(d=>{{ if(d.success) window.location.href='/posts'; else alert('Failed to delete'); }}) }}">Delete</button>
-    </div>
+        <a href="/admin/edit_post/{post['_id']}" aria-label="Edit post" title="Edit post">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5l5 5M4 20l5-1L21 7a2 2 0 0 0 0-3l-1-1a2 2 0 0 0-3 0L5 15z"/></svg>
+        </a>
+        <button type="button" aria-label="Delete post" title="Delete post" data-id="{post['_id']}" onclick="deletePost(this)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 14q0 1 1 1h10q1 0 1-1l1-14M10 10v7m4-7v7"/></svg>
+        </button>
+        <script>
+        async function deletePost(button){{
+            if(button.disabled||!confirm('Delete this post? This cannot be undone.'))return;
+            button.disabled=true;
+            try{{
+                const response=await fetch('/api/post/delete',{{method:'POST',
+                    headers:{{'Content-Type':'application/json'}},body:JSON.stringify({{post_id:button.dataset.id}})}});
+                if(!response.ok||!(await response.json()).success)throw Error();
+                location.replace('/posts');
+            }}catch(error){{
+                button.disabled=false;
+                alert('Could not delete this post. Please try again.');
+            }}
+        }}
+        </script>
     ''' if role == 'admin' else ""
 
     page_body = f'''
     <style>
-    .post-page{{max-width:1100px;margin:auto;padding:clamp(12px,3vw,30px) clamp(12px,3vw,24px) 60px;color:var(--text);overflow-wrap:anywhere}}
-    .post-page .back-pill-btn{{position:absolute;inset:12px auto auto 12px;z-index:2;display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border:1px solid #ffffff45;border-radius:24px;background:#08090dcc;color:white;text-decoration:none;font-size:14px;font-weight:700}}
+    .post-page{{max-width:1100px;margin:auto;padding:8px clamp(12px,3vw,24px) 60px;color:var(--text);overflow-wrap:anywhere}}
+    .post-tools{{display:flex;align-items:center;gap:8px;margin:0 0 8px}}
+    .post-tools :is(a,button){{display:grid;place-items:center;width:44px;height:44px;background:transparent;color:var(--text);border:none;border-radius:50%;cursor:pointer;touch-action:manipulation}}
+    .post-tools a:first-child{{margin-right:auto}}
+    .post-tools svg{{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}}
+    .post-tools a:first-child svg{{width:25px;height:25px}}
+    .post-tools button{{color:var(--accent)}}
+    .post-tools :is(a,button):is(:hover,:focus-visible,:active){{background:var(--bg3)}}
+    .post-tools button:disabled{{opacity:.45;cursor:wait}}
     .post-hero{{position:relative;overflow:hidden;border-radius:18px;background:var(--card);box-shadow:0 5px 20px #0001;outline:1px solid var(--border)}}
     .post-art{{width:100%;aspect-ratio:16/9;position:relative;overflow:hidden;background:var(--bg3) center/cover}}
     .post-art:has(.portrait):before{{content:"";position:absolute;inset:-24px;background:inherit;filter:blur(18px) brightness(.62)}}
     .post-art img{{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}}
     .post-art img.portrait{{object-fit:contain}}
     .post-info{{min-width:0;align-self:center;padding:clamp(16px,3vw,30px)}}
-    .post-hero:not(:has(.post-art:not([hidden]))) .post-info{{padding-top:66px}}
     .post-category{{font-size:11px;letter-spacing:.09em;text-transform:uppercase;font-weight:800;display:inline-flex;align-items:center;gap:7px;margin-bottom:7px}}
     .post-category:before,.post-page h2:before{{content:"";display:block;flex:none;background:var(--accent);border-radius:4px;width:4px;height:1em}}
     .post-info h1{{font-size:clamp(23px,3vw,36px);line-height:1.15;letter-spacing:-.035em;text-wrap:balance;margin:0}}
@@ -733,19 +759,39 @@ async def single_post_display(req):
     .post-page section{{margin-top:22px}}
     .post-page h2{{display:flex;align-items:center;gap:9px;font-size:18px;line-height:1.35;margin:0 0 12px}}
     .post-actions,.post-shots{{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,135px),1fr))}}
-    .post-actions .ep-btn,.post-admin>*{{font:inherit;font-weight:700;font-size:14px;min-height:44px;cursor:pointer;background:var(--bg2);color:var(--text);border-radius:10px;border:1px solid var(--border);padding:11px 14px;text-decoration:none;overflow-wrap:anywhere}}
+    .post-actions .ep-btn{{font:inherit;font-weight:700;font-size:14px;min-height:44px;cursor:pointer;background:var(--bg2);color:var(--text);border-radius:10px;border:1px solid var(--border);padding:11px 14px;text-decoration:none;overflow-wrap:anywhere}}
     .post-actions .ep-btn:before{{content:"";display:inline-block;border-left:9px solid currentColor;border-block:6px solid transparent;margin-right:8px;vertical-align:-1px}}
     .post-actions .ep-btn:first-child,.post-actions .ep-btn:hover{{background:#cf0713;color:white;border-color:#cf0713}}
     .post-actions .ep-btn:only-child{{max-width:360px}}
     .post-shots{{grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr))}}
     .post-shots img{{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:12px}}
-    .post-admin{{display:flex;gap:10px;border-top:1px solid var(--border);margin-top:26px;padding-top:16px}}
-    .post-admin button{{color:var(--accent)}}
     @media(min-width:820px){{.post-hero:has(.post-art:not([hidden])){{display:grid;grid-template-columns:58% 1fr;align-items:center}}}}
     </style>
     <main class="post-page">
+        <nav class="post-tools" aria-label="Post actions">
+            <a href="/posts" aria-label="Back to posts" title="Back to posts" onclick="return backToPosts(event)">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
+            </a>
+            {admin_actions}
+        </nav>
+        <script>
+        function backToPosts(event){{
+            if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||event.button!==0)return true;
+            // Prefer the actual previous entry. Direct links always have a real href.
+            const nav=window.navigation;
+            const previous=nav?.entries?.()[nav.currentEntry.index-1];
+            const url=nav ? previous?.url : document.referrer;
+            if(url && history.length>1){{
+                const from=new URL(url);
+                if(from.origin===location.origin && from.pathname==='/posts'){{
+                    history.back();
+                    return false;
+                }}
+            }}
+            return true;
+        }}
+        </script>
         <article class="post-hero">
-            <a class="back-pill-btn" href="/posts" onclick="return openBackNav(this,event)" onpointerenter="prefetchCatalogUrl('/posts')" ontouchstart="prefetchCatalogUrl('/posts')">← Back</a>
             {poster}
             <div class="post-info">
                 {category}
@@ -756,7 +802,6 @@ async def single_post_display(req):
         </article>
         {video_buttons}
         {gallery_section}
-        {admin_actions}
     </main>
     '''
     return build_page(f"{post.get('title', 'Post')} - Catalog", page_body, "", "posts", role)
