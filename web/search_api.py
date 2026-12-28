@@ -41,7 +41,7 @@ from web.brand import BRAND_MARKUP, BRAND_CSS, FAVICON_LINKS
 from web.theme import THEME_TOKENS, MINI_SKIN
 from web.player_assets import PLAYER_UI
 from web.grouping import (AUTO_QUALITY_MAX, AUTO_SERIES_MAX, GROUP_TYPES,
-                          ambiguous_episode, ambiguous_release, auto_group_plan, duration_seconds, episode_assignments, episode_identity, filename_release_label, group_type,
+                          ambiguous_episode, ambiguous_release, auto_group_plan, duration_seconds, episode_assignments, episode_identity, episode_number, filename_release_label, group_type,
                           order_series, quality_title_key, series_key, series_title, strip_release_segments)
 
 logger = logging.getLogger(__name__)
@@ -2976,14 +2976,18 @@ def _preview_write_filter(group, require_preview):
     return flt
 
 
-async def _episode_choices(group):
+async def _episode_rows(group):
     names = {entry["id"]: entry.get("name") for entry in group.get("files") or []
              if isinstance(entry, dict) and entry.get("id")}
     ids = group.get("file_ids") or []
     missing = [fid for fid in ids if not names.get(fid)]
     if missing:
         names.update({d["_id"]: d.get("file_name") for d in await get_files_by_ids(missing)})
-    rows = order_series([{"file_id": fid, "name": names.get(fid)} for fid in ids], group)
+    return order_series([{"file_id": fid, "name": names.get(fid)} for fid in ids], group)
+
+
+async def _episode_choices(group):
+    rows = await _episode_rows(group)
     choices = {}
     for row in rows:
         key = row["episode_detected_label"]
@@ -3090,7 +3094,13 @@ async def _check_episode_add(target, items, episode):
     if fid not in members and len(members) >= AUTO_SERIES_MAX:
         return "Series is full."
     key = episode.get("key")
-    if not any(option["key"] == key for option in await _episode_choices(target)):
+    exists = any(option["key"] == key for option in await _episode_choices(target))
+    if episode.get("create") is True:
+        if not isinstance(key, str) or not re.fullmatch(r"(?:S[0-9]{2})?E(?:[0-9]{2}|[1-9][0-9]{2})", key) or key.endswith("E00"):
+            return "Enter a valid episode number (1–999)."
+        if exists:
+            return "Episode already exists. Select it from the list."
+    elif not exists:
         return "Episode changed. Refresh the series."
     if ambiguous_episode(name):
         return "A multi-episode file cannot be assigned to a single episode."
@@ -3159,12 +3169,24 @@ async def api_group_save(req):
                 add["files"] = {"$each": [{"id": i, "name": n} for i, n in fresh]}
             if auto_keys:
                 add["auto_keys"] = {"$each": auto_keys}
+            changes = {"updated_at": now, "scanned_at": 0}
+            if episode and episode.get("create") and target.get("episode_order"):
+                # Insert a missing episode without reordering the admin's other entries.
+                def rank(key):
+                    season, number, _ = episode_number(key)
+                    return season or 0, number
+
+                ordered = [r for r in await _episode_rows(target) if r["file_id"] != file_ids[0]]
+                pos = next((i for i, r in enumerate(ordered) if r["episode_detected_label"]
+                            and rank(r["episode_detected_label"]) > rank(episode["key"])), len(ordered))
+                changes["episode_order"] = [r["file_id"] for r in ordered]
+                changes["episode_order"].insert(pos, file_ids[0])
             if episode and not fresh:
                 fid, filename = items[0]
                 files = [entry for entry in target.get("files") or [] if entry.get("id") != fid]
                 files.append({"id": fid, "name": filename, "episode_key": episode["key"]})
                 result = await groups.update_one(_preview_write_filter(target, True), {
-                    "$set": {"files": files, "updated_at": now, "scanned_at": 0},
+                    "$set": {**changes, "files": files},
                     "$pull": {"episode_labels": {"id": fid}}})
                 if not result.matched_count:
                     return _target_changed_response()
@@ -3174,7 +3196,7 @@ async def api_group_save(req):
             if episode:
                 add["files"]["$each"][0]["episode_key"] = episode["key"]
             result = await groups.update_one(_preview_write_filter(target, bool(episode) or "expected_target" in data), {"$addToSet": add,
-                "$set": {"updated_at": now, "scanned_at": 0},
+                "$set": changes,
                 "$pull": {"excluded": {"$in": file_ids}}})
             if not result.matched_count:
                 return _target_changed_response()
@@ -3218,6 +3240,26 @@ async def api_group_update(req):
         g = await groups.find_one({"_id": gid})
         if not g:
             return web.json_response({"error": "Group nahi mila!"}, status=404, dumps=fast_json)
+        if "rename_episode" in data:
+            change = data["rename_episode"]
+            if group_type(g) != "series" or not isinstance(change, dict) or not change.get("key"):
+                return web.json_response({"error": "Select a series episode."}, status=400)
+            ids = [r["file_id"] for r in await _episode_rows(g)
+                   if r["episode_detected_label"] == change["key"]]
+            if not ids:
+                return _target_changed_response()
+            labels = [entry for entry in g.get("episode_labels") or [] if entry["id"] not in ids]
+            labels.extend({"id": fid, "label": change.get("label")} for fid in ids)
+            try:
+                fields = _episode_updates({"episode_labels": labels}, g["file_ids"])
+            except ValueError as exc:
+                return web.json_response({"error": str(exc)}, status=400)
+            fields.update(updated_at=int(time.time()), manual_edit=True)
+            result = await groups.update_one(_preview_write_filter(g, True), {"$set": fields})
+            if not result.matched_count:
+                return _target_changed_response()
+            _invalidate_search_caches()
+            return web.json_response({"success": True})
         upd = {"updated_at": int(time.time())}
         if "thumb_file_id" in data or data.get("clear_custom"):
             upd["thumb_revision"] = uuid.uuid4().hex

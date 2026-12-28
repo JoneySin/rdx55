@@ -366,6 +366,16 @@ def order_series(variants, group):
         else:
             key = (1, position)
         rows.append((key, item))
+    # New qualities inherit the episode name without changing the file name.
+    shared = {}
+    for _, item in rows:
+        key = item["episode_detected_label"]
+        if key and item["episode_custom_label"]:
+            shared.setdefault(key, item["episode_custom_label"])
+    for _, item in rows:
+        key = item["episode_detected_label"]
+        if key in shared and not item["episode_custom_label"]:
+            item["episode_label"] = item["episode_custom_label"] = shared[key]
     rows.sort(key=lambda row: row[0])
     ordered = [row[1] for row in rows]
     for position, item in enumerate(ordered, 1):
