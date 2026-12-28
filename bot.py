@@ -456,6 +456,7 @@ class Bot(Client):
 
     async def iter_messages(self, chat_id: Union[int, str], limit: int, offset: int = 0) -> AsyncGenerator["types.Message", None]:
         current = offset
+        waits = 0
         while current < limit:
             if temp.CANCEL:
                 return
@@ -469,6 +470,17 @@ class Bot(Client):
                 # Leave a gap after the response too, including after Telegram's
                 # internal FloodWait sleep, before starting the next batch.
                 self._index_last_request_at = asyncio.get_running_loop().time()
+                waits = 0
+            except FloodWait as exc:
+                if waits >= 3:
+                    raise
+                waits += 1
+                logger.warning("Index fetch paused for %ss at offset %s", exc.value, current)
+                for _ in range(int(exc.value) + 1):
+                    if temp.CANCEL:
+                        return
+                    await asyncio.sleep(1)
+                continue
             except Exception:
                 logger.exception("Error fetching indexing messages")
                 raise

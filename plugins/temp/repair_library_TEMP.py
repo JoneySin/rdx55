@@ -15,7 +15,7 @@ from keyboards import ui_button, ui_keyboard
 from database.ia_filterdb import (
     FILE_COLLECTIONS, META_SCHEMA_VERSION, RESOLUTION_FAILURE_FIELD, RESOLUTION_MANUAL_FIELD,
     RESOLUTION_PROBE_VERSION, apply_media_meta_update, groups,
-    build_meta_migration_query, msg_media, propagate_file_fields,
+    best_thumbnail_id, build_meta_migration_query, msg_media, propagate_file_fields,
 )
 from info import ADMINS, BIN_CHANNEL, LOG_CHANNEL, MEDIA_STORAGE_CHANNEL
 from media_probe import VIDEO_EXTS, probe_telegram_file, should_probe_media
@@ -253,17 +253,14 @@ async def _repair_file(client, collection, doc, run, pending):
                 return False
             if need_thumb:
                 thumbs = getattr(media, "thumbs", None) or []
-                candidates = [t for t in thumbs if isinstance(getattr(t, "file_id", None), str)
-                              and len(t.file_id.strip()) > 20 and "NO_THUMB" not in t.file_id]
-                if thumbs and not candidates:
+                thumb_id = best_thumbnail_id(media)
+                if thumbs and not thumb_id:
                     raise RuntimeError("No usable thumbnail ID returned by Telegram")
-                if not candidates:
+                if not thumb_id:
                     result = await _update_thumb(collection, doc, {"thumb_url": "NO_THUMB"}, run)
                     run.no_thumb += bool(result.modified_count)
                 else:
-                    best = max(candidates, key=lambda t: (getattr(t, "width", 0) or 0)
-                               * (getattr(t, "height", 0) or 0))
-                    buffer = await client.download_media(best.file_id.strip(), in_memory=True)
+                    buffer = await client.download_media(thumb_id, in_memory=True)
                     if not buffer:
                         raise RuntimeError("Thumbnail download returned no data")
                     try:

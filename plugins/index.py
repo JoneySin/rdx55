@@ -3,7 +3,6 @@ import html
 import time
 import asyncio
 import logging
-import gc
 from collections import deque
 from pyrogram import Client, ContinuePropagation, filters, enums
 from pyrogram.errors import FloodWait
@@ -332,12 +331,15 @@ async def auto_index(bot, message):
 
     elif message.text and message.text.startswith("https://t.me"):
         try:
-            msg_link = message.text.strip().split("?")[0].rstrip("/").split("/")
-            last_msg_id = int(msg_link[-1])
-            chat_id = msg_link[-2]
-            if chat_id.isnumeric():
-                chat_id = int(("-100" + chat_id))
-        except:
+            match = re.fullmatch(
+                r"https://t\.me/(?:(?:c/([0-9]+))|(?:s/)?([A-Za-z][A-Za-z0-9_]*))/(?:[0-9]+/)?([1-9][0-9]*)/?",
+                message.text.strip().split("?")[0])
+            if not match:
+                raise ValueError
+            private_id, username, last = match.groups()
+            chat_id = int("-100" + private_id) if private_id else username
+            last_msg_id = int(last)
+        except ValueError:
             return await message.reply('❌ Invalid message link!')
     else:
         raise ContinuePropagation
@@ -374,7 +376,7 @@ async def auto_index(bot, message):
     await bot.send_message(
         message.chat.id,
         f'🗂️ <b>Ready to Index:</b>\n\n'
-        f'📢 Channel: <b>{chat.title}</b>\n'
+        f'📢 Channel: <b>{html.escape(chat.title or str(chat_id))}</b>\n'
         f'📨 Total Messages: <code>{last_msg_id}</code>{queue_note}\n\n'
         f'Choose an option:',
         reply_markup=ui_keyboard(buttons)
@@ -393,13 +395,13 @@ async def index_files_to_db(lst_msg_id, chat, msg, bot, skip, collection_type="p
     no_media = 0
     unsupported = 0
     badfiles = 0
-    current = skip
+    current = 0
 
     try:
         chat_obj = await bot.get_chat(chat)
-        chat_title = chat_obj.title
+        chat_title = html.escape(chat_obj.title or str(chat))
         chat_id_str = str(chat_obj.id)
-    except:
+    except Exception:
         chat_title = "Unknown Channel"
         chat_id_str = str(chat)
 
@@ -411,7 +413,7 @@ async def index_files_to_db(lst_msg_id, chat, msg, bot, skip, collection_type="p
         if not pending_media:
             return
         batch = pending_media[:]
-        s, d, e = await save_files_batch(batch, collection_type=collection_type)
+        s, d, e = await save_files_batch(batch, collection_type=collection_type, client=bot)
         del pending_media[:len(batch)]
         total_files += s
         duplicate += d
@@ -487,18 +489,12 @@ async def index_files_to_db(lst_msg_id, chat, msg, bot, skip, collection_type="p
                     unsupported += 1
                     continue
 
-                file_size = getattr(media, 'file_size', 0)
+                file_size = getattr(media, 'file_size', None) or 0
                 if collection_type != 'archive' and file_size < 2097152:
                     badfiles += 1
                     continue
 
                 media.caption = message.caption
-                try:
-                    if getattr(media, 'file_name', None):
-                        media.file_name = re.sub(r"@\w+|(_|\-|\.|\+)", " ", str(media.file_name)).strip()
-                except:
-                    pass
-
                 pending_media.append(media)
                 if len(pending_media) >= INDEX_BATCH_SIZE:
                     await _flush_batch()
@@ -514,7 +510,8 @@ async def index_files_to_db(lst_msg_id, chat, msg, bot, skip, collection_type="p
             time_taken = get_readable_time(time.time() - start_time)
             msg = await _safe_edit(
                 msg, bot,
-                "<b>✅ Successfully Indexed!</b>\n"
+                ("<b>⚠️ Index finished with errors. Retry this range to reconcile Source and Master.</b>\n"
+                 if errors else "<b>✅ Successfully Indexed!</b>\n")
                 + index_status_text(collection_type, time_taken, current, total_files,
                                     duplicate, deleted, no_media, unsupported, errors, badfiles),
             )
@@ -548,5 +545,3 @@ async def index_files_to_db(lst_msg_id, chat, msg, bot, skip, collection_type="p
                 logger.exception("Could not save pending files after indexing failure")
             await _safe_edit(msg, bot, "❌ Index stopped due to an error: " + html.escape(str(exc))
                              + "\nSome files may not have been saved; retry indexing if needed.")
-        finally:
-            gc.collect()

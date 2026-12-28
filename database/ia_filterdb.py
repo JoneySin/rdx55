@@ -1,4 +1,5 @@
 import logging
+import os
 from copy import deepcopy
 from functools import wraps
 from lru import LRU
@@ -22,7 +23,7 @@ from pyrogram.file_id import FileId
 from pyrogram.errors import FloodWait
 from info import DATABASE_URL, DATABASE_NAME, USE_CAPTION_FILTER, DELETE_CHANNEL
 from utils import temp
-from media_probe import should_probe_media
+from media_probe import should_probe_media, probe_telegram_file
 
 logger = logging.getLogger(__name__)
 
@@ -77,9 +78,11 @@ def _master_cols_for_groups():
     return [primary, cloud, archive]
 
 
-async def _insert_missing_into_master(docs, tag="primary"):
+async def _insert_missing_into_master(docs, tag="primary", *, strict=False):
     mcol = _master_col()
     if mcol is None:
+        if strict:
+            raise RuntimeError("Master collection unavailable")
         return 0
     docs = [d for d in docs if d and d.get("_id") is not None]
     docs = [d for d in docs if not d.get("master_hidden")]
@@ -94,6 +97,8 @@ async def _insert_missing_into_master(docs, tag="primary"):
             try:
                 await mcol.update_many({"_id": {"$in": list(existing)}}, {"$addToSet": {"sources": tag}})
             except Exception:
+                if strict:
+                    raise
                 logger.warning("Master sources tag write failed", exc_info=True)
         ops = [InsertOne({**d, "sources": [tag]}) for d in docs if d["_id"] not in existing]
         if not ops:
@@ -103,8 +108,12 @@ async def _insert_missing_into_master(docs, tag="primary"):
             ins = getattr(res, "inserted_count", None)
             return len(ops) if ins is None else int(ins)
         except BulkWriteError as bwe:
+            if strict:
+                raise
             return int((bwe.details or {}).get("nInserted") or 0)
     except Exception:
+        if strict:
+            raise
         logger.warning("Master mirror write failed (source copies are safe)", exc_info=True)
         return 0
 
@@ -432,13 +441,13 @@ async def apply_media_meta_update(col, file_id, media, current_type=None, probed
     return meta
 
 
-def _prepare_file_fields(media, probed=None):
-    file_id = unpack_new_file_id(media.file_id)
+def _prepare_file_fields(media, probed=None, *, file_id=None):
+    file_id = file_id or unpack_new_file_id(media.file_id)
     if not file_id:
         return None, None, None
 
-    f_name = re.sub(r"@\w+|(_|\-|\.|\+)", " ", str(media.file_name or "")).strip()
-    caption = re.sub(r"@\w+|(_|\-|\.|\+)", " ", str(media.caption or "")).strip()
+    f_name = re.sub(r"@\w+|(_|\-|\.|\+)", " ", str(getattr(media, "file_name", None) or "")).strip()
+    caption = re.sub(r"@\w+|(_|\-|\.|\+)", " ", str(getattr(media, "caption", None) or "")).strip()
     file_type = media_true_type(media)
 
     probed_dur = 0
@@ -450,8 +459,9 @@ def _prepare_file_fields(media, probed=None):
     duration = probed_dur if probed_dur > 0 else int(getattr(media, "duration", 0) or 0)
     meta = build_media_meta(media, probed)
 
-    if should_probe_media(media, getattr(media, "file_name", "") or "") \
-            and not (probed and probed.get("w") and probed.get("h")):
+    if probed and probed.get("w") and probed.get("h"):
+        meta["resolution_probe_v"] = RESOLUTION_PROBE_VERSION
+    elif should_probe_media(media, getattr(media, "file_name", "") or ""):
         meta["v"] = 1
 
     fields = {
@@ -463,11 +473,9 @@ def _prepare_file_fields(media, probed=None):
         "meta": meta,
     }
     # Only new inserts use these fields. Existing custom posters stay intact.
-    thumbs = getattr(media, "thumbs", None)
-    if isinstance(thumbs, (list, tuple)) and thumbs:
-        thumb_id = getattr(thumbs[0], "file_id", None)
-        if isinstance(thumb_id, str) and thumb_id:
-            fields["thumb_url"] = "TG_ID:" + thumb_id
+    thumb = best_thumbnail_id(media)
+    if thumb:
+        fields["thumb_url"] = "TG_ID:" + thumb
     return file_id, fields, (caption if (USE_CAPTION_FILTER and caption) else "")
 
 
@@ -493,71 +501,140 @@ def _changes_library(operation):
     return wrapped
 
 
-@_changes_library
-async def save_files_batch(medias, collection_type="primary"):
-    if not medias:
-        return 0, 0, 0
-    col = COLLECTIONS.get(collection_type, primary)
-    saved = 0
-    duplicate = 0
-    errors = 0
-    candidates = {}
-    now = time.time()
+def best_thumbnail_id(media):
+    choices = (t for t in getattr(media, "thumbs", None) or ()
+               if isinstance(getattr(t, "file_id", None), str)
+               and len(t.file_id.strip()) > 20 and "NO_THUMB" not in t.file_id)
+    best = max(choices, default=None, key=lambda t: (getattr(t, "width", 0) or 0)
+               * (getattr(t, "height", 0) or 0))
+    return best.file_id.strip() if best else None
 
+
+_probe_resume_at = 0.0
+_probe_all = os.getenv("INDEX_PROBE_ALL", "").lower() in ("1", "true", "yes")
+
+
+async def _index_probe(client, media):
+    global _probe_resume_at
+    name = getattr(media, "file_name", None) or ""
+    if not client or not should_probe_media(media, name):
+        return None
+    if not _probe_all and all(getattr(media, k, 0) for k in ("width", "height", "duration")):
+        return None
+    if time.monotonic() < _probe_resume_at or getattr(temp, "CANCEL", False):
+        return None
+    try:
+        return await asyncio.wait_for(probe_telegram_file(
+            client, media.file_id, file_size=getattr(media, "file_size", None) or 0,
+            file_name=name, head_mb=1, tail_mb=2), timeout=12)
+    except FloodWait as exc:
+        _probe_resume_at = max(_probe_resume_at, time.monotonic() + exc.value + 1)
+    except Exception:
+        logger.debug("Index probe deferred to repair", exc_info=True)
+    return None
+
+
+async def _index_retry(operation):
+    try:
+        return await operation()
+    except Exception:
+        logger.warning("Retrying index database operation", exc_info=True)
+        await asyncio.sleep(0.4)
+        return await operation()
+
+
+@_changes_library
+async def save_files_batch(medias, collection_type="primary", *, client=None):
+    """Only mirror confirmed source records. Replaying a batch never replaces edits."""
+    col = FILE_COLLECTIONS[collection_type]
+    unique = {}
+    errors = duplicate = 0
     for media in medias:
         try:
-            file_id, fields, caption = _prepare_file_fields(media)
-            if not file_id:
-                errors += 1
-                continue
-            if file_id in candidates:
-                duplicate += 1
-                continue
-            doc = {"_id": file_id, **fields, "added_on": now}
-            if caption:
-                doc["caption"] = caption
-            candidates[file_id] = doc
-        except Exception as e:
-            logger.error(f"save_files_batch prep error: {e}")
-            errors += 1
-
-    if not candidates:
-        return saved, duplicate, errors
-
-    try:
-        existing_ids = {
-            doc["_id"]
-            async for doc in col.find({"_id": {"$in": list(candidates.keys())}}, {"_id": 1})
-        }
-    except Exception as e:
-        logger.error(f"save_files_batch lookup error: {e}")
-        return saved, duplicate, errors + len(candidates)
-
-    duplicate += len(existing_ids)
-    ops = [InsertOne(doc) for fid, doc in candidates.items() if fid not in existing_ids]
-
-    if collection_type != "master":
-        await _insert_missing_into_master(list(candidates.values()), tag=collection_type)
-
-    if not ops:
-        return saved, duplicate, errors
-
-    try:
-        res = await col.bulk_write(ops, ordered=False)
-        ins = getattr(res, "inserted_count", None)
-        saved += len(ops) if ins is None else int(ins)
-    except BulkWriteError as bwe:
-        details = bwe.details or {}
-        saved += int(details.get("nInserted") or 0)
-        for werr in details.get("writeErrors") or []:
-            if werr.get("code") == 11000:
+            fid = unpack_new_file_id(media.file_id)
+            if not fid:
+                raise ValueError("Missing file ID")
+            if fid in unique:
                 duplicate += 1
             else:
-                errors += 1
-    except Exception as e:
-        logger.error(f"save_files_batch bulk_write error: {e}")
-        errors += len(ops)
+                unique[fid] = media
+        except Exception:
+            errors += 1
+            logger.warning("Invalid index file ID", exc_info=True)
+    if not unique:
+        return 0, duplicate, errors
 
+    async def read_source():
+        return {d["_id"]: d async for d in col.find({"_id": {"$in": list(unique)}})}
+
+    async def hidden_ids(other):
+        query = {"_id": {"$in": list(unique)}, "master_hidden": True}
+        return {d["_id"] async for d in other.find(query, {"_id": 1})}
+
+    try:
+        others = [other for other in source_file_collections().values()
+                  if collection_type != "master" and other is not col]
+        existing, *hidden_sets = await asyncio.gather(
+            _index_retry(read_source),
+            *(_index_retry(lambda other=other: hidden_ids(other)) for other in others))
+        hidden = set().union(*hidden_sets)
+    except Exception:
+        logger.exception("Index lookup failed")
+        return 0, duplicate, errors + len(unique)
+    duplicate += len(existing)
+    pending = {}
+    slots = asyncio.Semaphore(2)
+    now = time.time()
+    deadline = time.monotonic() + 12
+
+    async def prepare(fid, media):
+        try:
+            async with slots:
+                probe = await _index_probe(client, media) if time.monotonic() < deadline else None
+            _, fields, caption = _prepare_file_fields(media, probe, file_id=fid)
+            doc = {"_id": fid, **fields, "added_on": now}
+            if caption:
+                doc["caption"] = caption
+            if fid in hidden:
+                doc["master_hidden"] = True
+            pending[fid] = doc
+        except Exception:
+            logger.warning("Could not prepare index record", exc_info=True)
+
+    await asyncio.gather(*(prepare(k, m) for k, m in unique.items() if k not in existing))
+    errors += len(unique) - len(existing) - len(pending)
+    confirmed = dict(existing)
+    for attempt in range(2):
+        if not pending:
+            break
+        try:
+            await col.bulk_write([InsertOne(d) for d in pending.values()], ordered=False)
+            confirmed.update(pending)
+            pending.clear()
+        except Exception:
+            # An unordered write can partially succeed, even on a network timeout.
+            logger.warning("Checking index batch after write error", exc_info=True)
+            try:
+                actual = await _index_retry(read_source)
+            except Exception:
+                logger.exception("Cannot confirm source writes")
+                break
+            for fid in pending.keys() & actual.keys():
+                confirmed[fid] = actual[fid]
+                del pending[fid]
+            if pending and not attempt:
+                await asyncio.sleep(0.4)
+    errors += len(pending)
+    saved = len(confirmed) - len(existing)
+    if collection_type != "master" and confirmed:
+        async def mirror():
+            docs = [doc for fid, doc in confirmed.items() if fid not in hidden]
+            await _insert_missing_into_master(docs, tag=collection_type, strict=True)
+        try:
+            await _index_retry(mirror)
+        except Exception:
+            logger.exception("Source saved but Master sync failed")
+            errors += 1
     return saved, duplicate, errors
 
 
