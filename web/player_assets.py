@@ -65,7 +65,8 @@ def build_player_card_html(mode="modal", title="", src="", mime_type="video/mp4"
     is_watch = mode == "watch"
     card_cls = "inline-player-card watch-card" if is_watch else "inline-player-card"
     head_cls = "inline-player-head watch-head" if is_watch else "inline-player-head"
-    source_tag = f'<source src="{src}" type="{mime_type}">' if is_watch and src else ""
+    stream_src = src + ("&amp;" if "?" in src else "?") + "inline=1"
+    source_tag = f'<source src="{stream_src}" type="{mime_type}">' if is_watch and src else ""
     dl_attr = f' href="{src}"' if is_watch and src else " hidden"
     copy_attr = "" if is_watch else " hidden"
     return (
@@ -161,7 +162,7 @@ function closeInlinePlayer(){
     if(switcher){switcher.hidden=true;switcher.textContent='';}
     if(video){
         video.pause();video.removeAttribute('src');
-        setTimeout(function(){try{video.load();}catch(_){}},0);
+        video.load();
     }
     if(inlinePlayerPreviousFocus&&inlinePlayerPreviousFocus.isConnected)inlinePlayerPreviousFocus.focus();
 }
@@ -190,6 +191,7 @@ function inlinePlayerCopyLink(){
     var url=copy&&copy.dataset.url;
     if(!url)return;
     function done(){
+        if(copy.dataset.url!==url)return;
         copy.textContent='✓ Copied!';
         if(typeof showToast==='function')showToast('Link copied!');
         clearTimeout(inlinePlayerCopyTimer);
@@ -201,8 +203,11 @@ function inlinePlayerCopyLink(){
     function fallbackCopy(){
         var ta=document.createElement('textarea');ta.value=url;ta.style.position='fixed';ta.style.opacity='0';
         document.body.appendChild(ta);ta.select();
-        try{document.execCommand('copy');done();}catch(_){}
+        var copied=false;
+        try{copied=document.execCommand('copy');}catch(_){}
         document.body.removeChild(ta);
+        if(copied)done();
+        else if(copy.dataset.url===url)window.prompt('Copy video link',url);
     }
 }
 function inlinePlayerOpenExternal(){
@@ -228,13 +233,14 @@ async function inlinePlayerPrepareStream(fileId,recycle,activeCollection){
         ?{mid:inlinePlayerWatch.mid,e:inlinePlayerWatch.e,s:inlinePlayerWatch.s,file_id:fileId}
         :(recycle?{id:fileId}:activeCollection?{id:fileId,collection:activeCollection}:{file_id:fileId,mode:'inline'});
     var response=await fetch(endpoint,{method:'POST',headers:inlinePlayerHeaders({'Content-Type':'application/json'}),
-        body:JSON.stringify(payload),signal:inlinePlayerAbort.signal});
+        body:JSON.stringify(payload),priority:'high',signal:inlinePlayerAbort.signal});
     var data=await response.json().catch(function(){return {};});
     if(response.status===403)throw new Error(data.error||'🔒 Access denied');
     if(!response.ok||data.error)throw new Error(data.error||'Unable to prepare this video.');
     var url=new URL(data.url,window.location.origin);
     if(url.origin!==window.location.origin||!/^\/download\/\d+$/.test(url.pathname))throw new Error('Invalid video link.');
     var download=new URL(url);download.searchParams.delete('inline');
+    url.searchParams.set('inline','1');
     return {src:url.pathname+url.search,download:download.pathname+download.search};
 }
 function inlinePlayerBanner(subtitle){
@@ -373,7 +379,7 @@ async function inlinePlayerLoadSwitches(fileId,request){
     inlinePlayerSwitches=null;
     try{
         var response=await fetch('/api/file/switches?file_id='+encodeURIComponent(fileId),
-            {cache:'no-store',headers:inlinePlayerHeaders(),signal:inlinePlayerAbort.signal});
+            {cache:'no-store',priority:'low',headers:inlinePlayerHeaders(),signal:inlinePlayerAbort.signal});
         if(!response.ok)return;
         var data=await response.json().catch(function(){return null;});
         if(request!==inlinePlayerRequest)return;
@@ -412,18 +418,21 @@ async function switchInlinePlayer(fileId,title,resetPosition,episodeKey){
         inlinePlayerFileId=fileId;
         document.getElementById('inlinePlayerTitle').textContent=title||'Video';
         inlinePlayerPaintSwitches();
+        var rate=video.playbackRate;
         video.pause();
         inlinePlayerDownloadLink(prepared.download);
         video.addEventListener('loadedmetadata',function(){
             if(request!==inlinePlayerRequest)return;
-            if(resetPosition){video.currentTime=0;return;}
+            if(!wasPlaying&&!resetPosition)status.textContent='';
+            if(resetPosition)return;
             if(resume>0.5&&isFinite(video.duration)&&video.duration>0)video.currentTime=Math.min(resume,Math.max(0,video.duration-1));
         },{once:true});
         video.innerHTML='';
+        video.defaultPlaybackRate=rate;
+        video.preload=wasPlaying||resetPosition?'auto':'metadata';
         video.src=prepared.src;
-        if(isWatch)video.load();
         status.textContent='Loading video…';
-        if(wasPlaying||isWatch||resetPosition){var playing=video.play();if(playing&&playing.catch)playing.catch(function(){if(request===inlinePlayerRequest&&!video.error)status.textContent='Press play to start.';});}
+        if(wasPlaying||resetPosition){var playing=video.play();if(playing&&playing.catch)playing.catch(function(){if(request===inlinePlayerRequest&&!video.error)status.textContent='Press play to start.';});}
         return true;
     }catch(error){
         if(error.name==='AbortError'||request!==inlinePlayerRequest)return false;
@@ -442,18 +451,20 @@ async function openInlinePlayer(fileId,title,recycle,activeCollection){
     if(modal.hidden){inlinePlayerPreviousFocus=document.activeElement;inlinePlayerOverflow=document.body.style.overflow;document.body.style.overflow='hidden';}
     var request=++inlinePlayerRequest;
     inlinePlayerAbort=new AbortController();
-    video.pause();video.removeAttribute('src');video.load();
+    if(video.hasAttribute('src')){video.pause();video.removeAttribute('src');video.load();}
     inlinePlayerFileId=fileId;inlinePlayerSwitches=null;inlinePlayerEpisode='';
     inlinePlayerPaintSwitches();
     document.getElementById('inlinePlayerTitle').textContent=title||'Video';
     status.className='inline-player-status';status.textContent='Preparing your video…';
     inlinePlayerDownloadLink('');
     modal.hidden=false;modal.querySelector('.inline-player-close').focus();
-    if(!recycle)inlinePlayerLoadSwitches(fileId,request);
     try{
-        var prepared=await inlinePlayerPrepareStream(fileId,!!recycle,activeCollection);
+        var stream=inlinePlayerPrepareStream(fileId,!!recycle,activeCollection);
+        if(!recycle&&!activeCollection)inlinePlayerLoadSwitches(fileId,request);
+        var prepared=await stream;
         if(request!==inlinePlayerRequest||modal.hidden)return;
         inlinePlayerDownloadLink(prepared.download);
+        video.preload='auto';
         video.src=prepared.src;
         status.textContent='Loading video…';
         var playing=video.play();
@@ -466,6 +477,7 @@ async function openInlinePlayer(fileId,title,recycle,activeCollection){
 function inlinePlayerBindVideo(video,isModal){
     if(!video||video.dataset.ipBound)return;
     video.dataset.ipBound='1';
+    video.addEventListener('play',function(){video.preload='auto';});
     var isActive=function(){return isModal?(document.getElementById('inlinePlayer')&&!document.getElementById('inlinePlayer').hidden):true;};
     video.addEventListener('playing',function(){if(isActive()){var s=document.getElementById('inlinePlayerStatus');if(s){s.className='inline-player-status';s.textContent='';}}});
     video.addEventListener('error',function(){if(isActive()&&(video.getAttribute('src')||video.querySelector('source'))){var s=document.getElementById('inlinePlayerStatus');if(s){s.className='inline-player-status error';s.textContent='This video could not be played. Try downloading it or use a supported browser format.';}}});

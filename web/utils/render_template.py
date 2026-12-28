@@ -14,7 +14,7 @@ watch_tmplt = """<!DOCTYPE html>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>{heading}</title>
 __FAVICON_LINKS__
 __TELEGRAM_SCRIPT__
-<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700;900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700;900&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <style>
 :root{{
 --bg:#0a0a0c;--bg2:#111116;--bg3:#1d1d26;--card:#14141f;--border:#262636;--text:#ffffff;--muted:#a0a0b0;--accent:#e50914;
@@ -69,10 +69,13 @@ function showToast(msg){{
     setTimeout(function(){{t.classList.remove('show');}},2800);
 }}
 __PLAYER_JS__
+inlinePlayerInitWatch(__WATCH_CONFIG__);
+document.addEventListener('DOMContentLoaded',function(){{
 if(window.Telegram&&window.Telegram.WebApp&&typeof window.Telegram.WebApp.initData==='string'&&window.Telegram.WebApp.initData.length>0){{
     try{{window.Telegram.WebApp.ready();window.Telegram.WebApp.expand();}}catch(_){{}}
+    inlinePlayerAdaptCopyButton();
 }}
-inlinePlayerInitWatch(__WATCH_CONFIG__);
+}},{{once:true}});
 </script>
 </body></html>"""
 
@@ -126,7 +129,7 @@ async def media_watch(message_id, query="", *, public=False):
             card_html = build_player_card_html(mode="watch", title=fn, src=html.escape(src, quote=True), mime_type=html.escape(mime, quote=True))
             config_json = json.dumps(watch_config).replace("<", "\\u003c")
             return (watch_tmplt.format(heading=f"Watch {fn}")
-                    .replace("__TELEGRAM_SCRIPT__", "" if public else '<script src="https://telegram.org/js/telegram-web-app.js"></script>')
+                    .replace("__TELEGRAM_SCRIPT__", "" if public else '<script defer src="https://telegram.org/js/telegram-web-app.js"></script>')
                     .replace("__THEME_TOKENS__", THEME_TOKENS)
                     .replace("__WATCH_SKIN__", WATCH_SKIN)
                     .replace("__BRAND_CSS__", BRAND_CSS)
