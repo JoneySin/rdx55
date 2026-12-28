@@ -102,10 +102,20 @@ WEB_SKIN = r'''
   content:"";display:inline-block;margin-right:9px;width:10px;height:12px;
   background:#fa2536;clip-path:polygon(0 0,100% 50%,0 100%);vertical-align:-1px}
 #results.mode-none .grp-title-button:before{clip-path:polygon(0 22%,50% 65%,100% 22%,100% 51%,50% 94%,0 51%)}
-#results.mode-none :is(.tc-size,.tc-dur,.tc-res,.grp-chip,.dur-chip,.episode-chip,.grp-badge,.group-id-chip,.grp-file-count){
-  background:var(--bg3);color:var(--muted);border:1px solid var(--border);
-  font-size:11px;line-height:1.35;font-weight:600;letter-spacing:0;padding:3px 6px;border-radius:5px}
-#results.mode-none :is(.tc-res,.grp-badge:not(.grp-file-count)){color:var(--text)}
+/* Text view: retain the compact badge sizes, distinguish each kind by colour. */
+#results.mode-none .group-id-chip{--ink:#ffd580;--wash:#39290f;--day:#854600;--tint:#fff3d6}
+#results.mode-none .grp-badge{--ink:#ffa3af;--wash:#411923;--day:#a71332;--tint:#ffe8ed}
+#results.mode-none :is(.grp-file-count,.tc-size){--ink:#91caff;--wash:#102d49;--day:#11519d;--tint:#e6f2ff}
+#results.mode-none .episode-chip{--ink:#d6b4ff;--wash:#301d4b;--day:#7020ac;--tint:#f3eaff}
+#results.mode-none :is(.dur-chip,.tc-dur){--ink:#64e2d4;--wash:#0a3436;--day:#00675f;--tint:#def9f4}
+#results.mode-none :is(.grp-chip,.tc-res){--ink:#90e9ac;--wash:#103523;--day:#106333;--tint:#e4f8e9}
+#results.mode-none :is(.tc-size,.tc-dur,.tc-res,.grp-chip,.dur-chip,.episode-chip,.grp-badge,.group-id-chip){
+  background:var(--wash);color:var(--ink);border:1px solid transparent;
+  border-color:color-mix(in srgb,currentColor 32%,transparent);text-shadow:none;
+  font-size:11px;line-height:1.35;font-weight:700;letter-spacing:0;padding:3px 6px;border-radius:6px;
+  font-variant-numeric:tabular-nums;max-width:100%;overflow-wrap:anywhere}
+.light #results.mode-none :is(.tc-size,.tc-dur,.tc-res,.grp-chip,.dur-chip,.episode-chip,.grp-badge,.group-id-chip){
+  background:var(--tint);color:var(--day)}
 #results.mode-none .source-pill{background:transparent;border-color:var(--border);color:var(--muted)}
 #results :is(.poster-box,.pb){background-color:var(--bg3)}
 .pagination .pg-btn:not(:disabled){min-height:40px;border-radius:8px}

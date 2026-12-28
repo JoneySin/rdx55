@@ -109,13 +109,33 @@ def _buttons(run):
 
 
 def _summary(run, heading):
-    return (f"<b>{heading}</b>\n\n"
-            f"📂 Records processed: <code>{run.scanned:,}</code> (initially pending: <code>{run.total:,}</code>; source/Master counted separately)\n"
-            f"🎬 Metadata updated: <code>{run.meta:,}</code> (resolution probed: <code>{run.probed:,}</code>)\n"
-            f"⚠️ Resolution probe failed (retry): <code>{run.probe_failed:,}</code>\n"
-            f"🖼 Thumbnails saved: <code>{run.thumbs:,}</code> (no thumbnail: <code>{run.no_thumb:,}</code>)\n"
-            f"⚠️ Errors: <code>{run.errors:,}</code> (group covers: <code>{run.group_errors:,}</code>; cleanup: <code>{run.cleanup_errors:,}</code>)\n"
-            f"⏱ Time: <code>{get_readable_time(time.monotonic() - run.started)}</code>")
+    lines = [
+        f"<b>{heading}</b>",
+        f"⏱ {get_readable_time(time.monotonic() - run.started)}",
+        "",
+        "<b>📚 Library scan</b>",
+        f"Checked: <code>{run.scanned:,}</code>  ·  Initially pending: <code>{run.total:,}</code>",
+        "<i>Source and Master copies count separately.</i>",
+        "",
+        "<b>🛠 Repair results</b>",
+        f"🎬 Metadata updated: <code>{run.meta:,}</code>",
+        f"📐 Resolution verified: <code>{run.probed:,}</code>",
+        f"🖼 Thumbnails saved: <code>{run.thumbs:,}</code>",
+        f"📭 No thumbnail: <code>{run.no_thumb:,}</code>",
+    ]
+    if run.probe_failed or run.errors or run.cleanup_errors or run.group_errors:
+        lines.extend(["", "<b>⚠️ Needs attention</b>"])
+        if run.probe_failed:
+            lines.append(f"🔄 Resolution probe failed (retry): <code>{run.probe_failed:,}</code>")
+        if run.errors:
+            lines.append(f"❗ Errors: <code>{run.errors:,}</code>")
+        if run.group_errors:
+            lines.append(f"↳ Includes group covers: <code>{run.group_errors:,}</code>")
+        if run.cleanup_errors:
+            lines.append(f"🧹 Cleanup failures: <code>{run.cleanup_errors:,}</code>")
+        if run.probe_failed and "finished" in heading:
+            lines.append("\nRun /repair_library again to retry unverified resolutions.")
+    return "\n".join(lines)
 
 
 async def _show(run, text, running=True):

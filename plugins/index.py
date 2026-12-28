@@ -104,17 +104,18 @@ async def show_collection_picker(query, chat, lst_msg_id, skip):
 def index_status_text(collection_type, time_taken, current, saved, duplicate,
                       deleted, no_media, unsupported, errors, badfiles):
     return (
-        f"📚 Collection: <code>{collection_type.upper()}</code>\n"
-        f"⏱ Time: <code>{time_taken}</code>\n\n"
-        f"📨 Total Received: <code>{current}</code>\n"
-        f"📁 Saved Files: <code>{saved}</code>\n"
-        f"🔄 Duplicates: <code>{duplicate}</code>\n"
-        f"🗑 Deleted: <code>{deleted}</code>\n"
-        f"❌ No Media: <code>{no_media}</code>\n"
-        f"⚠️ Unsupported: <code>{unsupported}</code>\n"
-        f"❗ Errors: <code>{errors}</code>\n"
-        f"🚫 Bad Files: <code>{badfiles}</code>"
+        f"📚 <b>{collection_type.upper()}</b>  ·  ⏱ {time_taken}\n\n"
+        f"📨 Messages checked: <code>{current:,}</code>\n"
+        f"💾 Files saved: <code>{saved:,}</code>\n"
+        f"🔁 Duplicates: <code>{duplicate:,}</code>\n\n"
+        f"<b>Skipped messages</b>\n"
+        f"🗑 Deleted: <code>{deleted:,}</code>\n"
+        f"💬 No Media: <code>{no_media:,}</code>\n"
+        f"📎 Unsupported: <code>{unsupported:,}</code>\n"
+        f"📏 Below size limit: <code>{badfiles:,}</code>\n\n"
+        + (f"⚠️ Errors: <code>{errors:,}</code>" if errors else "✅ No errors")
     )
+
 
 @Client.on_callback_query(filters.regex(r'^index#'))
 async def index_files(bot, query):
@@ -419,28 +420,29 @@ async def index_files_to_db(lst_msg_id, chat, msg, bot, skip, collection_type="p
         duplicate += d
         errors += e
 
+    async def finish(heading, hint=""):
+        nonlocal msg
+        elapsed = get_readable_time(time.time() - start_time)
+        report = f"<b>{heading}</b>\n" + index_status_text(
+            collection_type, elapsed, current, total_files, duplicate, deleted,
+            no_media, unsupported, errors, badfiles)
+        if hint:
+            report += "\n\n" + hint
+        msg = await _safe_edit(msg, bot, report)
+        if LOG_CHANNEL:
+            try:
+                await bot.send_message(LOG_CHANNEL, script.LOG_INDEX_TXT.format(
+                    title=chat_title, chat_id=html.escape(chat_id_str), report=report))
+            except Exception:
+                logger.warning("Could not send indexing report", exc_info=True)
+
     async with lock:
         async def finish_cancelled():
             global _ACTIVE_JOB_KEY
-            nonlocal msg
             _ACTIVE_JOB_KEY = None
             temp.CANCEL = False
             await _flush_batch()
-            time_taken = get_readable_time(time.time() - start_time)
-            msg = await _safe_edit(
-                msg, bot,
-                "<b>✅ Successfully Cancelled!</b>\n"
-                + index_status_text(collection_type, time_taken, current, total_files,
-                                    duplicate, deleted, no_media, unsupported, errors, badfiles),
-            )
-            if LOG_CHANNEL:
-                try:
-                    await bot.send_message(
-                        LOG_CHANNEL,
-                        script.LOG_INDEX_TXT.format(chat_title, chat_id_str, collection_type.upper(), current, total_files, duplicate, unsupported, errors) + "\n\n⚠️ <b>Status:</b> <code>Cancelled by Admin 🛑</code>"
-                    )
-                except Exception:
-                    logger.debug("Could not send cancellation log", exc_info=True)
+            await finish("🛑 Indexing cancelled")
 
         try:
             if temp.CANCEL:
@@ -507,33 +509,11 @@ async def index_files_to_db(lst_msg_id, chat, msg, bot, skip, collection_type="p
                 await finish_cancelled()
                 return
             _ACTIVE_JOB_KEY = None
-            time_taken = get_readable_time(time.time() - start_time)
-            msg = await _safe_edit(
-                msg, bot,
-                ("<b>⚠️ Index finished with errors. Retry this range to reconcile Source and Master.</b>\n"
-                 if errors else "<b>✅ Successfully Indexed!</b>\n")
-                + index_status_text(collection_type, time_taken, current, total_files,
-                                    duplicate, deleted, no_media, unsupported, errors, badfiles),
-            )
-
-            if LOG_CHANNEL:
-                try:
-                    await bot.send_message(
-                        LOG_CHANNEL,
-                        script.LOG_INDEX_TXT.format(
-                            chat_title,
-                            chat_id_str,
-                            collection_type.upper(),
-                            current,
-                            total_files,
-                            duplicate,
-                            unsupported,
-                            errors
-                        )
-                    )
-                except Exception as log_err:
-                    logger.error(f"Failed to send indexing log to LOG_CHANNEL: {log_err}")
-        except Exception as exc:
+            if errors:
+                await finish("⚠️ Indexing finished with errors", "🔄 Retry this range to sync Source and Master.")
+            else:
+                await finish("✅ Indexing complete")
+        except Exception:
             _ACTIVE_JOB_KEY = None
             temp.CANCEL = False
             logger.exception("Indexing failed")
@@ -543,5 +523,5 @@ async def index_files_to_db(lst_msg_id, chat, msg, bot, skip, collection_type="p
                 await _flush_batch()
             except Exception:
                 logger.exception("Could not save pending files after indexing failure")
-            await _safe_edit(msg, bot, "❌ Index stopped due to an error: " + html.escape(str(exc))
-                             + "\nSome files may not have been saved; retry indexing if needed.")
+            errors += 1
+            await finish("❌ Indexing interrupted", "🔄 Retry this range. Some files may be missing.")

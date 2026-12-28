@@ -92,20 +92,7 @@ Choose a category below. 👇</b>"""
 • /link 30m, /link 12h, /link 3d - Custom expiry
 • /link 0 - No expiry. Anyone with the link can access this file."""
 
-    LOG_INDEX_TXT = """📢 <b>#Indexing_Report 📊</b>
+    LOG_INDEX_TXT = """📊 <b>#Indexing_Report</b>
+📢 <b>{title}</b> · <code>{chat_id}</code>
 
-<b>📂 Storage Parameters:</b>
-» Chat Title: <code>{}</code>
-» Chat ID: <code>{}</code>
-» Collection Targeted: <code>{}</code>
-
-<b>📈 Execution Statistics:</b>
-» Total Processed: <code>{}</code> Files
-» Successfully Saved: <code>{}</code> Files
-» Duplicates Skipped: <code>{}</code> Files
-» Unsupported Format: <code>{}</code> Files
-» Errors Intercepted: <code>{}</code> Files
-
-<b>⏱️ Engine Performance:</b>
-» Status: <code>Completed Successfully ✅</code>
-» Triggered By: <code>Authorized Bot Admin 👮‍♂️</code>"""
+{report}"""
