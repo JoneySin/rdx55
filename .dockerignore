@@ -1,0 +1,16 @@
+# Only send runtime sources and web assets to the builder.
+**
+!requirements.txt
+!*.py
+!database/
+!database/**/*.py
+!plugins/
+!plugins/**/*.py
+!web/
+!web/**/*.py
+!web/miniapp.html
+!web/static/**
+**/__pycache__
+**/*.py[cod]
+**/.env*
+**/*.session*
