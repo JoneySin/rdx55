@@ -1,4 +1,3 @@
-from collections import OrderedDict
 import io, time, html, re, uuid
 from urllib.parse import urlencode, urlsplit
 from aiohttp import web
@@ -7,7 +6,7 @@ from utils import temp
 from info import MAX_WEB_RESULTS, MEDIA_STORAGE_CHANNEL
 from database.ia_filterdb import actors, delete_actor_profile, delete_gallery_image_by_index
 from web.web_assets import build_page, get_auth, fast_json, DIRECTORY_CSS, DIRECTORY_FILTER_CSS, DEFAULT_CATALOG_MODE, DEFAULT_MEDIA_MODE, render_category_picker
-from web.search_api import _thumbnail_lock, thumb_semaphore, actor_search_page, _invalidate_search_caches, _GroupCursorLimitError, _GroupCursorStorageError
+from web.search_api import catalog_image, actor_search_page, _invalidate_search_caches, _GroupCursorLimitError, _GroupCursorStorageError
 from web.dashboard_routes import SEARCH_PANEL_CSS, GROUP_CARD_CSS, GROUP_ENGINE_JS
 from web.catalog_cards import render_catalog_card
 from web.catalog_search import CATALOG_PAGE_SIZE, catalog_page
@@ -442,33 +441,6 @@ async def api_create_actor(req):
         return _actor_result(req, '/admin/create_actor', str(e) or 'Could not create the profile.', 500)
 
 
-# Small, per-worker cache keyed by the current Telegram photo, never by user input.
-_avatar_cache = OrderedDict()
-
-
-async def _actor_image(raw_url, avatar):
-    if not raw_url or not raw_url.startswith("TG_ID:"):
-        return None
-    key = raw_url[6:]
-    async with _thumbnail_lock(("avatar", key)):
-        if avatar and key in _avatar_cache:
-            _avatar_cache.move_to_end(key)
-            return _avatar_cache[key]
-        async with thumb_semaphore:
-            file_data = await temp.BOT.download_media(key, in_memory=True)
-            if not file_data:
-                return None
-            try:
-                body = file_data.getvalue()
-            finally:
-                file_data.close()
-        if avatar and body and len(body) <= 512 * 1024:
-            _avatar_cache[key] = body
-            while len(_avatar_cache) > 24:
-                _avatar_cache.popitem(last=False)
-        return body
-
-
 @actor_routes.get('/api/actor/photo')
 async def get_actor_photo(req):
     role, _ = await get_auth(req)
@@ -484,7 +456,9 @@ async def get_actor_photo(req):
         if not avatar and (not img_index.isdecimal() or int(img_index) >= len(doc.get("gallery") or [])):
             return web.Response(status=404)
         raw_url = doc.get(field) if avatar else doc[field][int(img_index)]
-        body_bytes = await _actor_image(raw_url, avatar)
+        if not raw_url or not raw_url.startswith("TG_ID:"):
+            return web.Response(status=404)
+        body_bytes = await catalog_image(raw_url[6:], cache=avatar)
         if not body_bytes: return web.Response(status=404)
         filename = "avatar.jpg" if avatar else "photo.jpg"
         headers = {"Cache-Control": "private, no-store", "Content-Disposition": f'inline; filename="{filename}"'}

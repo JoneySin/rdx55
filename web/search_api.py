@@ -13,7 +13,7 @@ import asyncio
 import base64
 import logging
 import urllib.parse
-from collections import Counter, defaultdict, deque
+from collections import OrderedDict, Counter, defaultdict, deque
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from functools import wraps
@@ -68,6 +68,30 @@ async def _thumbnail_lock(key):
         entry[1] -= 1
         if not entry[1] and thumb_locks.get(key) is entry:
             del thumb_locks[key]
+
+
+_catalog_cache = OrderedDict()
+
+
+async def catalog_image(key, *, cache=True):
+    """Share downloads across authenticated catalogue views, capped at 12 MiB."""
+    async with _thumbnail_lock(("catalog", key)):
+        if cache and key in _catalog_cache:
+            _catalog_cache.move_to_end(key)
+            return _catalog_cache[key]
+        async with thumb_semaphore:
+            file_data = await temp.BOT.download_media(key, in_memory=True)
+            if not file_data:
+                return None
+            try:
+                body = file_data.getvalue()
+            finally:
+                file_data.close()
+        if cache and body and len(body) <= 512 * 1024:
+            _catalog_cache[key] = body
+            while len(_catalog_cache) > 24:
+                _catalog_cache.popitem(last=False)
+        return body
 
 
 _prefetch_pending = set()

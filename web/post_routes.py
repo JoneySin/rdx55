@@ -11,6 +11,7 @@ from database.ia_filterdb import posts as posts_col
 from web.web_assets import build_page, get_auth, fast_json, DIRECTORY_CSS, DEFAULT_CATALOG_MODE
 from web.post_editor import build_post_editor, post_image_src
 from web.catalog_cards import render_catalog_card
+from web.search_api import catalog_image
 from web.catalog_search import CATALOG_PAGE_SIZE, catalog_page
 from web import search_api
 from web.grouping import group_type, order_series
@@ -432,10 +433,8 @@ async def get_post_photo(req):
     tg_id = req.query.get("id")
     if not tg_id: return web.Response(status=400)
     try:
-        file_data = await temp.BOT.download_media(tg_id, in_memory=True)
-        if not file_data: return web.Response(status=404)
-        body_bytes = file_data.getvalue()
-        file_data.close()
+        body_bytes = await catalog_image(tg_id)
+        if not body_bytes: return web.Response(status=404)
         return web.Response(body=body_bytes, content_type="image/jpeg", headers={"Cache-Control": "private, no-store"})
     except: return web.Response(status=500)
 

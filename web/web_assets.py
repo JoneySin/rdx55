@@ -266,13 +266,14 @@ CSS = """
 
 .act-card{background:var(--card);border:1px solid var(--border);border-radius:10px;overflow:hidden;transition:transform .22s cubic-bezier(.4,0,.2,1),border-color .22s,box-shadow .22s;cursor:pointer;box-shadow:0 4px 10px rgba(0,0,0,0.2)}
 .act-card:hover{transform:translateY(-6px);border-color:rgba(229,9,20,.6);box-shadow:0 8px 22px rgba(229,9,20,.25)}
-.actor-arrival{position:fixed;inset:0;z-index:9990;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:14px;background:var(--bg);color:var(--text);font-size:clamp(20px,4vw,28px);font-weight:800;animation:actorArrival .18s ease-out both}
-.actor-arrival strong{max-width:88vw;overflow-wrap:anywhere;text-align:center}
-.actor-arrival canvas{width:min(78vw,40vh,320px);aspect-ratio:3/4;border-radius:16px;object-fit:cover}
-.actor-arrival:after{content:"";width:72px;height:3px;background:var(--accent);border-radius:3px;animation:actorPulse .65s ease-in-out alternate infinite}
-@keyframes actorArrival{from{opacity:.25;transform:scale(.96)}to{opacity:1;transform:none}}
-@keyframes actorPulse{from{transform:scaleX(.25)}to{transform:scaleX(1)}}
-@media(prefers-reduced-motion:reduce){.actor-arrival,.actor-arrival:after{animation:none}}
+.catalog-arrival{position:fixed;inset:0;z-index:9990;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:14px;background:var(--bg);color:var(--text);font-size:clamp(20px,4vw,28px);font-weight:800;animation:catalogArrival .18s ease-out both}
+.catalog-arrival strong{max-width:88vw;overflow-wrap:anywhere;text-align:center}
+.catalog-arrival canvas{width:min(78vw,40vh,320px);aspect-ratio:3/4;border-radius:16px;object-fit:cover}
+.catalog-arrival.wide canvas{width:min(92vw,110vh,720px);aspect-ratio:16/9;background:var(--bg3)}
+.catalog-arrival:after{content:"";width:72px;height:3px;background:var(--accent);border-radius:3px;animation:catalogPulse .65s ease-in-out alternate infinite}
+@keyframes catalogArrival{from{opacity:.25;transform:scale(.96)}to{opacity:1;transform:none}}
+@keyframes catalogPulse{from{transform:scaleX(.25)}to{transform:scaleX(1)}}
+@media(prefers-reduced-motion:reduce){.catalog-arrival,.catalog-arrival:after{animation:none}}
 .act-card:active{transform:scale(0.95);transition:transform .1s}
 
 
@@ -912,7 +913,7 @@ function refreshGridAfterEdit() {
 }
 var _prefetchedCatalog={};
 function prefetchCatalogUrl(url){
-    if(url&&url.startsWith('/actor/')&&window.matchMedia('(hover: none)').matches)return;
+    if(url&&(url.startsWith('/actor/')||url.startsWith('/post/'))&&window.matchMedia('(hover: none)').matches)return;
     if(!url||_prefetchedCatalog[url])return;
     _prefetchedCatalog[url]=1;
     try{
@@ -921,42 +922,44 @@ function prefetchCatalogUrl(url){
         document.head.appendChild(l);
     }catch(_){}
 }
-var actorArrivalTimer;
-function clearActorArrival(){
-    clearTimeout(actorArrivalTimer);
-    var panel=document.querySelector('.actor-arrival');
+var catalogArrivalTimer;
+function clearCatalogArrival(){
+    clearTimeout(catalogArrivalTimer);
+    var panel=document.querySelector('.catalog-arrival');
     if(panel)panel.remove();
 }
-function showActorArrival(card){
-    clearActorArrival();
+function showCatalogArrival(card,wide){
+    clearCatalogArrival();
     var panel=document.createElement('div'),image=card.querySelector('.act-poster');
-    panel.className='actor-arrival';panel.setAttribute('role','status');
+    panel.className=wide?'catalog-arrival wide':'catalog-arrival';panel.setAttribute('role','status');
     var back=document.createElement('button');
     back.type='button';back.className='back-pill-btn';back.textContent='← Back';
     back.style.cssText='position:absolute;top:22px;left:18px';
-    back.onclick=function(){window.stop();clearActorArrival();card.classList.remove('is-opening');};
+    back.onclick=function(){window.stop();clearCatalogArrival();card.classList.remove('is-opening');};
     panel.appendChild(back);
     if(image&&image.naturalWidth){
         var canvas=document.createElement('canvas');
-        canvas.width=420;canvas.height=560;
-        var width=Math.min(image.naturalWidth,image.naturalHeight*.75),height=width*4/3;
-        canvas.getContext('2d').drawImage(image,(image.naturalWidth-width)/2,(image.naturalHeight-height)/2,width,height,0,0,420,560);
+        canvas.width=wide?720:420;canvas.height=wide?405:560;
+        var fit=wide&&image.naturalWidth/image.naturalHeight<1.48?Math.min:Math.max;
+        var scale=fit(canvas.width/image.naturalWidth,canvas.height/image.naturalHeight);
+        var width=image.naturalWidth*scale,height=image.naturalHeight*scale;
+        canvas.getContext('2d').drawImage(image,(canvas.width-width)/2,(canvas.height-height)/2,width,height);
         panel.appendChild(canvas);
     }
     var name=document.createElement('strong');
     name.textContent=card.querySelector('.act-name').textContent;
     panel.appendChild(name);document.body.appendChild(panel);
-    actorArrivalTimer=setTimeout(clearActorArrival,4500);
+    catalogArrivalTimer=setTimeout(clearCatalogArrival,4500);
 }
-window.addEventListener('pagehide',clearActorArrival);
+window.addEventListener('pagehide',clearCatalogArrival);
 function openCatalogCard(el,url,ev){
     if(!url)return;
     if(ev&&(ev.metaKey||ev.ctrlKey||ev.shiftKey||ev.altKey||ev.button===1)){
         window.open(url,'_blank','noopener');return;
     }
     if(el)el.classList.add('is-opening');
-    if(el&&url.startsWith('/actor/')){
-        try{showActorArrival(el);}catch(_){clearActorArrival();}
+    if(el&&(url.startsWith('/actor/')||url.startsWith('/post/'))){
+        try{showCatalogArrival(el,url.startsWith('/post/'));}catch(_){clearCatalogArrival();}
     }
     window.location.href=url;
 }
@@ -1221,7 +1224,7 @@ def build_page(title, body, cls="", active_tab="", role=None):
     player = PLAYER_UI if admin else ""
     picker = PLAYLIST_PICKER if admin else ''
     head = _cached_head if _external_assets.get() else _HEAD_POST
-    if active_tab == "actors":
+    if active_tab in ("actors", "posts"):
         head = head.replace('<script src="https://cdn.jsdelivr.net/npm/cropperjs', '<script defer src="https://cdn.jsdelivr.net/npm/cropperjs').replace(
             'display=swap" rel="stylesheet">', 'display=swap" rel="stylesheet" media="print" onload="this.media=\'all\'">', 1)
     return _h(_HEAD_PRE + '<title>' + html.escape(str(title)) + head
