@@ -21,7 +21,7 @@ BOT_COMMANDS = (
     ("sendall", "Turn group Send All buttons on or off"),
     ("send_all", "Alias for the Send All setting"),
     ("sync_master", "Sync missing files into the All catalog"),
-    ("link", "Reply to media to create a stream link"),
+    ("link", "Public link for replied media (24h, or /link 2h)"),
     ("delete", "Move matching collection files to Recycle Bin"),
     ("delete_all", "Move a collection to Recycle Bin after confirmation"),
     ("settings", "Open settings in a group (group admins)"),

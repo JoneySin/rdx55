@@ -13,7 +13,7 @@ watch_tmplt = """<!DOCTYPE html>
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>{heading}</title>
 __FAVICON_LINKS__
-<script src="https://telegram.org/js/telegram-web-app.js"></script>
+__TELEGRAM_SCRIPT__
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700;900&display=swap" rel="stylesheet">
 <style>
 :root{{
@@ -77,7 +77,7 @@ inlinePlayerInitWatch(__WATCH_CONFIG__);
 </body></html>"""
 
 
-async def media_watch(message_id, query=""):
+async def media_watch(message_id, query="", *, public=False):
     try:
         info = await get_media_info(message_id)
 
@@ -86,7 +86,8 @@ async def media_watch(message_id, query=""):
 
         TGCustomYield.warm_media_session(getattr(info, "file_id_obj", None))
 
-        src = urllib.parse.urljoin(URL, f'download/{message_id}')
+        path = 'share/download' if public else 'download'
+        src = urllib.parse.urljoin(URL, f'{path}/{message_id}')
         if query:
             src += f'?{query}'
         mime = info.mime_type or 'video/mp4'
@@ -103,7 +104,7 @@ async def media_watch(message_id, query=""):
                 "switches": None,
             }
             raw_fid = getattr(info, "file_id", None)
-            if raw_fid:
+            if raw_fid and not public:
                 try:
                     from database.ia_filterdb import unpack_new_file_id, get_files_by_ids
                     from web.search_api import _switches_for
@@ -125,6 +126,7 @@ async def media_watch(message_id, query=""):
             card_html = build_player_card_html(mode="watch", title=fn, src=html.escape(src, quote=True), mime_type=html.escape(mime, quote=True))
             config_json = json.dumps(watch_config).replace("<", "\\u003c")
             return (watch_tmplt.format(heading=f"Watch {fn}")
+                    .replace("__TELEGRAM_SCRIPT__", "" if public else '<script src="https://telegram.org/js/telegram-web-app.js"></script>')
                     .replace("__THEME_TOKENS__", THEME_TOKENS)
                     .replace("__WATCH_SKIN__", WATCH_SKIN)
                     .replace("__BRAND_CSS__", BRAND_CSS)

@@ -88,7 +88,9 @@ Choose a category below. 👇</b>"""
 
 • /start - Main menu
 • /id - User & Chat ID
-• /link - Watch & Download link (reply to media)"""
+• /link - Public watch and download link for replied media (24 hours)
+• /link 30m, /link 12h, /link 3d - Custom expiry
+• /link 0 - No expiry. Anyone with the link can access this file."""
 
     LOG_INDEX_TXT = """📢 <b>#Indexing_Report 📊</b>
 

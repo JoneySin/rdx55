@@ -6,6 +6,7 @@ from aiohttp import web
 
 from database.users_chats_db import web_db
 from web import search_api
+from web.stream_routes import PUBLIC_MEDIA_ROUTES
 from web.login_routes import _is_https
 from web.web_assets import get_auth, get_media_auth, _css_path, _js_path
 
@@ -69,7 +70,8 @@ async def admin_access(req, handler):
     if req.match_info.http_exception is not None:
         return await handler(req)
     route = req.match_info.route.resource.canonical
-    if route in _ENTRY or handler is telegram_media:
+    # The two share handlers require a file-specific public signature.
+    if route in _ENTRY or handler is telegram_media or route in PUBLIC_MEDIA_ROUTES:
         return await handler(req)
     if req.headers.get('X-Telegram-Init-Data'):
         role, uid = await search_api.get_user_role(req)

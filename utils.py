@@ -113,8 +113,8 @@ def get_wish():
     return "ɢᴏᴏᴅ ᴍᴏʀɴɪɴɢ 🌞" if h < 12 else "ɢᴏᴏᴅ ᴀꜰᴛᴇʀɴᴏᴏɴ 🌗" if h < 18 else "ɢᴏᴏᴅ ᴇᴠᴇɴɪɴɢ 🌘"
 
 async def get_seconds(time_string):
-    match = re.match(
-        r"(\d+)\s*(month|min|mo|m|hour|hr|h|day|d|year|y|sec|s)",
+    match = re.fullmatch(
+        r"(\d{1,10})\s*(month|min|mo|m|hour|hr|h|day|d|year|y|sec|s)s?",
         time_string.strip(),
         re.IGNORECASE
     )

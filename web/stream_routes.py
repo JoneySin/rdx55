@@ -9,6 +9,9 @@ from web.login_routes import login_user
 from stream_security import verify
 
 routes = web.RouteTableDef()
+PUBLIC_WATCH = "/share/watch/{message_id}"
+PUBLIC_DOWNLOAD = "/share/download/{message_id}"
+PUBLIC_MEDIA_ROUTES = frozenset((PUBLIC_WATCH, PUBLIC_DOWNLOAD))
 logger = logging.getLogger(__name__)
 
 @routes.get("/", allow_head=True)
@@ -36,16 +39,20 @@ async def open_watch_handler(request):
         return web.Response(status=400, text="Invalid Message ID", content_type="text/plain")
 
 
+@routes.get(PUBLIC_WATCH)
 @routes.get("/watch/{message_id}")
 async def watch_handler(request):
     try:
         mid = int(request.match_info['message_id'])
         e, s = request.query.get("e"), request.query.get("s")
-        if not verify(mid, e, s):
+        public = request.match_info.route.resource.canonical in PUBLIC_MEDIA_ROUTES
+        if not verify(mid, e, s, public=public):
             return web.Response(status=403, text="Link expired or invalid", content_type='text/plain')
         _touch_stream(mid)
         return web.Response(
-            text=await media_watch(mid, f"e={int(e)}&s={s}"),
+            text=await media_watch(mid, f"e={int(e)}&s={s}", public=public),
+            headers={"Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer",
+                     "X-Robots-Tag": "noindex, nofollow"},
             content_type='text/html'
         )
     except ValueError:
@@ -132,6 +139,7 @@ def _schedule_trim():
         _trim_task.cancel()
     _trim_task = asyncio.ensure_future(_trim_later())
 
+@routes.get(PUBLIC_DOWNLOAD)
 @routes.get("/download/{message_id}")
 async def download_handler(request):
     try:
@@ -139,7 +147,8 @@ async def download_handler(request):
     except ValueError:
         return web.Response(status=400, text="Invalid Message ID")
 
-    if not verify(mid, request.query.get("e"), request.query.get("s")):
+    public = request.match_info.route.resource.canonical in PUBLIC_MEDIA_ROUTES
+    if not verify(mid, request.query.get("e"), request.query.get("s"), public=public):
         return web.Response(status=403, text="Link expired or invalid", content_type='text/plain')
 
     return await media_download(request, mid)
@@ -189,7 +198,7 @@ async def media_download(request, message_id: int):
             "Content-Type":        mime_type,
             "Content-Disposition": f'{disposition}; filename="{enc_fn}"; filename*=UTF-8\'\'{enc_fn}',
             "Accept-Ranges":       "bytes",
-            "Cache-Control":       "private, max-age=3600, no-transform",
+            "Cache-Control":       "private, no-store, no-transform" if request.match_info.route.resource.canonical in PUBLIC_MEDIA_ROUTES else "private, max-age=3600, no-transform",
             "X-Content-Type-Options": "nosniff",
             "Content-Length":      str(req_len),
         }

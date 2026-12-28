@@ -207,6 +207,61 @@ class AdminMediaAuthorizationTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(await (await client.get(video, cookies=admin)).text(), 'test-player')
                 self.assertEqual((await client.get(file, cookies={'user_session':'other-test'})).status, 403)
 
+    async def test_public_file_is_scoped_and_cannot_open_catalog(self):
+        from web import access, stream_routes
+        from web.utils import render_template
+        from stream_security import sign_params
+        app = web.Application(middlewares=[access.admin_access])
+        app.add_routes(stream_routes.routes)
+        app.add_routes(self.api.search_routes)
+        query = sign_params(42, 600, public=True)
+        private = sign_params(42, 600)
+        expired = sign_params(42, -60, public=True)
+        info = SimpleNamespace(file_name='Test.mp4', mime_type='video/mp4', file_id='origin')
+        async with TestClient(TestServer(app)) as client:
+            with (patch.object(render_template, 'get_media_info', AsyncMock(return_value=info)),
+                  patch.object(self.api, '_switches_for', AsyncMock()) as switches,
+                  patch.object(stream_routes, 'media_download', AsyncMock(return_value=web.Response(body=b'one'))) as download):
+                result = await client.get('/share/watch/42?' + query)
+                self.assertEqual(result.status, 200)
+                html = await result.text()
+                self.assertIn('/share/download/42?', html)
+                self.assertNotIn('telegram.org/js/', html)
+                switches.assert_not_awaited()
+                self.assertEqual(await (await client.get('/share/download/42?' + query)).read(), b'one')
+                for path in ('/share/watch/43?' + query, '/share/watch/42?' + private,
+                             '/share/download/42?' + expired, '/share/download/42',
+                             '/watch/42?' + query, '/download/42?' + query, '/api/search?' + query):
+                    self.assertEqual((await client.get(path)).status, 403, path)
+                self.assertEqual((await client.get('/watch/42?' + query,
+                    cookies={'user_session': 'admin-test'})).status, 403)
+                download.assert_awaited_once()
+
+    async def test_link_outputs_shareable_buttons_and_ttl(self):
+        from plugins import commands
+        from urllib.parse import urlsplit, parse_qs
+        from stream_security import verify
+        for args, ttl in (([], 86400), (['30m'], 1800), (['0'], None)):
+            status = SimpleNamespace(edit_text=AsyncMock())
+            reply = SimpleNamespace(video=True, copy=AsyncMock(return_value=SimpleNamespace(id=42)))
+            message = SimpleNamespace(from_user=SimpleNamespace(id=1), command=['link', *args],
+                                      reply=AsyncMock(return_value=status), reply_to_message=reply)
+            with (patch.object(commands, 'prime_media_info', return_value=None),
+                  patch.object(commands.db, 'add_to_delete_queue', AsyncMock()) as schedule):
+                await commands.link_generator(None, message)
+                buttons = status.edit_text.await_args.kwargs['reply_markup'].inline_keyboard[0]
+                for button, kind in zip(buttons, ('watch','download'), strict=True):
+                    self.assertIsNone(button.web_app)
+                    url = urlsplit(button.url)
+                    self.assertEqual(url.path, f'/share/{kind}/42')
+                    params = parse_qs(url.query)
+                    self.assertTrue(verify(42, params['e'][0], params['s'][0], public=True))
+                    self.assertEqual(params['e'][0] == '0', ttl is None)
+                if ttl is None:
+                    schedule.assert_not_awaited()
+                else:
+                    schedule.assert_awaited_once_with(commands.BIN_CHANNEL, 42, ttl)
+
     async def test_private_endpoints_reject_guests_and_nonadmins(self):
         paths = ['/api/search', '/api/thumb?file_id=one', '/api/group/thumb?gid=1',
                  '/api/actor_suggest?q=a', '/api/actor/photo?id=1', '/api/post/photo?id=x']

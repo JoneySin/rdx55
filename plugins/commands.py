@@ -26,7 +26,7 @@ from utils import (
     get_settings, get_size, temp,
     get_readable_time, get_wish, get_seconds
 )
-from stream_security import sign_params, USER_LINK_TTL, STREAM_TTL, MAX_ADMIN_TTL
+from stream_security import sign_params, PUBLIC_LINK_TTL, STREAM_TTL, MAX_ADMIN_TTL
 from web.utils.custom_dl import TGCustomYield
 from web.utils.media_info import prime_media_info
 
@@ -196,6 +196,14 @@ async def build_stats_texts():
     return admin_text
 
 
+def _main_menu():
+    return ui_keyboard([
+        [ui_button("🍿 Open Mini App", web_app=WebAppInfo(url=MINI_APP_URL))],
+        [ui_button("+ Add to Group +", url=f"https://t.me/{temp.U_NAME}?startgroup=start")],
+        [ui_button("👨‍🚒 Help Menu", callback_data="help"), ui_button("📊 Global Stats", callback_data="stats")]
+    ])
+
+
 @Client.on_message(filters.command("start") & filters.incoming)
 async def start(client, message):
     if not message.from_user or message.from_user.id not in ADMINS:
@@ -219,74 +227,58 @@ async def start(client, message):
             message.from_user.mention, message.from_user.id
         ))
 
-
-    if len(message.command) > 1 and message.command[1] != "premium":
+    if len(message.command) > 1 and message.command[1].count("_") >= 2:
         try:
-            parts = message.command[1].split("_")
-            if len(parts) >= 3:
-                try: await message.delete()
-                except: pass
-
-                grp_id, file_id = int(parts[1]), "_".join(parts[2:])
-                file = await get_file_details(file_id)
-                if not file:
-                    return await message.reply("❌ File Not Found!")
-
-                settings = await get_settings(grp_id)
-                caption = _file_caption(settings.get('caption', script.FILE_CAPTION), file)
-
-                group = await get_group_for_file(file_id, file.get("group_id")) if temp.SEND_ALL_ENABLED else None
-                btn = []
-                group_row = _group_button(group) if temp.SEND_ALL_ENABLED else None
-                if group_row:
-                    btn.append(group_row)
-                if IS_STREAM:
-                    btn.append([ui_button("▶️ Watch / Download", callback_data=f"stream#{file_id}")])
-                btn.append([ui_button('❌ Close', callback_data=f'close_{message.from_user.id}')])
-
-                target_media = file.get('file_ref') if file.get('file_ref') else file_id
-
-                msg = await client.send_cached_media(
-                    message.chat.id,
-                    target_media,
-                    caption=caption,
-                    protect_content=settings.get("file_secure", PROTECT_CONTENT),
-                    reply_markup=ui_keyboard(btn)
-                )
-                if PM_FILE_DELETE_TIME > 0:
-                    # Persist the file deadline before attempting the optional notice.
+            _, group_id, file_id = message.command[1].split("_", 2)
+            try: await message.delete()
+            except: pass
+            grp_id = int(group_id)
+            file = await get_file_details(file_id)
+            if not file:
+                return await message.reply("❌ File Not Found!")
+            settings = await get_settings(grp_id)
+            caption = _file_caption(settings.get('caption', script.FILE_CAPTION), file)
+            group = await get_group_for_file(file_id, file.get("group_id")) if temp.SEND_ALL_ENABLED else None
+            btn = []
+            group_row = _group_button(group) if temp.SEND_ALL_ENABLED else None
+            if group_row:
+                btn.append(group_row)
+            if IS_STREAM:
+                btn.append([ui_button("▶️ Watch / Download", callback_data=f"stream#{file_id}")])
+            btn.append([ui_button('❌ Close', callback_data=f'close_{message.from_user.id}')])
+            target_media = file.get('file_ref') if file.get('file_ref') else file_id
+            msg = await client.send_cached_media(
+                message.chat.id,
+                target_media,
+                caption=caption,
+                protect_content=settings.get("file_secure", PROTECT_CONTENT),
+                reply_markup=ui_keyboard(btn)
+            )
+            if PM_FILE_DELETE_TIME > 0:
+                # Persist the file deadline before attempting the optional notice.
+                try:
+                    await db.add_to_delete_queue(message.chat.id, msg.id, PM_FILE_DELETE_TIME)
+                except Exception:
+                    logger.warning("Could not schedule file deletion for %s/%s", message.chat.id, msg.id, exc_info=True)
                     try:
-                        await db.add_to_delete_queue(message.chat.id, msg.id, PM_FILE_DELETE_TIME)
+                        await msg.reply("⚠️ Auto-delete could not be scheduled. Please delete this file manually.")
                     except Exception:
-                        logger.warning("Could not schedule file deletion for %s/%s", message.chat.id, msg.id, exc_info=True)
-                        try:
-                            await msg.reply("⚠️ Auto-delete could not be scheduled. Please delete this file manually.")
-                        except Exception:
-                            logger.warning("Could not warn about unscheduled file deletion", exc_info=True)
-                        return
-                    del_msg = await msg.reply(
-                        f"⚠️ This message will delete in {get_readable_time(PM_FILE_DELETE_TIME)}."
-                    )
-                    await db.add_to_delete_queue(message.chat.id, del_msg.id, PM_FILE_DELETE_TIME)
-
-                    temp.PM_FILES[msg.id] = {'file_msg': msg.id, 'note_msg': del_msg.id}
-
-                return
-
+                        logger.warning("Could not warn about unscheduled file deletion", exc_info=True)
+                    return
+                del_msg = await msg.reply(
+                    f"⚠️ This message will delete in {get_readable_time(PM_FILE_DELETE_TIME)}."
+                )
+                await db.add_to_delete_queue(message.chat.id, del_msg.id, PM_FILE_DELETE_TIME)
+                temp.PM_FILES[msg.id] = {'file_msg': msg.id, 'note_msg': del_msg.id}
+            return
         except Exception as e:
             logger.error(f"Start File Extraction Error: {e}")
-            return
         return
 
-    btn = [
-        [ui_button("🍿 Open Mini App", web_app=WebAppInfo(url=MINI_APP_URL))],
-        [ui_button("+ Add to Group +", url=f"https://t.me/{temp.U_NAME}?startgroup=start")],
-        [ui_button("👨‍🚒 Help Menu", callback_data="help"), ui_button("📊 Global Stats", callback_data="stats")]
-    ]
     await message.reply(
         script.START_TXT.format(message.from_user.mention, get_wish()),
         link_preview_options=LinkPreviewOptions(is_disabled=True),
-        reply_markup=ui_keyboard(btn)
+        reply_markup=_main_menu()
     )
 
 
@@ -691,7 +683,7 @@ async def delete_all_cmd(client, message):
     )
 
 
-@Client.on_message(filters.command("link"))
+@Client.on_message(filters.command("link") & filters.user(ADMINS))
 async def link_generator(client, message):
 
     media = (
@@ -702,8 +694,10 @@ async def link_generator(client, message):
     if not media:
         return await message.reply("❌ **No streamable media found in the replied message.**")
 
-    ttl = USER_LINK_TTL
-    if message.from_user.id in ADMINS and len(message.command) > 1:
+    ttl = PUBLIC_LINK_TTL
+    if len(message.command) > 2:
+        return await message.reply("Usage: /link, /link 30m, /link 12h, /link 3d or /link 0")
+    if len(message.command) > 1:
         arg = message.command[1].lower()
         if arg in ("0", "never", "forever"):
             ttl = None
@@ -715,24 +709,24 @@ async def link_generator(client, message):
                 )
             ttl = min(secs, MAX_ADMIN_TTL)
 
-    msg = await message.reply("⏳ **Injecting into Stream Stream Tunnel...**")
+    msg = await message.reply("⏳ Creating public link…")
     try:
         copied = await message.reply_to_message.copy(BIN_CHANNEL)
         primed = prime_media_info(copied)
         if primed:
             TGCustomYield.warm_media_session(primed.file_id_obj)
-        q = sign_params(copied.id, ttl)
-        valid_txt = "Never" if ttl is None else get_readable_time(ttl)
+        q = sign_params(copied.id, ttl, public=True)
+        valid_txt = "No expiry" if ttl is None else get_readable_time(ttl)
         btn = [
             [
-                _watch_button("🍿 WATCH ONLINE", copied.id, q, message.chat),
-                ui_button("📥 FAST DOWNLOAD", url=f"{URL}download/{copied.id}?{q}")
+                ui_button("🍿 WATCH ONLINE", url=f"{URL}share/watch/{copied.id}?{q}"),
+                ui_button("📥 FAST DOWNLOAD", url=f"{URL}share/download/{copied.id}?{q}")
             ],
             [ui_button("❌ CLOSE ❌", callback_data=f"close_{message.from_user.id}")]
         ]
         coros = [
             msg.edit_text(
-                f"<i><b>Direct High-Speed Pipeline Ready ⚡</b></i>\n⏳ <b>Valid for:</b> <code>{valid_txt}</code>",
+                f"<b>Public link</b> · Anyone with this link can watch or download this file.\n⏳ <b>Valid for:</b> <code>{valid_txt}</code>",
                 reply_markup=ui_keyboard(btn)
             )
         ]
@@ -740,7 +734,8 @@ async def link_generator(client, message):
             coros.append(db.add_to_delete_queue(BIN_CHANNEL, copied.id, ttl))
         await asyncio.gather(*coros)
     except Exception as e:
-        await msg.edit_text(f"❌ **Error generating links:** `{e}`")
+        logger.warning("Public link creation failed: %s", type(e).__name__)
+        await msg.edit_text("Could not create the public link. Please try again.")
 
 
 @Client.on_callback_query(filters.regex(r"^(help|user_cmds|admin_cmds|stats|back_start)$"))
@@ -748,24 +743,18 @@ async def ui_cb(client, query):
     data = query.data
     buttons_markup = None
 
-    if data == "admin_cmds" and query.from_user.id not in ADMINS:
+    if not query.from_user or query.from_user.id not in ADMINS:
         return await query.answer("❌ You are not an Admin!", show_alert=True)
     await query.answer()
 
     if data == "back_start":
         text = script.START_TXT.format(query.from_user.mention, get_wish())
-        btn = [
-            [ui_button("🍿 Open Mini App", web_app=WebAppInfo(url=MINI_APP_URL))],
-            [ui_button("+ Add to Group +", url=f"https://t.me/{temp.U_NAME}?startgroup=start")],
-            [ui_button("👨‍🚒 Help Menu", callback_data="help"), ui_button("📊 Global Stats", callback_data="stats")]
-        ]
-        buttons_markup = ui_keyboard(btn)
+        buttons_markup = _main_menu()
 
     elif data == "help":
         text = script.HELP_TXT.format(query.from_user.mention)
         btn = [[ui_button("👨‍💻 Common Commands", callback_data="user_cmds")]]
-        if query.from_user.id in ADMINS:
-            btn[0].append(ui_button("👮‍♂️ Admin Commands", callback_data="admin_cmds"))
+        btn[0].append(ui_button("👮‍♂️ Admin Commands", callback_data="admin_cmds"))
         btn.append([ui_button("⬅️ Back Menu", callback_data="back_start")])
         buttons_markup = ui_keyboard(btn)
 

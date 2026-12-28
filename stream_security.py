@@ -7,7 +7,7 @@ import time
 
 _logger = logging.getLogger(__name__)
 
-USER_LINK_TTL = 24 * 3600
+PUBLIC_LINK_TTL = 24 * 3600
 STREAM_TTL = 6 * 3600
 MAX_ADMIN_TTL = 365 * 24 * 3600
 
@@ -37,17 +37,19 @@ def _key():
     return _KEY
 
 
-def _sig(mid: int, exp: int) -> str:
-    mac = hmac.new(_key(), f"{int(mid)}:{int(exp)}".encode(), hashlib.sha256).digest()
+def _sig(mid: int, exp: int, *, public=False) -> str:
+    # Preserve the original private payload for previously issued admin links.
+    prefix = "public-file-v1:" if public else ""
+    mac = hmac.new(_key(), f"{prefix}{int(mid)}:{int(exp)}".encode(), hashlib.sha256).digest()
     return base64.urlsafe_b64encode(mac[:16]).decode().rstrip("=")
 
 
-def sign_params(mid: int, ttl=STREAM_TTL) -> str:
+def sign_params(mid: int, ttl=STREAM_TTL, *, public=False) -> str:
     exp = 0 if ttl is None else int(time.time()) + int(ttl)
-    return f"e={exp}&s={_sig(mid, exp)}"
+    return f"e={exp}&s={_sig(mid, exp, public=public)}"
 
 
-def verify(mid: int, exp, sig) -> bool:
+def verify(mid: int, exp, sig, *, public=False) -> bool:
     try:
         exp = int(exp)
         sig_str = str(sig or "")
@@ -57,4 +59,4 @@ def verify(mid: int, exp, sig) -> bool:
         return False
     if exp < 0 or (exp and exp < time.time()):
         return False
-    return hmac.compare_digest(_sig(mid, exp), sig_str)
+    return hmac.compare_digest(_sig(mid, exp, public=public), sig_str)
