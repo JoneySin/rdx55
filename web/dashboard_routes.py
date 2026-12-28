@@ -99,14 +99,14 @@ GROUP_CARD_CSS = """
 .grp-title{color:var(--text);font-size:12.5px;font-weight:600;line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .grp-title-button{width:fit-content;max-width:100%;padding:0;border:0;background:none;font-family:inherit;text-align:left;cursor:pointer}
 .grp-title-button:focus-visible{outline:2px solid var(--accent);outline-offset:4px;border-radius:2px}
-.grp-card.open .grp-title{-webkit-line-clamp:unset}
+.grp-card.open>.grp-openhead .grp-title{-webkit-line-clamp:unset}
 .grp-textinfo{display:none;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px}
 .res-grid.mode-none .grp-textinfo{display:flex}
 .grp-openhead{display:none;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px;cursor:pointer}
 .grp-openhead .grp-title{min-width:0}
 .grp-arrow{margin-left:auto;color:var(--muted);font-size:13px;transform:rotate(180deg)}
-.grp-card.open .grp-openhead{display:flex}
-.grp-card.open .grp-master{display:none}
+.grp-card.open>.grp-openhead{display:flex}
+.grp-card.open>.grp-master{display:none}
 .grp-textadmin{display:none;gap:5px;padding-top:8px;flex-wrap:wrap}
 .res-grid.mode-none .grp-card.grp-active .grp-master .grp-textadmin{display:flex}
 .res-grid.mode-none .grp-openhead .grp-oadmin{display:none}
@@ -124,18 +124,9 @@ body.light .grp-card.open .grp-open-title{color:#d40813;background:rgba(229,9,20
 .grp-variants .text-admin-row{flex-wrap:wrap}
 .sg-preview-note{padding:10px 14px;color:var(--muted);font-size:12px;line-height:1.45;border-top:1px solid var(--border)}
 .grp-variants{display:none;border-top:1px solid var(--border)}
-.episode-row{grid-column:1/-1;min-width:0;background:var(--bg2);border:1px solid var(--border);border-radius:10px}
-.episode-row>summary{display:flex;align-items:center;gap:10px;padding:13px;min-height:48px;cursor:pointer;list-style:none}
-.episode-row>summary::-webkit-details-marker{display:none}
-.episode-row>summary:before{content:"";flex:none;border:solid var(--accent);border-width:0 2px 2px 0;width:7px;height:7px;transform:rotate(-45deg)}
-.episode-row[open]>summary:before{transform:rotate(45deg)}
-.episode-row strong{font-size:14px;overflow-wrap:anywhere}
-.episode-row summary span{margin-left:auto;color:var(--muted);font-size:12px;text-align:right}
-.episode-row small{white-space:nowrap;font-size:11px;color:var(--muted)}
-.episode-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:8px;padding:0 10px 10px}
-@media(max-width:460px){.episode-row small{display:none}.episode-row summary span{font-size:11px}}
-.grp-card.open .grp-variants{display:grid;grid-template-columns:1fr;gap:8px;padding:10px}
-@media(min-width:600px){.grp-card.open .grp-variants{grid-template-columns:repeat(3,1fr)}}
+.episode-row{min-width:0}
+.grp-card.open>.grp-variants{display:grid;grid-template-columns:1fr;gap:8px;padding:10px}
+@media(min-width:600px){.grp-card.open>.grp-variants{grid-template-columns:repeat(3,1fr)}}
 
 @keyframes groupFileEnter{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
 .grp-card.open .grp-variants .file-card:nth-child(-n+12){animation:groupFileEnter .24s ease-out}
@@ -296,26 +287,35 @@ function seriesRows(variants){
     });
     return Array.from(rows.values());
 }
-function showEpisode(el){
-    if(!el.open)return;
-    var box=el.querySelector('.episode-options');
-    if(box.childElementCount)return;
-    var group=GROUP_DATA[el.closest('.grp-card').dataset.gk];
-    var row=group&&group.episodeRows&&group.episodeRows[Number(el.dataset.index)];
-    if(row)box.innerHTML=row.items.map(function(v){return cardHtml(v,true,!!group.read_only_group);}).join('');
+function episodeHtml(parent,row){
+    var items=row.items;
+    items.sort(function(a,b){return (b.quality_height||0)-(a.quality_height||0);});
+    if(items.length===1)return cardHtml(items[0],true,!!parent.read_only_group);
+    var counts=new Map();
+    items.forEach(function(v){
+        var label=qlabel(v);
+        counts.set(label,(counts.get(label)||0)+1);
+    });
+    var cover=items.find(function(v){return v.tg_thumb;});
+    // Episodes are views of the series, never separately saved group IDs.
+    return groupHtml({
+        key:parent.key+'-ep-'+encodeURIComponent(items[0].episode_detected_label),
+        episode:true,group_type:'quality',title:esc(row.label),count:items.length,
+        tg_thumb:cover?cover.tg_thumb:'',duration:items[0].duration,
+        chips:Array.from(counts,function(pair){return {label:pair[0],count:pair[1]};}),
+        variants:items,read_only_group:parent.read_only_group
+    });
 }
-function episodeHtml(row,index){
-    row.items.sort(function(a,b){return (b.quality_height||0)-(a.quality_height||0);});
-    var choices=Array.from(new Set(row.items.map(qlabel)));
-    return '<details class="episode-row" data-index="'+index+'" ontoggle="showEpisode(this)"><summary><strong>'+esc(row.label)+'</strong>'+
-        '<span>'+esc(choices.slice(0,4).join(' · '))+(choices.length>4?' +'+(choices.length-4):'')+'</span>'+
-        '<small>'+row.items.length+(row.items.length===1?' file':' files')+'</small></summary>'+
-        '<div class="episode-options"></div></details>';
+function groupContents(g,episodes){
+    if(episodes&&episodes.some(function(row){return row.items.length>1;})){
+        return episodes.map(function(row){return episodeHtml(g,row);}).join('');
+    }
+    return g.variants.map(function(v){return cardHtml(v,true,!!g.read_only_group);}).join('');
 }
 function groupHtml(g){
     GROUP_DATA[g.key]=g;
     if(!g.read_only_group)g.variants.forEach(function(v){FILE_DATA[v.file_id]=v;});
-    var canManage=isAdminView&&!g.read_only_group;
+    var canManage=isAdminView&&!g.read_only_group&&!g.episode;
     var open=openGroups[g.key]?' open':'';
     var series=g.group_type==='series',chips='';
     if(series){
@@ -331,7 +331,7 @@ function groupHtml(g){
     }
     var pill=\'<span class="source-pill master"><span class="source-dot"></span>ALL</span>\';
     var dur=!series&&g.duration?'<span class="dur-chip">'+esc(g.duration)+'</span>':'';
-    var idChip=groupIdChip(g.num||g.gid,true);
+    var idChip=g.episode?'':groupIdChip(g.num||g.gid,true);
     var badge=series?'<span class="grp-badge">'+(g.episode_count==null?g.count:g.episode_count)+' EPISODES</span>':'';
     badge+='<span class="grp-badge grp-file-count">'+g.count+(g.count===1?' FILE':' FILES')+'</span>';
     var adm='';
@@ -343,7 +343,7 @@ function groupHtml(g){
     var poster='';
     if(pMode!=='none'){
         poster='<div class="poster-box">'+
-            (g.tg_thumb?'<img src="'+g.tg_thumb+'" class="fc-poster" onerror="this.style.display=\\'none\\'" loading="lazy" decoding="async">':'')+
+            (g.tg_thumb?'<img src="'+esc(g.tg_thumb)+'" class="fc-poster" onerror="this.style.display=\\'none\\'" loading="lazy" decoding="async">':'')+
             '<div class="poster-top">'+idChip+badge+dur+pill+'</div>'+
             '<div class="grp-bottom">'+chips+'</div>'+
             '<button type="button" class="group-poster-trigger" aria-label="'+(canManage?'Show group editing options':'Open group')+'" aria-expanded="'+(!canManage&&open?'true':'false')+'" onclick="grpPoster(this,event)"></button>'+
@@ -353,22 +353,16 @@ function groupHtml(g){
     var textTrigger=canManage&&pMode==='none'?' role="button" tabindex="0" aria-label="Show group editing options" aria-expanded="false" onkeydown="textGroupKey(this.closest(\\'.grp-card\\'),event)"':'';
     var textInfo='<div class="grp-textinfo"'+textTrigger+'>'+idChip+badge+dur+chips+pill+'</div>'+
         ((canManage&&pMode==='none')?'<div class="grp-textadmin">'+adm+'</div>':'');
-    var inner='';
-    if(series&&episodes.some(function(row){return row.items.length>1;})){
-        g.episodeRows=episodes;
-        inner=episodes.map(episodeHtml).join('');
-    }else{
-        g.variants.forEach(function(v){inner+=cardHtml(v,true,!!g.read_only_group);});
-    }
+    var inner=g.episode&&!open?'':groupContents(g,episodes);
     var textCard=canManage&&pMode==='none';
     var textCardClick=textCard?' onclick="textGroupClick(this,event)"':'';
     var headControl=textCard?' data-text-trigger role="button" tabindex="0" aria-label="Show group editing options" aria-expanded="false" onkeydown="textGroupKey(this.closest(\\'.grp-card\\'),event)"':' role="button" tabindex="0" aria-label="Collapse group" onclick="toggleGroup(this.parentNode)" onkeydown="if(event.target===this &amp;&amp; (event.key===\\'Enter\\' || event.key===\\' \\')){event.preventDefault();toggleGroup(this.parentNode)}"';
-    return '<div class="grp-card'+open+'" data-gk="'+g.key+'"'+textCardClick+'>'+
+    return '<div class="grp-card'+(g.episode?' episode-row':'')+open+'" data-gk="'+g.key+'"'+textCardClick+'>'+
         '<div class="grp-master">'+poster+
             '<div class="grp-body"><button type="button" class="grp-title grp-title-button" aria-expanded="'+(open?'true':'false')+'" aria-controls="gv-'+esc(g.key)+'" onclick="event.stopPropagation();toggleGroup(this.closest(\\'.grp-card\\'))">'+g.title+'</button>'+textInfo+'</div>'+
         '</div>'+
         '<div class="grp-openhead"'+headControl+'>'+idChip+badge+dur+'<button type="button" class="grp-title grp-open-title" onclick="event.stopPropagation();toggleGroup(this.closest(\\'.grp-card\\'))">'+g.title+'</button>'+(canManage?'<span class="grp-oadmin">'+adm+'</span>':'')+'<span class="grp-arrow">&#9662;</span></div>'+
-        (g.read_only_group?'<div class="sg-preview-note">'+(g.truncated?'Only part of this group is shown. ':'')+'File preview only. To edit or merge, open the saved group in search.</div>':'')+
+        (g.read_only_group&&!g.episode?'<div class="sg-preview-note">'+(g.truncated?'Only part of this group is shown. ':'')+'File preview only. To edit or merge, open the saved group in search.</div>':'')+
         '<div class="grp-variants" id="gv-'+esc(g.key)+'">'+inner+'</div>'+
     '</div>';
 }
@@ -376,7 +370,7 @@ function groupHtml(g){
 function grpPoster(el,e){
     var card=el.closest('.grp-card');
     e.stopPropagation();
-    if(!isAdminView||(GROUP_DATA[card.dataset.gk]||{}).read_only_group){toggleGroup(card);return;}
+    if(!isAdminView||card.classList.contains('episode-row')||(GROUP_DATA[card.dataset.gk]||{}).read_only_group){toggleGroup(card);return;}
     var was=card.classList.contains('grp-active');
     document.querySelectorAll('.grp-card.grp-active').forEach(function(c){setGroupMenu(c,false);});
     document.querySelectorAll('.file-card.admin-active').forEach(function(c){setFileMenu(c,false);});
@@ -397,11 +391,17 @@ function toggleGroup(el){
     var k=el.getAttribute('data-gk'),title=el.querySelector('.grp-title-button'),head=el.querySelector('.grp-openhead');
     var openTitle=el.querySelector('.grp-open-title');
     var focusWasTitle=document.activeElement===title,focusWasHead=document.activeElement===head||document.activeElement===openTitle;
-    if(isAdminView)setGroupMenu(el,false);
+    var group=GROUP_DATA[k];
+    var manages=isAdminView&&group&&!group.episode&&!group.read_only_group;
+    if(manages)setGroupMenu(el,false);
     el.querySelectorAll('.file-card.admin-active').forEach(function(c){setFileMenu(c,false);});
     var isOpen=el.classList.toggle('open');
     if(title)title.setAttribute('aria-expanded',isOpen?'true':'false');
-    if(!isAdminView){var poster=el.querySelector('.group-poster-trigger');if(poster)poster.setAttribute('aria-expanded',isOpen?'true':'false');}
+    if(isOpen&&group&&group.episode){
+        var box=el.querySelector('.grp-variants');
+        if(!box.childElementCount)box.innerHTML=groupContents(group);
+    }
+    if(!manages){var poster=el.querySelector('.group-poster-trigger');if(poster)poster.setAttribute('aria-expanded',isOpen?'true':'false');}
     if(isOpen){openGroups[k]=1;if(focusWasTitle&&head)(head.hasAttribute('data-text-trigger')?openTitle:head).focus();}
     else{delete openGroups[k];if(focusWasHead&&title)title.focus();}
 }

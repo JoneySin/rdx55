@@ -420,7 +420,7 @@ function setFileMenu(card,open){
 }
 function setGroupMenu(card,open){
     card.classList.toggle('grp-active',open);
-    card.querySelectorAll('.group-poster-trigger,.grp-textinfo[role=button],.grp-openhead[data-text-trigger]').forEach(function(b){b.setAttribute('aria-expanded',open?'true':'false');});
+    card.querySelectorAll(':scope > .grp-master .group-poster-trigger,:scope > .grp-master .grp-textinfo[role=button],:scope > .grp-openhead[data-text-trigger]').forEach(function(b){b.setAttribute('aria-expanded',open?'true':'false');});
 }
 function toggleAdminBtns(card,e){
     if(e)e.stopPropagation();if(!card)return;
