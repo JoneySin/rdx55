@@ -14,21 +14,35 @@ function staggerCards(container,onReveal){
         showImmediately();return null;
     }
     var library = container.id === 'results';
+    var visible=new WeakSet();
+    function resetCard(c){
+        clearTimeout(c._entryTimer);
+        delete c._entryTimer;
+        c.classList.remove('card-enter','card-visible');
+        c.style.animationDelay='';
+    }
     var obs;
     try{
         obs=new window.IntersectionObserver(function(entries){
             var seen=0;
             entries.forEach(function(entry){
-                if(!entry.isIntersecting) return;
                 var c=entry.target;
+                if(!entry.isIntersecting){
+                    if(library && visible.delete(c))resetCard(c);
+                    return;
+                }
+                // Re-arm only after a full exit, not on every threshold crossing.
+                if(visible.has(c))return;
+                visible.add(c);
+                c.classList.add('card-enter');
                 var delay=library ? Math.min(seen,5)*0.045 : Math.min(seen,10)*0.08;
                 seen++;
                 c.style.animationDelay=delay+'s';
                 c.classList.add('card-visible');
                 if(typeof onReveal==='function')onReveal(c);
                 var totalDur=((library ? 0.48 : 0.6)+delay)*1000;
-                setTimeout(function(){ c.classList.remove('card-enter','card-visible'); c.style.animationDelay=''; },totalDur);
-                obs.unobserve(c);
+                c._entryTimer=setTimeout(function(){resetCard(c);},totalDur);
+                if(!library)obs.unobserve(c);
             });
         },{threshold:0.01});
         cards.forEach(function(c){ obs.observe(c); });
@@ -41,6 +55,8 @@ function staggerCards(container,onReveal){
 function animateLibrary(container){
     if(container._entryObserver)container._entryObserver.disconnect();
     container.querySelectorAll(':scope > :is(.grp-card,.file-card,.fc)').forEach(function(card){
+        clearTimeout(card._entryTimer);
+        card.classList.remove('card-visible');
         card.classList.add('card-enter');
     });
     container._entryObserver=staggerCards(container);
