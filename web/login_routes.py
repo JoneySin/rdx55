@@ -1,11 +1,12 @@
 import logging
+import re
 import secrets
 import time
 from collections import deque
 from aiohttp import web
 from web.web_assets import build_page, form_wrapper, get_auth, get_client_ip
 from utils import temp
-from info import ADMINS
+from info import ADMINS, is_bot_admin
 from database.users_chats_db import web_db, get_local_now, OTPRateLimited
 
 logger = logging.getLogger(__name__)
@@ -72,7 +73,7 @@ async def login_user(req):
     role, _ = await get_auth(req)
     if role:
         return web.HTTPFound('/dashboard')
-    content = '<form action="/api/login" method="post"><input type="email" name="email" placeholder="Email Address" required><input type="password" name="password" placeholder="Password" required><button class="submit-btn" type="submit">Sign In</button></form><div style="margin-top:20px; display:flex; justify-content:space-between; font-size:14px;"><a href="/forgot_password" style="color:var(--muted); text-decoration:none;">Forgot Password?</a><a href="/register" style="color:var(--text); text-decoration:none; font-weight:700;">New? Join Now</a></div>'
+    content = '<form action="/api/login" method="post"><input type="email" name="email" placeholder="Email Address" required><input type="password" name="password" placeholder="Password" required><button class="submit-btn" type="submit">Admin sign in</button></form><div style="margin-top:20px; display:flex; justify-content:space-between; font-size:14px;"><a href="/forgot_password" style="color:var(--muted); text-decoration:none;">Forgot Password?</a><a href="/register" style="color:var(--text); text-decoration:none; font-weight:700;">Admin setup</a></div>'
     return build_page("Sign In", form_wrapper("Sign In", content, req.query.get('err',''), req.query.get('msg','')), "login-bg")
 
 @login_routes.post('/api/login')
@@ -84,7 +85,7 @@ async def api_login_user(req):
         return web.HTTPFound('/login?err=Too many login attempts. Please try again later.')
     user = await web_db.verify_login(d.get('email'), d.get('password'))
     if user:
-        if int(user['tg_id']) not in ADMINS:
+        if not is_bot_admin(int(user['tg_id']), ADMINS):
             return web.HTTPFound('/login?err=Sirf bot admin hi login kar sakta hai.')
         if int(user['tg_id']) in temp.BANNED_USERS:
             return web.HTTPFound('/login?err=This account is suspended.')
@@ -104,9 +105,13 @@ async def api_login_user(req):
             for k in [k for k, v in temp.USER_SESSIONS.items() if v.get('expiry', 0) <= now]:
                 temp.USER_SESSIONS.pop(k, None)
         await web_db.create_session(s, user['tg_id'], expiry)
-        res = web.HTTPFound('/dashboard')
+        destination = req.cookies.get('admin_return', '')
+        if not re.fullmatch(r'/(?:watch|open-watch|download)/[0-9]+(?:[?][a-zA-Z0-9_=&.-]+)?', destination):
+            destination = '/dashboard'
+        res = web.HTTPFound(destination)
         res.set_cookie('user_session', s, max_age=86400 * 7, path='/',
                        httponly=True, secure=_is_https(req), samesite='Lax')
+        res.del_cookie('admin_return', path='/api/login')
         return res
     _record_hit(f"login_ip:{ip}", 300)
     if email:
@@ -116,7 +121,7 @@ async def api_login_user(req):
 @login_routes.get('/register')
 async def register_user(req):
     content = '<form action="/api/register_step1" method="post"><input type="number" name="tg_id" placeholder="Telegram ID (e.g. 123456)" required><input type="email" name="email" placeholder="Email Address" required><input type="password" name="password" placeholder="Create Password" required><button class="submit-btn" type="submit">Send OTP via Telegram</button></form><p style="margin-top:15px; font-size:14px; color:var(--muted)">Already have an account? <a href="/login" style="color:var(--text); text-decoration:none; font-weight:700;">Sign In</a></p>'
-    return build_page("Create Account", form_wrapper("Create Account", content, req.query.get('err','')), "login-bg")
+    return build_page("Admin setup", form_wrapper("Admin setup", content, req.query.get('err','')), "login-bg")
 
 @login_routes.post('/api/register_step1')
 async def api_register_step1(req):
@@ -127,7 +132,7 @@ async def api_register_step1(req):
             raise ValueError
     except (TypeError, ValueError):
         return web.HTTPFound('/register?err=Invalid Telegram ID')
-    if tg_id not in ADMINS:
+    if not is_bot_admin(tg_id, ADMINS):
         return web.HTTPFound('/register?err=Sirf bot admin hi account bana sakta hai.')
     ip = _client_ip(req)
     if _is_throttled(f"reg_ip:{ip}", 10, 600) or _is_throttled(f"reg_tg:{tg_id}", 5, 600):
@@ -165,7 +170,7 @@ async def verify_registration_page(req):
             raise ValueError
     except (TypeError, ValueError):
         return web.HTTPFound('/register')
-    content = f'<p style="color:var(--muted); margin-bottom:15px; font-size:14px;">We sent a 6-digit OTP to your Telegram bot PM.</p><form action="/api/register_step2" method="post"><input type="hidden" name="tg_id" value="{tg_id}"><input type="text" name="otp" placeholder="Enter 6-digit OTP" required><button class="submit-btn" type="submit">Verify & Create Account</button></form>'
+    content = f'<p style="color:var(--muted); margin-bottom:15px; font-size:14px;">We sent a 6-digit OTP to your Telegram bot PM.</p><form action="/api/register_step2" method="post"><input type="hidden" name="tg_id" value="{tg_id}"><input type="text" name="otp" placeholder="Enter 6-digit OTP" required><button class="submit-btn" type="submit">Verify & Admin setup</button></form>'
     return build_page("Verify Registration", form_wrapper("Verify OTP", content, req.query.get('err','')), "login-bg")
 
 @login_routes.post('/api/register_step2')
@@ -177,7 +182,7 @@ async def api_register_step2(req):
             raise ValueError
     except (TypeError, ValueError):
         return web.HTTPFound('/register?err=Invalid Request')
-    if tg_id not in ADMINS:
+    if not is_bot_admin(tg_id, ADMINS):
         return web.HTTPFound('/register?err=Sirf bot admin hi account bana sakta hai.')
     otp = str(d.get('otp') or '').strip()
     if tg_id not in getattr(temp, 'REG_PENDING', {}): return web.HTTPFound('/register?err=Session expired. Try again.')
@@ -212,7 +217,7 @@ async def api_forgot_password(req):
             raise ValueError
     except (TypeError, ValueError):
         return web.HTTPFound('/forgot_password?err=Invalid Telegram ID')
-    if tg_id not in ADMINS:
+    if not is_bot_admin(tg_id, ADMINS):
         return web.HTTPFound('/forgot_password?err=Sirf bot admin hi account use kar sakta hai.')
     ip = _client_ip(req)
     if _is_throttled(f"fp_ip:{ip}", 10, 600) or _is_throttled(f"fp_tg:{tg_id}", 3, 600):
@@ -240,7 +245,7 @@ async def api_reset_password(req):
             raise ValueError
     except (TypeError, ValueError):
         return web.HTTPFound('/forgot_password?err=Invalid Input')
-    if tg_id not in ADMINS:
+    if not is_bot_admin(tg_id, ADMINS):
         return web.HTTPFound('/forgot_password?err=Sirf bot admin hi account use kar sakta hai.')
     new_password = d.get('new_password') or ''
     if len(new_password) < MIN_PASSWORD_LEN:

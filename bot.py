@@ -41,7 +41,7 @@ from web import web_app
 from web.search_api import start_group_scan, stop_group_scan
 from web.stream_routes import is_message_streaming, STREAM_IDLE_GRACE
 from info import (
-    API_ID, API_HASH, BOT_TOKEN, PORT, ADMINS,
+    API_ID, API_HASH, BOT_TOKEN, PORT, ADMINS, is_bot_admin,
     LOG_CHANNEL, BIN_CHANNEL, TIME_ZONE, STARTUP_GROUP_SCAN,
     PROXY, SESSION_STRING, SESSION_DIR, AUTH_RETRY_ATTEMPTS, AUTH_RETRY_DELAY
 )
@@ -55,7 +55,7 @@ from stream_security import init_secret
 
 async def admin_message_guard(client, message):
     user = getattr(message, "from_user", None)
-    if user and user.id in ADMINS:
+    if user and is_bot_admin(user.id, ADMINS):
         return
     # Only /start needs a visible reply; silently ignore other unsolicited input.
     if await (filters.command("start") & filters.incoming)(client, message):
@@ -68,7 +68,7 @@ async def admin_message_guard(client, message):
 
 async def admin_callback_guard(client, query):
     user = getattr(query, "from_user", None)
-    if user and user.id in ADMINS:
+    if user and is_bot_admin(user.id, ADMINS):
         return
     try:
         await query.answer(ACCESS_DENIED, show_alert=True)
@@ -83,7 +83,7 @@ async def ban_check_middleware(client, message):
     if (uid and int(uid) in temp.BANNED_USERS) or (cid and int(cid) in temp.BANNED_CHATS):
         # Banned non-admins should receive the same /start response while all
         # other banned traffic remains blocked as before.
-        if uid and uid not in ADMINS and await (filters.command("start") & filters.incoming)(client, message):
+        if uid and not is_bot_admin(uid, ADMINS) and await (filters.command("start") & filters.incoming)(client, message):
             try:
                 await message.reply(ACCESS_DENIED)
             except Exception:

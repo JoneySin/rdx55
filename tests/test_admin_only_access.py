@@ -151,6 +151,62 @@ class AdminMediaAuthorizationTests(unittest.IsolatedAsyncioTestCase):
         data['hash'] = hmac.new(secret, check.encode(), hashlib.sha256).hexdigest()
         return urllib.parse.urlencode(data)
 
+    async def test_production_admin_boundary(self):
+        from web import access, stream_routes, dashboard_routes
+        from stream_security import sign_params
+        app = web.Application(middlewares=[access.admin_access])
+        app.router.add_post('/api/telegram-media', access.telegram_media)
+        app.add_routes(stream_routes.routes)
+        app.add_routes(dashboard_routes.dashboard_routes)
+        app.add_routes(self.api.search_routes)
+        async def future_route(req):
+            return web.Response(text='admin')
+        app.router.add_get('/api/future', future_route)
+        records = {}
+        async def create(sid, uid, expiry):
+            records[sid] = dict(tg_id=uid, expiry=expiry)
+        async def lookup(sid):
+            return records.get(sid)
+        async def remove(sid):
+            records.pop(sid, None)
+        async with TestClient(TestServer(app)) as client:
+            with (patch.object(access.web_db, 'create_session', side_effect=create),
+                  patch.object(access.web_db, 'get_session', side_effect=lookup),
+                  patch.object(access.web_db, 'delete_session', side_effect=remove),
+                  patch.object(stream_routes, 'media_watch', AsyncMock(return_value='test-player')) as watch,
+                  patch.object(stream_routes, 'media_download', AsyncMock(return_value=web.Response(body=b'file'))) as download):
+                query = sign_params(33, 600)
+                video = '/watch/33?' + query
+                file = '/download/33?' + query
+                self.assertEqual(await (await client.get('/health')).json(), {'status': 'alive'})
+                self.assertIn('Admin sign in', await (await client.get('/')).text())
+                for path in (video, file, '/api/watch/switch', '/miniapp', '/api/future', '/api/search'):
+                    method = client.post if path == '/api/watch/switch' else client.get
+                    self.assertEqual((await method(path)).status, 403, path)
+                self.assertEqual((await client.get('/dashboard', allow_redirects=False)).status, 302)
+                loader = await client.get(video, headers={'Accept':'text/html'})
+                self.assertIn('Checking admin access', await loader.text())
+                watch.assert_not_awaited()
+                download.assert_not_awaited()
+                for uid, status in ((999, 403), (1, 204)):
+                    result = await client.post('/api/telegram-media', headers={'X-Telegram-Init-Data':self.init_data(uid)})
+                    self.assertEqual(result.status, status)
+                self.assertIn('admin_media', result.cookies)
+                self.assertTrue(result.cookies['admin_media']['httponly'])
+                self.assertEqual(await (await client.get(video)).text(), 'test-player')
+                self.assertEqual(await (await client.get(file)).read(), b'file')
+                self.assertEqual((await client.get('/watch/33')).status, 403)
+                self.assertEqual((await client.get('/miniapp')).status, 200)
+                self.assertEqual((await client.get('/api/future')).status, 403)
+                self.assertEqual((await client.get('/dashboard', allow_redirects=False)).status, 302)
+                await client.get('/logout', allow_redirects=False)
+                self.assertFalse(records)
+                self.assertEqual((await client.get(file)).status, 403)
+                admin = {'user_session':'admin-test'}
+                self.assertEqual((await client.get('/api/future', cookies=admin)).status, 200)
+                self.assertEqual(await (await client.get(video, cookies=admin)).text(), 'test-player')
+                self.assertEqual((await client.get(file, cookies={'user_session':'other-test'})).status, 403)
+
     async def test_private_endpoints_reject_guests_and_nonadmins(self):
         paths = ['/api/search', '/api/thumb?file_id=one', '/api/group/thumb?gid=1',
                  '/api/actor_suggest?q=a', '/api/actor/photo?id=1', '/api/post/photo?id=x']

@@ -1424,7 +1424,8 @@ class EditorPlayerTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('href="/playlists"', user)
         self.assertNotIn('href="/admin/recycle"', user)
         self.assertNotIn('href="/stats"', user)
-        self.assertIn('href="/dashboard" class="sb-link active"', user)
+        self.assertNotIn('id="sidebar"', user)
+        self.assertNotIn('id="inlinePlayer"', user)
         self.assertIn('aria-label="YourX home"', admin)
 
     def test_shared_page_title_is_escaped_and_player_only_for_authenticated_users(self):

@@ -1,4 +1,3 @@
-import time
 from aiohttp import web
 from web.web_assets import build_page, get_auth, DEFAULT_MEDIA_MODE, DIRECTORY_FILTER_CSS
 from utils import temp
@@ -1289,23 +1288,21 @@ async def dash(req):
 
 @dashboard_routes.get('/logout')
 async def logout(req):
-    s_user = req.cookies.get('user_session')
-    temp.USER_SESSIONS.pop(s_user, None)
-    if s_user:
-        try:
-            await web_db.delete_session(s_user)
-        except Exception:
-            pass
     res = web.HTTPFound('/login')
-    res.del_cookie('user_session', path='/')
+    res.del_cookie('admin_return', path='/api/login')
+    for name, prefix in (('user_session', ''), ('admin_media', 'media:')):
+        token = req.cookies.get(name)
+        if token and ':' not in token:
+            sid = prefix + token
+            temp.USER_SESSIONS.pop(sid, None)
+            try:
+                await web_db.delete_session(sid)
+            except Exception:
+                pass
+        res.del_cookie(name, path='/')
     return res
 
 
 @dashboard_routes.get('/health')
 async def koyeb_health_check(req):
-    return web.json_response({
-        "status": "alive",
-        "platform": "koyeb",
-        "telegram_ready": bool(getattr(temp, "BOT_READY", False)),
-        "uptime_seconds": round(time.time() - temp.START_TIME, 2),
-    })
+    return web.json_response({"status": "alive"})

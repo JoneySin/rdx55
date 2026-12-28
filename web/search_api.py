@@ -26,7 +26,7 @@ from pymongo.errors import DuplicateKeyError
 
 from utils import temp, get_size, get_duration_str
 from stream_security import sign_params, STREAM_TTL, verify
-from info import BIN_CHANNEL, ADMINS, BOT_TOKEN, MAX_WEB_RESULTS, MAX_THUMB_CACHE, MEDIA_STORAGE_CHANNEL
+from info import BIN_CHANNEL, ADMINS, is_bot_admin, BOT_TOKEN, MAX_WEB_RESULTS, MAX_THUMB_CACHE, MEDIA_STORAGE_CHANNEL
 from database.ia_filterdb import invalidate_recent, COLLECTIONS, FILE_COLLECTIONS, groups, group_seq, group_search_cursors, get_files_by_ids, find_phrase_files, search_groups, get_groups_by_ids, get_search_results, get_recent_files, db as filter_db, delete_single_file, permanently_delete_source_file, build_media_meta, doc_resolution_text, msg_media, FILE_PROJECTION, FILE_PROJECTION_SCORED, GROUP_PROJECTION, _build_regex, _strict_text_query, build_query_filter, build_actor_search_filter, actors, group_tag_gids, group_tag_or_clause, is_group_id_query, invalidate_group_tag_cache, unpack_new_file_id, propagate_file_edit, propagate_file_fields, hide_from_master
 from database.ia_filterdb import reconcile_manual_resolution
 from web.utils.custom_dl import TGCustomYield
@@ -382,8 +382,7 @@ async def bg_prefetch_worker(tg_id, q, col, mode, prefetch_offset, lim):
             PREFETCH_CACHE[cache_key] = (docs, next_off)
 
             if mode != "none":
-                warmup_docs = docs if tg_id in ADMINS else docs[:5]
-                for doc in warmup_docs:
+                for doc in docs:
                     if (doc.get("thumb_url") or "").startswith("TG_ID:"):
                         _warm_thumbnail(doc, epoch)
 
@@ -421,15 +420,17 @@ def verify_telegram_init_data(init_data: str) -> dict | None:
 
 
 async def _resolve_role_for_tg(tg_id):
-    return "admin" if tg_id in ADMINS else None
+    return "admin" if is_bot_admin(tg_id, ADMINS) and tg_id not in temp.BANNED_USERS else None
 
 
 async def get_user_role(req):
+    if isinstance(req, web.Request) and 'verified_telegram_admin' in req:
+        return 'admin', req['verified_telegram_admin']
     init_data = req.headers.get("X-Telegram-Init-Data", "").strip()
     if init_data:
         user = verify_telegram_init_data(init_data)
-        if user:
-            tg_id = int(user.get("id", 0))
+        if isinstance(user, dict):
+            tg_id = user.get("id")
             if tg_id:
                 role = await _resolve_role_for_tg(tg_id)
                 if role: return role, tg_id

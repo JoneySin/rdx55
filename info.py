@@ -131,3 +131,7 @@ else:
         logger.error("❌ Invalid URL - must start with https:// for Telegram Mini App support")
         exit(1)
 
+
+def is_bot_admin(tg_id, allowed):
+    """Only configured Telegram user IDs grant access, never group roles."""
+    return isinstance(tg_id, int) and not isinstance(tg_id, bool) and tg_id > 0 and tg_id in allowed

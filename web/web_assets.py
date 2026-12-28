@@ -9,7 +9,7 @@ import html
 import ipaddress
 import orjson
 from aiohttp import web
-from info import ADMINS
+from info import ADMINS, is_bot_admin
 from utils import temp
 from database.users_chats_db import web_db
 from web.player_assets import PLAYER_UI
@@ -1034,19 +1034,31 @@ def render_category_picker(options, selected_value="", field_class="profile-fiel
     )
 
 async def get_auth(req):
-    s_user = req.cookies.get('user_session')
-    session = temp.USER_SESSIONS.get(s_user) if s_user else None
-    if s_user and not session:
+    return await _session_auth(req.cookies.get('user_session'))
+
+
+async def get_media_auth(req):
+    return await _session_auth(req.cookies.get('admin_media'), 'media:')
+
+
+async def _session_auth(token, prefix=''):
+    if not token or ':' in token:
+        return None, None
+    s_user = prefix + token
+    session = temp.USER_SESSIONS.get(s_user)
+    if not session:
         try:
             session = await web_db.get_session(s_user)
             if session:
                 temp.USER_SESSIONS[s_user] = session
         except Exception:
             session = None
-    if session and session['expiry'] > time.time():
-        tg_id = int(session['tg_id'])
-        if tg_id in ADMINS: return 'admin', tg_id
+    if not session or session['expiry'] <= time.time():
+        temp.USER_SESSIONS.pop(s_user, None)
         return None, None
+    tg_id = int(session['tg_id'])
+    if is_bot_admin(tg_id, ADMINS) and tg_id not in temp.BANNED_USERS:
+        return 'admin', tg_id
     return None, None
 
 NAV_MENU = (
@@ -1150,29 +1162,29 @@ _NAV_SHELL = ('<div class="sidebar" id="sidebar" aria-hidden="true" inert>'
     '<a class="logo" href="/dashboard" aria-label="YourX home">' + BRAND_MARKUP + '</a>'
     '<div class="topbar-right"><button class="theme-btn" onclick="toggleThemeFixed()"><span aria-hidden="true">🌗</span> Theme</button></div></div>')
 
-_NAV_GUEST = ('<div class="topbar" style="position:absolute; width:100%; box-shadow:none; background:transparent;">'
+_NAV_AUTH = ('<div class="topbar" style="position:absolute; width:100%; box-shadow:none; background:transparent;">'
     '<a class="logo guest-brand" href="/" aria-label="YourX home">' + BRAND_MARKUP + '</a>'
     '<div class="topbar-right"><button class="theme-btn" onclick="toggleThemeFixed()"><span aria-hidden="true">🌗</span> Theme</button></div></div>')
 
 
 def build_page(title, body, cls="", active_tab="", role=None):
-    if role:
+    admin = role == "admin"
+    if admin:
         links = "".join(
             f'<a href="{href}" class="sb-link {"active" if active_tab == tab else ""}"><span class="sb-icon" aria-hidden="true">{icon}</span><span class="sb-label">{label}</span></a>'
             for tab, href, icon, label in NAV_MENU
-            if role == "admin" or tab not in ("stats", "recycle", "playlists")
         )
         nav = _NAV_SHELL.format(links=links)
     else:
-        nav = _NAV_GUEST
+        nav = _NAV_AUTH
 
-    modals = _ADMIN_MODALS if role == 'admin' else ""
+    modals = _ADMIN_MODALS if admin else ""
 
-    player = PLAYER_UI if role else ""
-    picker = PLAYLIST_PICKER if role == 'admin' else ''
+    player = PLAYER_UI if admin else ""
+    picker = PLAYLIST_PICKER if admin else ''
     head = _cached_head if _external_assets.get() else _HEAD_POST
     return _h(_HEAD_PRE + '<title>' + html.escape(str(title)) + head
-              + f'<body class="{cls}">' + ('<script>window.PLAYLIST_ADMIN=true;</script>' if role == 'admin' else '') + nav + body + modals + picker + player + '</body></html>')
+              + f'<body class="{cls}">' + ('<script>window.PLAYLIST_ADMIN=true;</script>' if admin else '') + nav + body + modals + picker + player + '</body></html>')
 
 
 def form_wrapper(title, content, err="", msg=""):
