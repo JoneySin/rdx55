@@ -309,7 +309,8 @@ function episodeHtml(parent,row){
     var cover=member||items.find(function(v){return v.tg_thumb;});
     var thumb=meta.custom_thumb?'/api/group/thumb?gid='+encodeURIComponent(parent.gid)+'&episode='+encodeURIComponent(key)+'&v='+encodeURIComponent(meta.revision):cover&&cover.tg_thumb;
     var defaultTitle=(unesc(parent.title)+' '+key).trim();
-    var title=row.custom?row.label:defaultTitle;
+    var codeOnly=/^(?:S[0-9]{1,2})?E?[0-9]{1,3}$/i.test(row.label);
+    var title=row.custom&&(!codeOnly||gmEpisodeCode(row.label)!==key)?row.label:defaultTitle;
     // Episodes are views of the series, never separately saved group IDs.
     return groupHtml({
         key:parent.key+'-ep-'+encodeURIComponent(items[0].episode_detected_label),
@@ -777,7 +778,7 @@ function openGroupModal(o){
     if(gmSaveInProgress)return;
     gmImageReading=false;
     var mode0=o.custom?'custom':(o.thumbFid?'member':'auto');
-    GM={mode:o.mode,episodeKey:o.episodeKey,defaultTitle:o.defaultTitle,gid:o.gid||'',num:o.num||'',files:(o.files||[]).map(function(f){return Object.assign({},f);}),
+    GM={mode:o.mode,episodeKey:o.episodeKey,defaultTitle:o.defaultTitle,gid:o.gid||'',num:o.num||'',files:(o.files||[]).map(function(f){return Object.assign({},f,{originalLabel:f.episode_custom_label||''});}),
         type:o.groupType==='series'?'series':'quality',seriesOrdered:o.groupType==='series',thumbFid:o.thumbFid||'',thumbMode:mode0,
         hasCustom:!!o.custom,actors:(o.actors||[]).filter(function(a){return !!a;}).slice(),caption:String(o.caption||''),
         pick:null,pickTarget:null,pickConfirmed:false,savedGid:'',ts:Date.now()+'-'+Math.random().toString(36).slice(2)};
@@ -872,15 +873,34 @@ function gmLocalPreview(input){
     reader.onerror=function(){if(input.isConnected&&input.files&&input.files[0]===selected){gmImageReading=false;input.value='';GM.thumbMode='auto';gmRenderThumbs();showToast('Could not read the selected image.','error');}};
     reader.readAsDataURL(selected);
 }
-function gmRenderMembers(){
+function gmEpisodeCode(value){
+    var m=String(value||'').trim().match(/^(?:(?:s(?:eason)?[ ._-]*([0-9]{1,2})[ ._-]*)?(?:episode|ep|e|part|pt|chapter|ch|bts)[ ._-]*)?([0-9]{1,3})$/i);
+    if(!m||!Number(m[2]))return '';
+    return (m[1]?'S'+String(Number(m[1])).padStart(2,'0'):'')+'E'+String(Number(m[2])).padStart(2,'0');
+}
+function gmUpdateCount(){
     var count=document.getElementById('gmFileCount');
-    if(count)count.textContent=GM.files.length+(GM.files.length===1?' file':' files');
+    if(!count)return;
+    var text=GM.files.length+(GM.files.length===1?' File':' Files');
+    if(GM.type==='series'&&!GM.pick){
+        var keys=new Set(GM.files.map(function(f){
+            var value=(f.episode_custom_label||'').trim(),old=f.originalLabel||'';
+            if(!value&&old)return f.episode_hint||('file:'+f.file_id);
+            if(value!==old&&gmEpisodeCode(value))return gmEpisodeCode(value);
+            return f.episode_detected_label||gmEpisodeCode(value)||f.episode_hint||('file:'+f.file_id);
+        }));
+        text=keys.size+(keys.size===1?' Episode':' Episodes')+' · '+text;
+    }
+    count.textContent=text;
+}
+function gmRenderMembers(){
+    gmUpdateCount();
     var series=GM.type==='series'&&!GM.pick,h='';
     var label=document.getElementById('gmMembersLabel'),hint=document.getElementById('gmMemberHint');
     if(label)label.textContent=series?'SERIES FILES & EPISODE ORDER':'FILES';
-    if(hint)hint.textContent=series?'Use the arrows to arrange files. Add an optional episode label if filenames are the same.':'Choose a cover above or remove files from this group.';
+    if(hint)hint.textContent=series?'Use the same number for every quality (E01, Episode 1 or Part 1). Use S01E01 for seasons. Clear a label to use the filename.':'Choose a cover above or remove files from this group.';
     GM.files.forEach(function(f,i){
-        var input=series?'<input class="gm-episode-input" maxlength="80" aria-label="Episode label for file '+(i+1)+'" placeholder="'+esc(f.episode_detected_label||'e.g. S01E01 or Episode 1')+'" value="'+esc(f.episode_custom_label||'')+'" oninput="gmSetEpisodeLabel('+i+',this.value)">':'';
+        var input=series?'<input class="gm-episode-input" maxlength="80" aria-label="Episode label for file '+(i+1)+'" placeholder="'+esc(f.episode_hint||f.episode_detected_label||'e.g. S01E01 or Episode 1')+'" value="'+esc(f.episode_custom_label||'')+'" oninput="gmSetEpisodeLabel('+i+',this.value)">':'';
         var arrows=series?'<button type="button" aria-label="Move file up" onclick="gmMoveMember('+i+',-1)"'+(i===0?' disabled':'')+'>&uarr;</button>'+
                           '<button type="button" aria-label="Move file down" onclick="gmMoveMember('+i+',1)"'+(i===GM.files.length-1?' disabled':'')+'>&darr;</button>':'';
         h+='<div class="gm-mem"><b>'+esc(series?String(i+1).padStart(2,'0'):qlabel(f))+'</b><div class="gm-mem-main">'+
@@ -889,7 +909,7 @@ function gmRenderMembers(){
     });
     var el=document.getElementById('gmMembers');if(el)el.innerHTML=h;
 }
-function gmSetEpisodeLabel(i,value){if(GM.files[i])GM.files[i].episode_custom_label=value;}
+function gmSetEpisodeLabel(i,value){if(GM.files[i]){GM.files[i].episode_custom_label=value;gmUpdateCount();}}
 function gmMoveMember(i,direction){
     var j=i+direction;if(j<0||j>=GM.files.length)return;
     var tmp=GM.files[i];GM.files[i]=GM.files[j];GM.files[j]=tmp;

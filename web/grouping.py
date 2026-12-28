@@ -184,7 +184,7 @@ def group_type(group):
 _EPISODE_PATTERNS = (
     (re.compile(r"(?<![A-Za-z0-9])s(?:eason)?[\s._-]*(\d{1,2})[\s._-]*e(?:p(?:isode)?)?[\s._-]*(\d{1,3})(?![A-Za-z0-9])", re.I), True),
     (re.compile(r"(?<![A-Za-z0-9])(\d{1,2})x(\d{2,3})(?![A-Za-z0-9])", re.I), True),
-    (re.compile(r"(?<![A-Za-z0-9])(?:episode|ep|e|part|pt|chapter|ch)[\s._-]*(\d{1,3})(?![A-Za-z0-9])", re.I), False),
+    (re.compile(r"(?<![A-Za-z0-9])(?:episode|ep|e|part|pt|chapter|ch|bts)[\s._-]*(\d{1,3})(?![A-Za-z0-9])", re.I), False),
     (re.compile(r"(?<![A-Za-z0-9/])(\d{1,3})\s*(?:of|/)\s*\d{1,3}(?![A-Za-z0-9])(?!\s*/\s*\d)", re.I), False),
 )
 
@@ -194,7 +194,7 @@ _EPISODE_PATTERNS = (
 _MULTI_EPISODE = re.compile(
     r"(?<![A-Za-z0-9])(?:"
     r"s(?:eason)?[\s._-]*\d{1,2}[\s._-]*e(?:p(?:isode)?)?[\s._-]*\d{1,3}"
-    r"|\d{1,2}x\d{2,3}|(?:episode|ep|e|part|pt|chapter|ch)[\s._-]*\d{1,3}"
+    r"|\d{1,2}x\d{2,3}|(?:episode|ep|e|part|pt|chapter|ch|bts)[\s._-]*\d{1,3}"
     r")(?:[\s._]*(?:[-–—~&+]|/|to|through)[\s._]*(?:s(?:eason)?[\s._-]*\d{1,2}[\s._-]*)?"
     r"(?:e(?:p(?:isode)?)?[\s._-]*)?\d{1,3}|e[\s._-]*\d{1,3})(?![A-Za-z0-9])",
     re.I,
@@ -261,7 +261,8 @@ def quality_title_key(name):
     found = _episode_match(text)
     if found:
         match, _ = found
-        text = text[:match.start()] + " " + text[match.end():]
+        marker = " BTS " if match.group().lower().startswith("bts") else " "
+        text = text[:match.start()] + marker + text[match.end():]
     return _normalized_title(text)
 
 
@@ -271,6 +272,12 @@ def _series_title_part(name):
     if not found:
         return ""
     match, _ = found
+    # BTS extras are a separate series from regular episodes of the same title.
+    if match.group().lower().startswith("bts"):
+        before, after = text[:match.start()], text[match.end():]
+        if not _normalized_title(before):
+            return "BTS " + after
+        return before + " BTS " + " ".join(_YEAR.findall(_RESOLUTION.sub(" ", after)))
     prefix = re.sub(r"(?:\s*\|\s*|\s+[lL]\s*)$", " ", text[:match.start()])
     for opening, closing in (("[", "]"), ("(", ")")):
         if prefix.rfind(opening) > prefix.rfind(closing):
@@ -336,10 +343,50 @@ def auto_group_plan(rows, blocked=()):
     return plans
 
 
+# Only a standalone number/code is a grouping instruction. Titles remain free text.
+_LABEL_NUMBER = re.compile(
+    r"(?:(?:s(?:eason)?[ ._-]*([0-9]{1,2})[ ._-]*)?"
+    r"(?:episode|ep|e|part|pt|chapter|ch|bts)[ ._-]*)?([0-9]{1,3})", re.I)
+
+
+def label_episode_key(label):
+    match = _LABEL_NUMBER.fullmatch(str(label or "").strip())
+    if not match or not int(match[2]):
+        return ""
+    season = f"S{int(match[1]):02d}" if match[1] else ""
+    return f"{season}E{int(match[2]):02d}"
+
+
 def episode_assignments(group):
-    # Keep the assignment with the membership so removal also clears it.
-    return {f["id"]: f["episode_key"] for f in (group.get("files") or [])
-            if isinstance(f, dict) and f.get("id") and f.get("episode_key")}
+    # Read labels saved by older versions too, without a database migration.
+    keys = {e["id"]: label_episode_key(e.get("label")) for e in group.get("episode_labels") or []
+            if isinstance(e, dict) and e.get("id")}
+    keys.update({f["id"]: f["episode_key"] for f in group.get("files") or []
+                 if isinstance(f, dict) and f.get("id") and f.get("episode_key")})
+    return {fid: key for fid, key in keys.items() if key}
+
+
+def assign_episode_labels(group, labels, *, pin=None):
+    """Persist membership separately so renaming an episode never splits its files."""
+    files = {f["id"]: dict(f) for f in group.get("files") or [] if isinstance(f, dict) and f.get("id")}
+    old = {e["id"]: e.get("label", "") for e in group.get("episode_labels") or []}
+    previous = episode_assignments(group)
+    values = {e["id"]: e["label"] for e in labels}
+    for fid in group.get("file_ids") or []:
+        label = values.get(fid, "")
+        key = (pin or {}).get(fid)
+        if not key:
+            if old.get(fid) == label and previous.get(fid):
+                key = previous[fid]
+            else:
+                key = label_episode_key(label)
+            if not key and (label or fid not in old):
+                key = previous.get(fid)
+        if key:
+            files.setdefault(fid, {"id": fid})["episode_key"] = key
+        elif fid in files:
+            files[fid].pop("episode_key", None)
+    return list(files.values())
 
 
 def order_series(variants, group):

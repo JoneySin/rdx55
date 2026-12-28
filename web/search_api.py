@@ -41,7 +41,7 @@ from web.brand import BRAND_MARKUP, BRAND_CSS, FAVICON_LINKS
 from web.theme import THEME_TOKENS, MINI_SKIN
 from web.player_assets import PLAYER_UI
 from web.grouping import (AUTO_QUALITY_MAX, AUTO_SERIES_MAX, GROUP_TYPES,
-                          ambiguous_episode, ambiguous_release, auto_group_plan, duration_seconds, episode_assignments, episode_identity, episode_number, filename_release_label, group_type,
+                          ambiguous_episode, ambiguous_release, auto_group_plan, duration_seconds, assign_episode_labels, episode_assignments, episode_identity, episode_number, filename_release_label, group_type,
                           order_series, quality_title_key, series_key, series_title, strip_release_segments)
 
 logger = logging.getLogger(__name__)
@@ -498,6 +498,7 @@ def _build_results_list(all_m, mode):
         results_list.append({
             "file_id": db_id,
             "name": d.get("file_name", "Unknown File"),
+            "episode_hint": episode_identity(d.get("file_name")),
             "size": get_size(d.get("file_size", 0)),
             "duration": get_duration_str(duration_seconds(d)),
             "duration_seconds": duration_seconds(d),
@@ -3245,10 +3246,13 @@ async def api_group_save(req):
             num = await _next_group_num()
             gid = str(num)
             saved_type = requested_type
+            members = [{"id": i, "name": n} for i, n in items]
+            if saved_type == "series" and episode_data.get("episode_labels"):
+                members = assign_episode_labels({"file_ids": file_ids, "files": members}, episode_data["episode_labels"])
             await groups.insert_one({
                 "_id": gid, "num": num, "name": name, "instance_id": uuid.uuid4().hex, "file_ids": file_ids,
                 "actors": clean_actors or [], "caption": clean_caption or "",
-                "files": [{"id": i, "name": n} for i, n in items],
+                "files": members,
                 "auto_keys": auto_keys, "excluded": [], "group_type": saved_type, **episode_data,
                 "thumb_fid": "", "thumb_col": "", "thumb_url": "", "scanned_at": 0,
                 "created_at": now, "updated_at": now})
@@ -3295,6 +3299,8 @@ async def api_group_update(req):
                 fields = _episode_updates({"episode_labels": labels}, g["file_ids"])
             except ValueError as exc:
                 return web.json_response({"error": str(exc)}, status=400)
+            fields["files"] = assign_episode_labels(
+                g, fields["episode_labels"], pin=dict.fromkeys(ids, change["key"]))
             meta = _episode_meta(g, change["key"])
             try:
                 actors_list, caption = _clean_group_tags(change)
@@ -3327,6 +3333,8 @@ async def api_group_update(req):
                 upd["scanned_at"] = 0
         try:
             upd.update(_episode_updates(data, g.get("file_ids") or []))
+            if upd.get("group_type", group_type(g)) == "series" and "episode_labels" in upd:
+                upd["files"] = assign_episode_labels(g, upd["episode_labels"])
         except ValueError as exc:
             return web.json_response({"error": str(exc)}, status=400, dumps=fast_json)
         if "name" in data:
@@ -3356,7 +3364,9 @@ async def api_group_update(req):
             upd["thumb_url"] = ""
             thumb_cache.pop(f"g:{gid}", None)
         upd["manual_edit"] = True
-        await groups.update_one({"_id": gid}, {"$set": upd})
+        result = await groups.update_one(_preview_write_filter(g, "files" in upd), {"$set": upd})
+        if not result.matched_count:
+            return _target_changed_response()
         await _group_cleanup()
         return web.json_response({"success": True}, dumps=fast_json)
     except Exception as e:
@@ -3544,7 +3554,6 @@ async def api_group_upload_thumb(req):
         if not result.matched_count:
             return _target_changed_response()
         thumb_cache.pop(cache_key, None)
-        _invalidate_search_caches()
         await _group_cleanup()
         return web.json_response({"success": True}, dumps=fast_json)
     except Exception as e:
