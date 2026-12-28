@@ -459,6 +459,12 @@ def _prepare_file_fields(media, probed=None):
         "duration": duration,
         "meta": meta,
     }
+    # Only new inserts use these fields. Existing custom posters stay intact.
+    thumbs = getattr(media, "thumbs", None)
+    if isinstance(thumbs, (list, tuple)) and thumbs:
+        thumb_id = getattr(thumbs[0], "file_id", None)
+        if isinstance(thumb_id, str) and thumb_id:
+            fields["thumb_url"] = "TG_ID:" + thumb_id
     return file_id, fields, (caption if (USE_CAPTION_FILTER and caption) else "")
 
 

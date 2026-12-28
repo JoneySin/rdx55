@@ -28,6 +28,8 @@ logging.getLogger('aiohttp.server').setLevel(logging.WARNING)
 logger = logging.getLogger(__name__)
 
 from aiohttp import web
+from media_queue import MediaQueue
+from pyrogram.raw.functions.messages import SendMedia, SendMultiMedia
 from pyrogram import Client, types, filters, StopPropagation, idle
 from pyrogram.errors import (
     FloodWait, BadMsgNotification, InternalServerError, ServiceUnavailable,
@@ -163,7 +165,20 @@ async def _pace_index_requests(client):
 
 
 class Bot(Client):
+    async def invoke(self, query, retries=None, timeout=None, sleep_threshold=None, **kwargs):
+        invoke = super().invoke
+        if not isinstance(query, (SendMedia, SendMultiMedia)):
+            return await invoke(query, retries, timeout, sleep_threshold, **kwargs)
+        peer = query.peer
+        key = (type(peer), getattr(peer, "channel_id", None) or getattr(peer, "chat_id", None)
+               or getattr(peer, "user_id", None))
+        # Handle short waits centrally instead of sleeping inside each RPC.
+        return await self.media_queue.send(
+            key, lambda: invoke(query, retries, timeout, 0, **kwargs),
+            max_wait=15 if sleep_threshold is None else sleep_threshold)
+
     def __init__(self):
+        self.media_queue = MediaQueue()
         has_persistent_dir = bool(SESSION_DIR or os.path.isdir("/data"))
         session_dir = SESSION_DIR or ("/data" if os.path.isdir("/data") else ".")
         use_mongo_session = not SESSION_STRING and not has_persistent_dir

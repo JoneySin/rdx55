@@ -19,6 +19,7 @@ from datetime import datetime, timedelta
 from functools import wraps
 from lru import LRU
 from aiohttp import web
+from media_queue import background_send
 from pyrogram.errors import FloodWait
 from pymongo import ReturnDocument, UpdateMany
 from pymongo.errors import DuplicateKeyError
@@ -85,31 +86,64 @@ def _invalidate_search_caches():
     _SIB_CACHE.clear()
     invalidate_group_tag_cache()
 
-class _ThumbnailSender:
-    """Serialize sends per storage chat, leaving saved downloads independent."""
-    def __init__(self):
-        self.lock = asyncio.Lock()
-        self.ready = 0.0
-
-    async def send(self, method, **kwargs):
-        async with self.lock:
-            for attempt in range(2):
-                delay = self.ready - time.monotonic()
-                if delay > 0:
-                    await asyncio.sleep(delay)
-                self.ready = time.monotonic() + 1.0
-                try:
-                    return await method(**kwargs)
-                except FloodWait as exc:
-                    self.ready = max(self.ready, time.monotonic() + exc.value)
-                    if attempt or exc.value > 15:
-                        raise
+# A slow Telegram extraction must not occupy all saved-thumbnail download slots.
+_extraction_slots = asyncio.Semaphore(4)
 
 
-_thumb_senders = {chat: _ThumbnailSender() for chat in {BIN_CHANNEL, MEDIA_STORAGE_CHANNEL}}
+_poster_jobs = set()
+_poster_slots = asyncio.Semaphore(8)
 
 
-async def _get_or_fetch_thumb(fid, col_name="primary", is_retry=False, version=""):
+async def _queue_backup(*args):
+    # Apply backpressure before creating tasks, not after filling RAM with images.
+    await _poster_slots.acquire()
+    job = asyncio.create_task(_store_poster(*args))
+    _poster_jobs.add(job)
+    def finished(task):
+        _poster_slots.release()
+        _poster_jobs.discard(task)
+        if not task.cancelled() and task.exception():
+            logger.warning("Poster backup failed", exc_info=task.exception())
+    job.add_done_callback(finished)
+
+
+async def _store_poster(target_collection, col_name, fid, existing, thumb_id, img_bytes):
+    saved_thumb_id = thumb_id
+    try:
+        with io.BytesIO(img_bytes) as photo_buf:
+            photo_buf.name = f"thumb_{fid}.jpg"
+            uploaded = await background_send(
+                temp.BOT.send_photo,
+                chat_id=MEDIA_STORAGE_CHANNEL, photo=photo_buf
+            )
+        photo_obj = getattr(uploaded, "photo", None)
+        sizes = getattr(photo_obj, "sizes", None) if photo_obj else None
+        uploaded_id = (
+            getattr(sizes[-1], "file_id", None)
+            if sizes else getattr(photo_obj, "file_id", None)
+        )
+        if uploaded_id:
+            saved_thumb_id = uploaded_id
+    except Exception:
+        logger.warning("Thumbnail re-upload to MEDIA_STORAGE_CHANNEL failed; using extracted thumb_id", exc_info=True)
+    observed_thumb = (existing or {}).get("thumb_url", {"$exists": False})
+    result = await target_collection.update_one(
+        {"_id": fid, "thumb_url": observed_thumb, "is_thumb_permanent": {"$ne": True},
+         "thumb_source": {"$ne": "web"}, "thumb_admin_set": {"$ne": True}},
+        {"$set": {"thumb_url": f"TG_ID:{saved_thumb_id}"}}
+    )
+    if not result.matched_count:
+        return
+    await propagate_file_fields(
+        fid,
+        set_fields={"thumb_url": f"TG_ID:{saved_thumb_id}"},
+        guard={"is_thumb_permanent": {"$ne": True}, "thumb_source": {"$ne": "web"},
+               "thumb_admin_set": {"$ne": True}},
+        skip_collections=[col_name],
+    )
+
+
+async def _get_or_fetch_thumb(fid, col_name="primary", is_retry=False, version="", *, saved_only=False):
     cache_key = f"{col_name}:{fid}" + (f":{version[:100]}" if version else "")
 
     if is_retry:
@@ -143,21 +177,30 @@ async def _get_or_fetch_thumb(fid, col_name="primary", is_retry=False, version="
             if existing and (existing.get("thumb_url") or "").startswith("TG_ID:"):
                 saved_thumb_id = existing["thumb_url"].replace("TG_ID:", "")
                 try:
-                    file_data = await temp.BOT.download_media(saved_thumb_id, in_memory=True)
+                    async with thumb_semaphore:
+                        file_data = await temp.BOT.download_media(saved_thumb_id, in_memory=True)
                     if file_data:
                         img_bytes = file_data.getvalue()
                         thumb_cache[cache_key] = img_bytes
                         return img_bytes
+                except FloodWait:
+                    return None
                 except Exception:
                     pass
                 if (existing.get("is_thumb_permanent") or existing.get("thumb_source") == "web"
                         or existing.get("thumb_admin_set") is True):
                     return None
 
+            if saved_only:
+                return None
+            async with _extraction_slots:
+                return await _extract(target_collection, existing)
+
+        async def _extract(target_collection, existing):
             for attempt in range(2):
                 msg = None
                 try:
-                    msg = await _thumb_senders[BIN_CHANNEL].send(
+                    msg = await background_send(
                         temp.BOT.send_cached_media, chat_id=BIN_CHANNEL, file_id=existing.get("file_ref") or fid
                     )
                     thumb_id = None
@@ -175,37 +218,7 @@ async def _get_or_fetch_thumb(fid, col_name="primary", is_retry=False, version="
                         if file_data:
                             img_bytes = file_data.getvalue()
                             thumb_cache[cache_key] = img_bytes
-                            saved_thumb_id = thumb_id
-                            try:
-                                with io.BytesIO(img_bytes) as photo_buf:
-                                    photo_buf.name = f"thumb_{fid}.jpg"
-                                    uploaded = await _thumb_senders[MEDIA_STORAGE_CHANNEL].send(
-                                        temp.BOT.send_photo,
-                                        chat_id=MEDIA_STORAGE_CHANNEL, photo=photo_buf
-                                    )
-                                photo_obj = getattr(uploaded, "photo", None)
-                                sizes = getattr(photo_obj, "sizes", None) if photo_obj else None
-                                uploaded_id = (
-                                    getattr(sizes[-1], "file_id", None)
-                                    if sizes else getattr(photo_obj, "file_id", None)
-                                )
-                                if uploaded_id:
-                                    saved_thumb_id = uploaded_id
-                            except Exception:
-                                logger.warning("Thumbnail re-upload to MEDIA_STORAGE_CHANNEL failed; using extracted thumb_id", exc_info=True)
-                            observed_thumb = (existing or {}).get("thumb_url", {"$exists": False})
-                            await target_collection.update_one(
-                                {"_id": fid, "thumb_url": observed_thumb, "is_thumb_permanent": {"$ne": True},
-                                 "thumb_source": {"$ne": "web"}, "thumb_admin_set": {"$ne": True}},
-                                {"$set": {"thumb_url": f"TG_ID:{saved_thumb_id}"}}
-                            )
-                            await propagate_file_fields(
-                                fid,
-                                set_fields={"thumb_url": f"TG_ID:{saved_thumb_id}"},
-                                guard={"is_thumb_permanent": {"$ne": True}, "thumb_source": {"$ne": "web"},
-                                       "thumb_admin_set": {"$ne": True}},
-                                skip_collections=[col_name],
-                            )
+                            await _queue_backup(target_collection, col_name, fid, existing, thumb_id, img_bytes)
                             return img_bytes
                     else:
                         thumb_cache[cache_key] = "NO_THUMB"
@@ -223,8 +236,7 @@ async def _get_or_fetch_thumb(fid, col_name="primary", is_retry=False, version="
 
             return None
 
-        async with thumb_semaphore:
-            return await _fetch()
+        return await _fetch()
 
 
 async def _backfill_media_meta(col, fid, existing, msg):
@@ -345,7 +357,7 @@ def _warm_thumbnail(doc, epoch):
         try:
             async with _warm_slots:
                 if epoch == _SEARCH_CACHE_EPOCH:
-                    await _get_or_fetch_thumb(key[0], col_name=key[1], version=key[2])
+                    await _get_or_fetch_thumb(key[0], col_name=key[1], version=key[2], saved_only=True)
         except Exception:
             logger.debug("Thumbnail prefetch failed", exc_info=True)
         finally:
@@ -2075,6 +2087,18 @@ async def _wait_for_telegram(timeout: float = 6.0):
     return None
 
 
+_stream_jobs = {}
+
+
+async def _prepare_stream(client, fid):
+    msg = await client.send_cached_media(chat_id=BIN_CHANNEL, file_id=fid)
+    primed = prime_media_info(msg)
+    if primed:
+        TGCustomYield.warm_media_session(primed.file_id_obj)
+    await db.add_to_delete_queue(BIN_CHANNEL, msg.id, STREAM_TTL)
+    return msg
+
+
 async def _tunnel_stream(fid: str, mode: str, *, resolve: bool = True) -> str:
     if await _wait_for_telegram(6.0) is None:
         raise RuntimeError("Telegram client is still connecting. Please retry in a few seconds.")
@@ -2082,14 +2106,21 @@ async def _tunnel_stream(fid: str, mode: str, *, resolve: bool = True) -> str:
         docs = await get_files_by_ids([fid])
         if docs:
             fid = docs[0].get("file_ref") or fid
-    msg = await temp.BOT.send_cached_media(chat_id=BIN_CHANNEL, file_id=fid)
-    primed = prime_media_info(msg)
-    if primed:
-        TGCustomYield.warm_media_session(primed.file_id_obj)
-    tasks = [db.add_to_delete_queue(BIN_CHANNEL, msg.id, STREAM_TTL)]
+    # Share only concurrent preparation, never reuse a signed URL or extend its TTL.
+    key = (id(temp.BOT), fid)
+    task = _stream_jobs.get(key)
+    if task is None or task.done():
+        task = asyncio.create_task(_prepare_stream(temp.BOT, fid))
+        _stream_jobs[key] = task
+        def finished(done):
+            if _stream_jobs.get(key) is done:
+                _stream_jobs.pop(key, None)
+            if not done.cancelled():
+                done.exception()
+        task.add_done_callback(finished)
+    msg = await asyncio.shield(task)
     if mode in ("watch", "inline"):
-        tasks.append(db.track_video_play())
-    await asyncio.gather(*tasks)
+        await db.track_video_play()
     inline = "&inline=1" if mode == "inline" else ""
     return f"{stream_target_path(msg.id, mode)}?{sign_params(msg.id, STREAM_TTL)}{inline}"
 

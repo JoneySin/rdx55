@@ -1944,12 +1944,75 @@ class GroupingIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(old.await_args_list[0].kwargs["default_language"], "english")
             self.assertEqual(new.await_args_list[0].kwargs["default_language"], "none")
 
+    async def test_new_file_keeps_native_poster(self):
+        media = SimpleNamespace(file_id='ref', file_name='test.mp4', caption='',
+                                thumbs=[SimpleNamespace(file_id='poster')])
+        with (patch.object(db, 'unpack_new_file_id', return_value='key'),
+              patch.object(db, 'build_media_meta', return_value={}),
+              patch.object(db, 'should_probe_media', return_value=False)):
+            _, data, _ = db._prepare_file_fields(media)
+            self.assertEqual(data['thumb_url'], 'TG_ID:poster')
+            media.thumbs = []
+            self.assertNotIn('thumb_url', db._prepare_file_fields(media)[1])
+
+    async def test_rpc_queue_handles_media_only(self):
+        import bot
+        instance = bot.Bot.__new__(bot.Bot)
+        instance.media_queue = bot.MediaQueue()
+        query = bot.SendMedia(peer=SimpleNamespace(channel_id=11), media=None, message='', random_id=4)
+        with patch.object(bot.Client, "invoke", AsyncMock(return_value=123)) as invoke:
+            self.assertEqual(await instance.invoke(query), 123)
+            self.assertEqual(invoke.await_args.args[3], 0)
+            self.assertEqual(len(instance.media_queue.ready), 1)
+            self.assertEqual(await instance.invoke(object(), sleep_threshold=7), 123)
+            self.assertEqual(invoke.await_args.args[3], 7)
+
     async def test_thumb_send_wait(self):
-        sender = api._ThumbnailSender()
+        from media_queue import MediaQueue
+        queue = MediaQueue()
         method = AsyncMock(side_effect=[api.FloodWait(3), "ok"])
-        with patch.object(api.time, "monotonic", return_value=1), patch.object(api.asyncio, "sleep", AsyncMock()) as sleep:
-            self.assertEqual(await sender.send(method), "ok")
-            sleep.assert_awaited_once_with(3)
+        with patch("media_queue.monotonic", side_effect=[1, 1, 1, 5, 5]):
+            self.assertEqual(await queue.send("chat", method), "ok")
+        self.assertGreater(queue.interval, 0.1)
+        self.assertFalse(queue.pending or queue.busy)
+
+    async def test_user_beats_queued_poster_and_cancelled_ticket_is_removed(self):
+        from media_queue import MediaQueue, background_send
+        queue = MediaQueue()
+        order = []
+        async def record(name):
+            order.append(name)
+        queue.busy.add(1)
+        async def poster():
+            await queue.send(1, lambda: record("poster"))
+        tasks = [asyncio.create_task(background_send(poster)),
+                 asyncio.create_task(queue.send(1, lambda: record("cancelled"))),
+                 asyncio.create_task(queue.send(1, lambda: record("play")))]
+        await asyncio.sleep(0)
+        tasks[1].cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await tasks[1]
+        queue.busy.clear()
+        queue.wake()
+        await asyncio.wait_for(asyncio.gather(tasks[0], tasks[2]), 3)
+        self.assertEqual(order, ["play", "poster"])
+        self.assertFalse(queue.pending or queue.busy)
+
+    async def test_stream_jobs_share_one_message_and_keep_mode(self):
+        bot = AsyncMock()
+        bot.send_cached_media.return_value.id = 42
+        with (patch.object(api.temp, "BOT", bot, create=True),
+              patch.object(api, "prime_media_info", return_value=None),
+              patch.object(api.db, "add_to_delete_queue", AsyncMock()) as cleanup,
+              patch.object(api.db, "track_video_play", AsyncMock()) as play,
+              patch.object(api, "sign_params", return_value="signed")):
+            results = await asyncio.gather(*(api._tunnel_stream("ref", mode, resolve=False)
+                                             for mode in ("watch", "inline", "download")))
+            self.assertEqual(results, ["/watch/42?signed", "/download/42?signed&inline=1", "/download/42?signed"])
+            bot.send_cached_media.assert_awaited_once()
+            cleanup.assert_awaited_once()
+            self.assertEqual(play.await_count, 2)
+            self.assertFalse(api._stream_jobs)
 
     async def test_index_conflict_isolated(self):
         create = AsyncMock(side_effect=[RuntimeError("IndexOptionsConflict"), None, None, None])

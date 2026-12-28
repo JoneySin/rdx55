@@ -783,6 +783,7 @@ class EditorPlayerTests(unittest.IsolatedAsyncioTestCase):
             id=99, video=SimpleNamespace(thumbs=[SimpleNamespace(file_id='poster')]), document=None)
         with patch.object(api, '_backfill_duration', AsyncMock()), patch.object(api, '_backfill_media_meta', AsyncMock()):
             await api._get_or_fetch_thumb('mixed', 'primary')
+        await asyncio.gather(*list(api._poster_jobs))
         cloud = await self.cols['cloud'].find_one({'_id': 'mixed'})
         self.assertEqual(cloud['thumb_url'], 'TG_ID:admin')
         self.assertEqual(cloud['thumb_source'], 'web')
@@ -810,7 +811,29 @@ class EditorPlayerTests(unittest.IsolatedAsyncioTestCase):
                 'thumb_url': 'TG_ID:admin', 'thumb_revision': 'new', 'is_thumb_permanent': True}})
             release.set()
             await asyncio.wait_for(task, 2)
+        await asyncio.gather(*list(api._poster_jobs))
         self.assertEqual((await self.cols['primary'].find_one({'_id': 'race'}))['thumb_url'], 'TG_ID:admin')
+
+    async def test_slow_poster_backup_does_not_block_image(self):
+        await self.cols['primary'].insert_one({'_id': 'quick', 'file_ref': 'quick-ref'})
+        self.bot.send_cached_media.return_value = SimpleNamespace(
+            id=123, video=SimpleNamespace(thumbs=[SimpleNamespace(file_id='original')]), document=None)
+        release = asyncio.Event()
+        async def slow(**kwargs):
+            await release.wait()
+            return SimpleNamespace(photo=SimpleNamespace(file_id='backup'))
+        self.bot.send_photo.side_effect = slow
+        try:
+            with patch.object(api, '_schedule_thumb_backfill', AsyncMock()):
+                image = await asyncio.wait_for(api._get_or_fetch_thumb('quick'), 1)
+                self.assertEqual(image, b'image-bytes')
+                self.assertTrue(api._poster_jobs)
+                await self.cols['primary'].update_one({'_id': 'quick'}, {'$set': {
+                    'thumb_url': 'TG_ID:manual', 'thumb_admin_set': True}})
+        finally:
+            release.set()
+            await asyncio.gather(*list(api._poster_jobs))
+        self.assertEqual((await self.cols['primary'].find_one({'_id': 'quick'}))['thumb_url'], 'TG_ID:manual')
 
     async def test_poster_does_not_wait_for_slow_metadata_probe(self):
         await self.cols['primary'].insert_one({'_id': 'slow', 'file_ref': 'video', 'file_name': 'film.mp4'})
