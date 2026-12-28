@@ -266,14 +266,14 @@ CSS = """
 
 .act-card{background:var(--card);border:1px solid var(--border);border-radius:10px;overflow:hidden;transition:transform .22s cubic-bezier(.4,0,.2,1),border-color .22s,box-shadow .22s;cursor:pointer;box-shadow:0 4px 10px rgba(0,0,0,0.2)}
 .act-card:hover{transform:translateY(-6px);border-color:rgba(229,9,20,.6);box-shadow:0 8px 22px rgba(229,9,20,.25)}
-.catalog-arrival{position:fixed;inset:0;z-index:9990;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:14px;background:var(--bg);color:var(--text);font-size:clamp(20px,4vw,28px);font-weight:800;animation:catalogArrival .18s ease-out both}
-.catalog-arrival strong{max-width:88vw;overflow-wrap:anywhere;text-align:center}
-.catalog-arrival canvas{width:min(78vw,40vh,320px);aspect-ratio:3/4;border-radius:16px;object-fit:cover}
-.catalog-arrival.wide canvas{width:min(92vw,110vh,720px);aspect-ratio:16/9;background:var(--bg3)}
-.catalog-arrival:after{content:"";width:72px;height:3px;background:var(--accent);border-radius:3px;animation:catalogPulse .65s ease-in-out alternate infinite}
-@keyframes catalogArrival{from{opacity:.25;transform:scale(.96)}to{opacity:1;transform:none}}
-@keyframes catalogPulse{from{transform:scaleX(.25)}to{transform:scaleX(1)}}
-@media(prefers-reduced-motion:reduce){.catalog-arrival,.catalog-arrival:after{animation:none}}
+@media(prefers-reduced-motion:no-preference){
+  .act-card.is-opening .act-poster{transform:scale(1.12);transition:transform .2s ease-out}
+  .act-card.is-opening .poster-wrap>:not(img){opacity:0;transition:opacity .15s}
+  .act-card.is-opening .act-poster{view-transition-name:catalog-photo}
+  .catalog-zoom::view-transition-group(catalog-photo){animation-duration:.34s;animation-timing-function:cubic-bezier(.22,.75,.25,1)}
+  .catalog-zoom::view-transition-image-pair(catalog-photo){overflow:hidden;border-radius:12px}
+  .catalog-zoom::view-transition-old(catalog-photo),.catalog-zoom::view-transition-new(catalog-photo){height:100%;width:100%;object-fit:cover;animation-duration:.34s}
+}
 .act-card:active{transform:scale(0.95);transition:transform .1s}
 
 
@@ -922,44 +922,79 @@ function prefetchCatalogUrl(url){
         document.head.appendChild(l);
     }catch(_){}
 }
-var catalogArrivalTimer;
-function clearCatalogArrival(){
-    clearTimeout(catalogArrivalTimer);
-    var panel=document.querySelector('.catalog-arrival');
-    if(panel)panel.remove();
+function beginCatalogZoom(card,url){
+    var photo=card.querySelector('.act-poster');
+    if(!photo||!photo.naturalWidth||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+    var rect=photo.getBoundingClientRect();
+    if(!rect.width||!rect.height)return;
+    document.querySelectorAll('.act-card.is-opening').forEach(function(other){other.classList.remove('is-opening');});
+    try{
+        sessionStorage.setItem('catalogZoom',JSON.stringify({path:url,time:Date.now(),
+            x:rect.left,y:rect.top,w:rect.width,h:rect.height}));
+    }catch(_){}
+    setTimeout(function(){card.classList.remove('is-opening');},3500);
 }
-function showCatalogArrival(card,wide){
-    clearCatalogArrival();
-    var panel=document.createElement('div'),image=card.querySelector('.act-poster');
-    panel.className=wide?'catalog-arrival wide':'catalog-arrival';panel.setAttribute('role','status');
-    var back=document.createElement('button');
-    back.type='button';back.className='back-pill-btn';back.textContent='← Back';
-    back.style.cssText='position:absolute;top:22px;left:18px';
-    back.onclick=function(){window.stop();clearCatalogArrival();card.classList.remove('is-opening');};
-    panel.appendChild(back);
-    if(image&&image.naturalWidth){
-        var canvas=document.createElement('canvas');
-        canvas.width=wide?720:420;canvas.height=wide?405:560;
-        var fit=wide&&image.naturalWidth/image.naturalHeight<1.48?Math.min:Math.max;
-        var scale=fit(canvas.width/image.naturalWidth,canvas.height/image.naturalHeight);
-        var width=image.naturalWidth*scale,height=image.naturalHeight*scale;
-        canvas.getContext('2d').drawImage(image,(canvas.width-width)/2,(canvas.height-height)/2,width,height);
-        panel.appendChild(canvas);
+function finishCatalogZoom(transition){
+    var start;
+    try{
+        start=JSON.parse(sessionStorage.getItem('catalogZoom'));
+        sessionStorage.removeItem('catalogZoom');
+    }catch(_){}
+    var photo=document.querySelector('#actorMasterAvatarImage,.post-art img');
+    if(!photo||!start||start.path!==location.pathname||Date.now()-start.time>5000||
+       matchMedia('(prefers-reduced-motion: reduce)').matches){
+        if(transition)transition.skipTransition();
+        return;
     }
-    var name=document.createElement('strong');
-    name.textContent=card.querySelector('.act-name').textContent;
-    panel.appendChild(name);document.body.appendChild(panel);
-    catalogArrivalTimer=setTimeout(clearCatalogArrival,4500);
+    var root=document.documentElement;
+    root.classList.add('catalog-zoom');
+    var overview=photo.closest('#tab-info');
+    if(overview){
+        overview.style.animation='none';
+        var tabs=document.querySelector('.actor-tab-bar');
+        if(tabs)tabs.addEventListener('click',function(){overview.style.removeProperty('animation');},{once:true});
+    }
+    function cleanup(){
+        root.classList.remove('catalog-zoom');
+        photo.style.removeProperty('view-transition-name');
+    }
+    if(transition&&!photo.complete){
+        transition.skipTransition();
+        transition=null;
+    }
+    if(transition){
+        photo.style.viewTransitionName='catalog-photo';
+        transition.finished.then(cleanup,cleanup);
+        return;
+    }
+    // WebViews without cross-document transitions animate the real destination frame.
+    function expand(){
+        if(!photo.naturalWidth||Date.now()-start.time>5000){cleanup();return;}
+        var frame=photo.parentElement,rect=frame.getBoundingClientRect();
+        if(!frame.animate||!rect.width||!rect.height){cleanup();return;}
+        var scale=Math.min(start.w/rect.width,start.h/rect.height);
+        var x=start.x+start.w/2-rect.left-rect.width/2;
+        var y=start.y+start.h/2-rect.top-rect.height/2;
+        var animation=frame.animate([{transform:'translate('+x+'px,'+y+'px) scale('+scale+')'},{transform:'none'}],
+            {duration:340,easing:'cubic-bezier(.22,.75,.25,1)'});
+        animation.finished.then(cleanup,cleanup);
+    }
+    if(photo.complete)expand();
+    else{
+        photo.addEventListener('load',expand,{once:true});
+        photo.addEventListener('error',cleanup,{once:true});
+    }
 }
-window.addEventListener('pagehide',clearCatalogArrival);
+window.addEventListener('pagereveal',function(e){finishCatalogZoom(e.viewTransition);});
+if(!('onpagereveal' in window))document.addEventListener('DOMContentLoaded',function(){finishCatalogZoom(null);});
 function openCatalogCard(el,url,ev){
     if(!url)return;
     if(ev&&(ev.metaKey||ev.ctrlKey||ev.shiftKey||ev.altKey||ev.button===1)){
         window.open(url,'_blank','noopener');return;
     }
-    if(el)el.classList.add('is-opening');
-    if(el&&(url.startsWith('/actor/')||url.startsWith('/post/'))){
-        try{showCatalogArrival(el,url.startsWith('/post/'));}catch(_){clearCatalogArrival();}
+    if(el){
+        try{beginCatalogZoom(el,url);}catch(_){}
+        el.classList.add('is-opening');
     }
     window.location.href=url;
 }
@@ -1225,6 +1260,7 @@ def build_page(title, body, cls="", active_tab="", role=None):
     picker = PLAYLIST_PICKER if admin else ''
     head = _cached_head if _external_assets.get() else _HEAD_POST
     if active_tab in ("actors", "posts"):
+        head = head.replace('</head>', '<style>@view-transition{navigation:auto}</style></head>')
         head = head.replace('<script src="https://cdn.jsdelivr.net/npm/cropperjs', '<script defer src="https://cdn.jsdelivr.net/npm/cropperjs').replace(
             'display=swap" rel="stylesheet">', 'display=swap" rel="stylesheet" media="print" onload="this.media=\'all\'">', 1)
     return _h(_HEAD_PRE + '<title>' + html.escape(str(title)) + head
