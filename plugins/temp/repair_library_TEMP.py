@@ -167,7 +167,7 @@ async def _update_thumb(collection, doc, value, run):
             doc["_id"],
             set_fields={**value, "thumb_revision": revision},
             guard={"$or": empty_slots, "thumb_source": {"$ne": "web"}, "thumb_admin_set": {"$ne": True}},
-            skip_collections=[collection],
+            skip_collections=[collection], strict=True,
         )
         try:
             await groups.update_many({"thumb_fid": doc["_id"]},
@@ -210,20 +210,20 @@ async def _repair_file(client, collection, doc, run, pending):
                 raise RuntimeError("Cached message did not contain media")
             if need_meta or need_resolution:
                 probed = {}
-                probe_needed = (doc.get(RESOLUTION_MANUAL_FIELD) is not True and
-                                (doc.get(RESOLUTION_FAILURE_FIELD) is True
-                                 or should_probe_media(media, doc.get("file_name", ""))))
+                name = str(getattr(media, "file_name", None) or doc.get("file_name") or "")
+                probe_needed = need_resolution or (
+                    doc.get(RESOLUTION_MANUAL_FIELD) is not True and should_probe_media(media, name))
                 if probe_needed:
                     try:
                         probed = await probe_telegram_file(
                             client, getattr(media, "file_id", None) or fid,
-                            file_size=doc.get("file_size", 0) or 0,
-                            file_name=str(doc.get("file_name", ""))) or {}
+                            file_size=getattr(media, "file_size", None) or doc.get("file_size") or 0,
+                            file_name=name) or {}
                     except FloodWait:
                         raise
                     except Exception:
                         logger.warning("Media probe failed for %s", doc.get("_id"), exc_info=True)
-                if (probe_needed or need_resolution) and not _valid_dimensions(probed):
+                if probe_needed and not _valid_dimensions(probed):
                     # Do not overwrite dimensions, migrate v2, or mark this video
                     # as verified when probing failed. Keep it retryable.
                     run.probe_failed += 1
@@ -237,37 +237,45 @@ async def _repair_file(client, collection, doc, run, pending):
                     logger.warning("Resolution unverified for file %s; retry repair", doc.get("_id"))
                 else:
                     marker = {"resolution_probe_v": RESOLUTION_PROBE_VERSION} if probe_needed else None
-                    await apply_media_meta_update(collection, doc["_id"], media,
-                                                  current_type=doc.get("file_type"), probed=probed or None,
-                                                  extra_meta=marker, clear_resolution_failure=probe_needed)
-                    run.meta += 1
-                    _invalidate_search_caches()
-                    if probe_needed:
-                        run.probed += 1
+                    saved = await apply_media_meta_update(
+                        collection, doc["_id"], media, current_type=doc.get("file_type") or "",
+                        probed=probed or None, extra_meta=marker,
+                        clear_resolution_failure=probe_needed, repair=True)
+                    if saved is not None:
+                        run.meta += 1
+                        _invalidate_search_caches()
+                        if probe_needed:
+                            run.probed += 1
                 # FloodWait retries for the thumbnail must not re-run this step.
                 need_meta = need_resolution = False
 
             if run.stop.is_set():
                 return False
             if need_thumb:
-                thumbnail_media = getattr(msg, "video", None) or getattr(msg, "document", None)
-                thumbs = getattr(thumbnail_media, "thumbs", None) or []
-                thumb_id = getattr(thumbs[0], "file_id", None) if thumbs else None
-                if not isinstance(thumb_id, str) or len(thumb_id.strip()) <= 20 or "NO_THUMB" in thumb_id:
+                thumbs = getattr(media, "thumbs", None) or []
+                candidates = [t for t in thumbs if isinstance(getattr(t, "file_id", None), str)
+                              and len(t.file_id.strip()) > 20 and "NO_THUMB" not in t.file_id]
+                if thumbs and not candidates:
+                    raise RuntimeError("No usable thumbnail ID returned by Telegram")
+                if not candidates:
                     result = await _update_thumb(collection, doc, {"thumb_url": "NO_THUMB"}, run)
                     run.no_thumb += bool(result.modified_count)
                 else:
-                    buffer = await client.download_media(thumb_id, in_memory=True)
+                    best = max(candidates, key=lambda t: (getattr(t, "width", 0) or 0)
+                               * (getattr(t, "height", 0) or 0))
+                    buffer = await client.download_media(best.file_id.strip(), in_memory=True)
                     if not buffer:
                         raise RuntimeError("Thumbnail download returned no data")
                     try:
+                        if not buffer.seek(0, 2):
+                            raise RuntimeError("Empty Telegram thumbnail")
                         buffer.seek(0)
                         uploaded = await client.send_photo(chat_id=MEDIA_STORAGE_CHANNEL, photo=buffer)
                     finally:
                         buffer.close()
                     photo = getattr(uploaded, "photo", None)
                     sizes = getattr(photo, "sizes", None) if photo else None
-                    new_id = getattr(sizes[-1], "file_id", None) if sizes else getattr(photo, "file_id", None)
+                    new_id = getattr(photo, "file_id", None) or (getattr(sizes[-1], "file_id", None) if sizes else None)
                     if not new_id:
                         raise RuntimeError("Thumbnail upload returned no file ID")
                     result = await _update_thumb(collection, doc, {"thumb_url": f"TG_ID:{new_id}", "is_thumb_permanent": True}, run)

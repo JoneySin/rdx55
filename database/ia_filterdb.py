@@ -393,7 +393,7 @@ def build_meta_migration_query():
     }
 
 async def apply_media_meta_update(col, file_id, media, current_type=None, probed=None, *, extra_meta=None,
-                                  clear_resolution_failure=False):
+                                  clear_resolution_failure=False, repair=False):
     meta = build_media_meta(media, probed)
     set_payload = {f"meta.{k}": v for k, v in meta.items()}
     if extra_meta:
@@ -420,12 +420,15 @@ async def apply_media_meta_update(col, file_id, media, current_type=None, probed
     unset_fields = ["meta.err"]
     if clear_resolution_failure:
         unset_fields.extend([RESOLUTION_FAILURE_FIELD, RESOLUTION_MANUAL_FIELD])
-    await col.update_one(
-        {"_id": file_id},
+    guard = {RESOLUTION_MANUAL_FIELD: {"$ne": True}} if repair and clear_resolution_failure else {}
+    result = await col.update_one(
+        {"_id": file_id, **guard},
         {"$set": set_payload, "$unset": {key: "" for key in unset_fields}},
     )
-    await propagate_file_fields(file_id, set_fields=set_payload,
-                                unset_fields=unset_fields, skip_collections=[col])
+    if repair and not result.matched_count:
+        return None
+    await propagate_file_fields(file_id, set_fields=set_payload, guard=guard,
+                                unset_fields=unset_fields, skip_collections=[col], strict=repair)
     return meta
 
 
