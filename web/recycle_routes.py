@@ -91,7 +91,7 @@ _CSS = """<style>
 .rb-btn.restore:hover{background:rgba(34,197,94,.16);border-color:#22c55e;color:#22c55e}
 .rb-btn.purge{color:#ff8b93;border-color:rgba(229,9,20,.45);background:rgba(229,9,20,.08)}
 .rb-btn.purge:hover{background:rgba(229,9,20,.18);border-color:var(--accent);color:#fff}
-.rb-conflict[hidden]{display:none}
+#rbRetry[hidden],.rb-conflict[hidden]{display:none}
 .rb-conflict{position:fixed;inset:0;z-index:12000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.7)}
 .rb-conflict-card{width:min(460px,100%);max-height:90dvh;overflow:auto;background:var(--bg2);color:var(--text);border:1px solid var(--border);border-radius:14px;padding:20px;box-shadow:0 20px 60px #0008}
 .rb-conflict-card h2{font-size:19px;line-height:1.3;margin:0 0 10px}.rb-conflict-card p{font-size:13px;color:var(--muted);line-height:1.5;margin:0 0 10px;overflow-wrap:anywhere}.rb-conflict-card strong{color:var(--text)}
@@ -199,20 +199,27 @@ _JS = """<script>
     return '<article class="rb-card" data-id="'+id+'"><div class="rb-active-thumb"><img src="'+esc(item.thumb||'')+'" alt="" loading="lazy"></div><div class="rb-body">'+activeName(item)+'<div class="rb-meta"><span class="rb-chip">'+esc(String(item.collection||'').toUpperCase())+'</span>'+(item.file_size?'<span class="rb-chip">'+esc(item.file_size)+'</span>':'')+(item.duration?'<span class="rb-chip" aria-label="Duration '+esc(item.duration)+'">'+esc(item.duration)+'</span>':'')+'</div><button type="button" class="rb-btn" data-edit-failed data-id="'+id+'" data-col="'+esc(item.collection)+'" data-name="'+name+'" data-caption="'+esc(item.caption||'')+'">Edit file</button></div></article>';
   }
   function clearSelection(){selected.clear();selectedVersions={};grid.querySelectorAll('[data-select-id]').forEach(function(c){c.checked=false;});updateSelection();}
+  var retry=document.getElementById('rbRetry');
+  retry.onclick=function(){if(!busy&&!actionBusy)load();};
   function updateSelection(){
+    var locked=busy||actionBusy||!retry.hidden||search.value.trim()!==query;
+    grid.inert=locked;
     document.getElementById('rbBulk').hidden=viewMode==='failed'||viewMode==='short';
     document.getElementById('rbFailedHelp').hidden=viewMode!=='failed';
     document.getElementById('rbShortHelp').hidden=viewMode!=='short';
     document.getElementById('rbSelected').textContent=selected.size+' selected';
-    ['rbBulkRestore','rbBulkPurge','rbBulkMove','rbClearSelection'].forEach(function(id){document.getElementById(id).disabled=!selected.size||actionBusy;});
+    ['rbBulkRestore','rbBulkPurge','rbBulkMove'].forEach(function(id){document.getElementById(id).disabled=!selected.size||locked;});
+    document.getElementById('rbClearSelection').disabled=!selected.size||actionBusy;
     document.getElementById('rbBulkRestore').hidden=viewMode!=='bin';document.getElementById('rbBulkPurge').hidden=viewMode!=='bin';
     document.getElementById('rbBulkMove').hidden=viewMode!=='delete';copyScope.hidden=viewMode!=='delete'||collection!=='all';
-    document.getElementById('rbSelectAll').disabled=busy||actionBusy;search.disabled=actionBusy;viewFilter.disabled=actionBusy;copyScope.disabled=actionBusy;
+    document.getElementById('rbSelectAll').disabled=locked;search.disabled=actionBusy;viewFilter.disabled=actionBusy;copyScope.disabled=actionBusy;
     document.querySelectorAll('.rb-filters button,[data-select-id]').forEach(function(el){el.disabled=actionBusy;});
-    if(actionBusy){prev.disabled=true;next.disabled=true;}else if(!busy){prev.disabled=offset<=0;next.disabled=offset+limit>=total;}
+    if(locked){prev.disabled=true;next.disabled=true;}else{prev.disabled=offset<=0;next.disabled=offset+limit>=total;}
   }
   var listRequest=null;
   async function load(){
+    clearTimeout(searchTimer);
+    if(search.value.trim()!==query){query=search.value.trim();offset=0;}
     var viewKey=JSON.stringify([viewMode,collection,query,offset]);
     if(grid.dataset.viewKey!==viewKey){
       grid.dataset.viewKey=viewKey;
@@ -221,7 +228,7 @@ _JS = """<script>
     grid.setAttribute('aria-busy','true');
     if(busy){pending=true;if(listRequest)listRequest.abort();return;}
     listRequest=new AbortController();
-    busy=true;pending=false;
+    busy=true;pending=false;retry.hidden=true;updateSelection();
     var loadingView=viewMode;setStatus(viewMode==='bin'?'Loading Recycle Bin…':viewMode==='failed'?'Loading resolution failures…':viewMode==='short'?'Loading short files…':'Loading active files…');prev.disabled=true;next.disabled=true;
     try{
       var endpoint=loadingView==='bin'?'/api/recycle/list':loadingView==='failed'?'/api/recycle/resolution-failed':loadingView==='short'?'/api/recycle/short-duration':'/api/recycle/active-list';
@@ -240,7 +247,7 @@ _JS = """<script>
       grid.innerHTML=(d.items&&d.items.length)?d.items.map(loadingView==='bin'?card:(loadingView==='failed'||loadingView==='short')?failedCard:activeCard).join(''):'<div class="rb-empty"><b>'+(query||collection!=='all'?'No files match these filters':loadingView==='bin'?'Recycle Bin is empty':loadingView==='failed'?'No recorded resolution failures':loadingView==='short'?'No short files found':'No active files')+'</b>'+(loadingView==='bin'?'Deleted files will appear here for admin restore.':loadingView==='failed'?'Failures recorded by repair will appear here.':loadingView==='short'?'Files with a stored duration under two minutes, including zero, appear here.':'Search for active files to move to the Recycle Bin.')+'</div>';
       prev.disabled=offset<=0;next.disabled=offset+limit>=total;updateSelection();
       setStatus('');
-    }catch(e){if(!pending){setStatus(e.message||'Could not load the Recycle Bin.',true);grid.innerHTML='';}}
+    }catch(e){if(!pending){setStatus(e.message||'Could not load the Recycle Bin.',true);grid.replaceChildren();count.textContent='';page.textContent='';retry.hidden=false;}}
     finally{
       listRequest=null;busy=false;updateSelection();
       if(pending){pending=false;await load();}
@@ -340,7 +347,7 @@ _JS = """<script>
     if(action==='purge'&&!await confirmRecycle('Delete from Recycle Bin?','This entry will be permanently deleted and cannot be restored from the Recycle Bin. Active files are not deleted.','Delete forever')){actionBusy=false;updateSelection();return;}
     var card=button.closest('.rb-card'),returnTo=card&&card.querySelector(mode==='text'?'.rb-more':'.rb-thumb-trigger');
     closeMenus();
-    actionBusy=true;button.disabled=true;setStatus(action==='restore'?'Restoring file…':'Deleting file permanently…');
+    button.disabled=true;setStatus(action==='restore'?'Restoring file…':'Deleting file permanently…');
     try{
       await post(action==='restore'?'/api/recycle/restore':'/api/recycle/purge',{id:id});
       selected.delete(id);await load();
@@ -376,13 +383,17 @@ _JS = """<script>
     if(event.key==='Escape'){closeFilterMenus();closeMenus();}
   });
   var searchTimer;
+  function runSearch(){
+    clearTimeout(searchTimer);
+    query=search.value.trim();offset=0;load();
+  }
   search.addEventListener('input',function(){
     clearSelection();
     clearTimeout(searchTimer);
-    searchTimer=setTimeout(function(){var nextQuery=search.value.trim();if(nextQuery!==query)selected.clear();query=nextQuery;offset=0;load();},300);
+    searchTimer=setTimeout(runSearch,300);
   });
   search.addEventListener('keydown',function(event){
-    if(event.key==='Enter'){event.preventDefault();clearTimeout(searchTimer);var nextQuery=search.value.trim();if(nextQuery!==query)selected.clear();query=nextQuery;offset=0;load();}
+    if(event.key==='Enter'){event.preventDefault();runSearch();}
   });
   prev.addEventListener('click',function(){if(offset>0&&!busy){offset=Math.max(0,offset-limit);load();}});
   next.addEventListener('click',function(){if(!busy&&offset+limit<total){offset+=limit;load();}});
@@ -404,7 +415,8 @@ _JS = """<script>
       try{await post('/api/recycle/'+action,purge?{id:ids[i],bulk:true}:{id:ids[i]});selected.delete(ids[i]);ok++;}
       catch(e){if(!e.data||e.status>=500){uncertain=true;break;}if(e.data.conflict)conflicts++;else failed++;}
     }
-    actionBusy=false;await load();updateSelection();
+    await load();actionBusy=false;updateSelection();
+    if(!retry.hidden)return;
     setStatus(ok+' completed; '+conflicts+' conflicts skipped; '+failed+' failed.'+(uncertain?' Connection interrupted: check the library and Recycle Bin before retrying.':''),!!(failed||conflicts||uncertain));
   }
   async function bulkMove(){
@@ -423,7 +435,8 @@ _JS = """<script>
       try{await post('/api/recycle/active-execute',{token:preview.token,id:ids[i]});selected.delete(ids[i]);delete selectedVersions[ids[i]];ok++;}
       catch(e){if(!e.data||e.status>=500||e.data.code==='preview_expired'){uncertain=true;break;}failed++;}
     }
-    actionBusy=false;await load();updateSelection();
+    await load();actionBusy=false;updateSelection();
+    if(!retry.hidden)return;
     setStatus(ok+' files completed; '+failed+' need attention.'+(failed||uncertain?' Check the library and Recycle Bin before retrying.':''),!!(failed||uncertain));
   }
   document.getElementById('rbBulkMove').onclick=bulkMove;
@@ -487,6 +500,7 @@ def _page_body():
         '<div class="delete-dialog-card"><h2 id="rbConfirmTitle"></h2><p id="rbConfirmMessage"></p>'
         '<div class="delete-dialog-actions"><button type="button" id="rbConfirmCancel">Cancel</button>'
         '<button type="button" class="danger" id="rbConfirmGo">Delete forever</button></div></div></div>'
+        '<button type="button" id="rbRetry" class="rb-btn" hidden>Retry loading files</button>'
         '<div class="rb-grid mode-' + default_mode + '" id="rbGrid"></div>'
         '<div class="rb-pager"><button type="button" class="rb-btn" id="rbPrev" disabled>Previous</button>'
         '<span class="rb-pageinfo" id="rbPage">Page 1</span>'
