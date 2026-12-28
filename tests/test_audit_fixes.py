@@ -273,7 +273,8 @@ class BatchIndexingTests(unittest.IsolatedAsyncioTestCase):
                 media = SimpleNamespace(file_id=str(i), file_name=f'Clip.{i}.mp4', file_size=5000000)
                 yield SimpleNamespace(empty=False, media=enums.MessageMediaType.VIDEO,
                                       video=media, caption=None)
-        async def save(batch, collection_type):
+        async def save(batch, collection_type, *, client):
+            self.assertIs(client, bot)
             self.assertEqual(collection_type, 'primary')
             return len(batch), 0, 0
         bot = SimpleNamespace(get_chat=AsyncMock(return_value=SimpleNamespace(title='Chan', id=-1001)),
@@ -286,7 +287,7 @@ class BatchIndexingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([len(batch) for batch in batches], [100, 100, 5])
         self.assertEqual([media.file_id for batch in batches for media in batch],
                          [str(i) for i in range(205)])
-        self.assertIn('Saved Files: <code>205</code>', msg.edit.await_args.args[0])
+        self.assertIn('Files saved: <code>205</code>', msg.edit.await_args.args[0])
 
     async def test_index_files_to_db_batches_and_counts_accurately(self):
         from pyrogram import enums
@@ -326,11 +327,11 @@ class BatchIndexingTests(unittest.IsolatedAsyncioTestCase):
         sent_media = batch_save.await_args.args[0]
         self.assertEqual([m.file_id for m in sent_media], ['ok1', 'ok2'])
         final_text = msg.edit.await_args.args[0]
-        self.assertIn('Saved Files: <code>1</code>', final_text)
+        self.assertIn('Files saved: <code>1</code>', final_text)
         self.assertIn('Duplicates: <code>1</code>', final_text)
         self.assertIn('Deleted: <code>1</code>', final_text)
         self.assertIn('No Media: <code>1</code>', final_text)
-        self.assertIn('Bad Files: <code>1</code>', final_text)
+        self.assertIn('Below size limit: <code>1</code>', final_text)
 
 
 class IndexQueueTests(unittest.IsolatedAsyncioTestCase):
@@ -495,8 +496,8 @@ class IndexQueueTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.wait_for(first, 2)
         self.assertEqual(max_active, 1)
         self.assertEqual(order, [('start', 'one'), ('end', 'one'), ('start', 'two'), ('end', 'two')])
-        self.assertIn('Successfully Indexed', m1.edit.await_args.args[0])
-        self.assertIn('Successfully Indexed', m2.edit.await_args.args[0])
+        self.assertIn('Indexing complete', m1.edit.await_args.args[0])
+        self.assertIn('Indexing complete', m2.edit.await_args.args[0])
         self.assertFalse(index.is_indexing_active())
 
     async def test_cancel_before_indexer_starts_is_not_lost(self):
@@ -521,13 +522,14 @@ class IndexQueueTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(temp.CANCEL)
             release.set()
             await asyncio.wait_for(task, 2)
-        self.assertIn('Successfully Cancelled', msg.edit.await_args.args[0])
+        self.assertIn('Indexing cancelled', msg.edit.await_args.args[0])
         self.assertFalse(index.is_indexing_active())
 
     async def test_cancel_during_final_batch_flush_is_not_reported_as_success(self):
         from pyrogram import enums
         flushing, release = asyncio.Event(), asyncio.Event()
-        async def save(batch, collection_type):
+        async def save(batch, collection_type, *, client):
+            self.assertIs(client, bot)
             flushing.set()
             await release.wait()
             return (len(batch), 0, 0)
@@ -548,8 +550,8 @@ class IndexQueueTests(unittest.IsolatedAsyncioTestCase):
             release.set()
             await asyncio.wait_for(task, 2)
         batch.assert_awaited_once()
-        self.assertIn('Successfully Cancelled', msg.edit.await_args.args[0])
-        self.assertIn('Saved Files: <code>1</code>', msg.edit.await_args.args[0])
+        self.assertIn('Indexing cancelled', msg.edit.await_args.args[0])
+        self.assertIn('Files saved: <code>1</code>', msg.edit.await_args.args[0])
         self.assertFalse(index.is_indexing_active())
 
     async def test_failure_replaces_old_progress_and_next_queued_job_runs(self):
@@ -579,11 +581,12 @@ class IndexQueueTests(unittest.IsolatedAsyncioTestCase):
             release.set()
             await asyncio.wait_for(first, 2)
         save.assert_awaited_once()
-        self.assertIn('Index stopped due to an error', m1.edit.await_args.args[0])
-        self.assertIn('&lt;unavailable&gt;', m1.edit.await_args.args[0])
+        self.assertIn('Indexing interrupted', m1.edit.await_args.args[0])
+        self.assertNotIn('unavailable', m1.edit.await_args.args[0])
+        self.assertIn('Retry this range', m1.edit.await_args.args[0])
         self.assertIsNone(m1.edit.await_args.kwargs['reply_markup'])
         m1.reply.assert_not_awaited()
-        self.assertIn('Successfully Indexed', m2.edit.await_args.args[0])
+        self.assertIn('Indexing complete', m2.edit.await_args.args[0])
         self.assertFalse(index.is_indexing_active())
 
     async def test_failed_final_batch_is_retried_and_error_is_visible(self):
@@ -602,7 +605,7 @@ class IndexQueueTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(save.await_count, 2)
         self.assertEqual(len(save.await_args_list[0].args[0]), 1)
         self.assertEqual(len(save.await_args_list[1].args[0]), 1)
-        self.assertIn('Index stopped due to an error', msg.edit.await_args.args[0])
+        self.assertIn('Indexing interrupted', msg.edit.await_args.args[0])
         self.assertIsNone(msg.edit.await_args.kwargs['reply_markup'])
 
     async def test_finished_status_does_not_send_empty_inline_keyboard(self):
@@ -610,7 +613,7 @@ class IndexQueueTests(unittest.IsolatedAsyncioTestCase):
         # must not depend on sending one, either for edit or fallback.
         async def edit(text, *, reply_markup):
             self.assertIsNone(reply_markup)
-            self.assertIn('Successfully Indexed', text)
+            self.assertIn('Indexing complete', text)
         async def iterate(*_args):
             yield SimpleNamespace(empty=True, media=None)
         msg = SimpleNamespace(id=1, chat=SimpleNamespace(id=99), edit=AsyncMock(side_effect=edit),
@@ -642,7 +645,7 @@ class IndexQueueTests(unittest.IsolatedAsyncioTestCase):
         msg.edit_reply_markup.assert_awaited_once_with(reply_markup=None)
         calls = bot.send_message.await_args_list
         self.assertEqual([call.args[0] for call in calls], [99, -1002])
-        self.assertIn('Successfully Indexed', calls[0].args[1])
+        self.assertIn('Indexing complete', calls[0].args[1])
 
     async def test_hung_status_edits_timeout_and_send_fallback(self):
         never = asyncio.Event()

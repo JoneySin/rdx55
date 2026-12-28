@@ -658,7 +658,7 @@ MediaView.subscribe(function(value){{
     document.getElementById('cddModeLabelActor').textContent=mode==='none'?'📄 Text':'🖼️ Poster';
     document.getElementById('cddModeBtnActor').setAttribute('aria-label','View mode filter: '+(mode==='none'?'Text':'Poster'));
     document.querySelectorAll('#cddModeMenuActor .cdd-item').forEach(function(i){{i.classList.toggle('selected',i.dataset.val===mode);}});
-    if(actVideosLoaded)triggerActorSearchAjax();
+    if(actVideosLoaded||actRequest)triggerActorSearchAjax();
 }});
 var ACTOR_CDDS={{gf:['cddGfMenuActor','cddGfBtnActor'],col:['cddColMenuActor','cddColBtnActor'],mode:['cddModeMenuActor','cddModeBtnActor']}};
 function closeActorCdds(){{
@@ -822,8 +822,8 @@ function searchActorTag(tag){{
     var aq=document.getElementById('actor_movie_q'),ac=document.getElementById('actMovieClear');
     if(aq){{aq.value=String(tag||'');if(ac)ac.hidden=!aq.value.length;}}
     resetActorSearchPage();
+    actVideosLoaded=false;
     activateActorTab('videos');
-    triggerActorSearchAjax();
     scrollActorVideoTop();
 }}
 function switchActorTab(ev,tId){{
@@ -878,6 +878,7 @@ async function triggerActorSearchAjax(fresh){{
         document.getElementById('actor_pgInfo').textContent='Page '+actCurPage;
     }}catch(e){{
         clearTimeout(loadTimer);if(myReq!==actMovieReqId)return;if(wrap)wrap.classList.remove('loading');
+        actVideosLoaded=false;
         grid.innerHTML='<div class="empty"><p>Could not load linked videos. Please retry.</p></div>';
     }}finally{{if(actRequest===request)actRequest=null;}}
 }}
@@ -885,8 +886,8 @@ var actorAvatarInProgress=false;async function updateActorAvatar(aid,input){{var
 async function deleteGalleryImage(aid,idx,e){{if(e)e.stopPropagation();if(!confirm("Delete this photo from gallery permanently?"))return;try{{var r=await fetch('/api/actor/gallery_delete',{{method:'POST',body:JSON.stringify({{actor_id:aid,index:idx}}),headers:{{'Content-Type':'application/json'}}}}),d=await r.json();if(d.success){{alert("Image removed from gallery!");window.location.reload();}}else alert(d.error||"Delete failed!");}}catch(e){{alert("Network deletion error!");}}}}
 async function deleteActorProfile(id){{if(!confirm("Are you sure you want to permanently delete this profile?"))return;try{{var r=await fetch('/api/actor/delete?id='+id,{{method:'POST'}}),d=await r.json();if(d.success){{alert("Profile deleted successfully!");window.location.href='/actors';}}else alert(d.error||"Deletion failed!");}}catch(e){{alert("Network communication error!");}}}}
 function scrollActorVideoTop(){{var bar=document.querySelector('.actor-tab-bar')||document.getElementById('tab-video');if(bar&&bar.scrollIntoView)bar.scrollIntoView({{behavior:'smooth',block:'start'}});}}
-function actorPageNext(){{if(actNextOffset){{actOffHist.push(actOffset);actCurPage++;actOffset=actNextOffset;triggerActorSearchAjax();scrollActorVideoTop();}}}}
-function actorPagePrev(){{if(actCurPage>1){{actCurPage--;actOffset=actOffHist.length?actOffHist.pop():0;triggerActorSearchAjax();scrollActorVideoTop();}}}}
+function actorPageNext(){{if(!actRequest&&actNextOffset){{actOffHist.push(actOffset);actCurPage++;actOffset=actNextOffset;triggerActorSearchAjax();scrollActorVideoTop();}}}}
+function actorPagePrev(){{if(!actRequest&&actCurPage>1){{actCurPage--;actOffset=actOffHist.length?actOffHist.pop():0;triggerActorSearchAjax();scrollActorVideoTop();}}}}
 (function(){{
     var aq=document.getElementById('actor_movie_q'),ac=document.getElementById('actMovieClear');
     function syncActClear(){{if(ac&&aq)ac.hidden=!aq.value.length;}}

@@ -63,7 +63,7 @@ async function checkBrand(logo){
    await page.setViewportSize({width,height:800});
    for(const theme of ['dark','light']){
      await page.evaluate(t=>document.documentElement.classList.toggle('light',t==='light'),theme);
-     const style=await checkBrand(logo),themeBox=await page.locator('.topbar .theme-btn').boundingBox();
+     const style=await checkBrand(logo),themeBox=await page.locator('.topbar .theme-btn:not(.sel-fab)').boundingBox();
      assert.ok(style.word.x+style.word.width<themeBox.x,`header overlap ${theme} ${width}`);
      assert.ok(style.sub.x+style.sub.width<themeBox.x,`subtitle overlap ${theme} ${width}`);
      assert.ok(themeBox.x+themeBox.width<=width,`header overflow ${width}`);
@@ -90,12 +90,12 @@ async function checkBrand(logo){
  await page.locator('#hamBtn').click();
  assert.equal(await page.locator('#hamBtn').getAttribute('aria-expanded'),'false');
  await page.goto(base+'/posts');await checkBrand(page.locator('.topbar .logo'));
- await page.goto(base+'/fixture/user-dashboard');await page.locator('#hamBtn').click();assert.equal(await page.locator('.sb-link[href="/stats"]').count(),0);
+ await page.goto(base+'/fixture/user-dashboard');assert.equal(await page.locator('#hamBtn').count(),0);assert.equal(await page.locator('.sb-link[href="/stats"]').count(),0);
  await page.goto(base+'/miniapp');await checkIcons(page);assert.equal(await page.title(),'YourX');assert.equal(await page.locator('.tb .logo').getAttribute('aria-label'),'YourX');await checkBrand(page.locator('.tb .logo'));
  await page.goto(base+'/fixture/guest');await checkIcons(page);await checkBrand(page.locator('.guest-brand'));
- const guest=await page.locator('.guest-brand .brand-copy').boundingBox(),guestTheme=await page.locator('.topbar .theme-btn').boundingBox();
+ const guest=await page.locator('.guest-brand .brand-copy').boundingBox(),guestTheme=await page.locator('.topbar .theme-btn:not(.sel-fab)').boundingBox();
  assert.ok(guest.x+guest.width<guestTheme.x,'guest header overlap');
- for(const [path,selector,other] of [['/fixture/landing','.landing-brand','.header-actions'],['/fixture/watch','.watch-brand','.navbar .theme-btn']]){
+ for(const [path,selector,other] of [['/fixture/landing','.guest-brand','.topbar .theme-btn'],['/fixture/watch','.watch-brand','.navbar .theme-btn']]){
    await page.goto(base+path);await checkIcons(page);
    for(const width of [320,768,1200]){
      await page.setViewportSize({width,height:800});

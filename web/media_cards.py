@@ -1,7 +1,8 @@
 MEDIA_CARD_JS = r'''
 
-function staggerCards(container,onReveal,repeat){
-    var cards=container.querySelectorAll('.card-enter');
+function staggerCards(container,onReveal,libraryCards){
+    var repeat=!!libraryCards;
+    var cards=libraryCards||container.querySelectorAll('.card-enter');
     if(!cards.length) return null;
     function showImmediately(){
         cards.forEach(function(c){
@@ -67,15 +68,16 @@ function stopLibraryAnimation(container){
 function animateLibrary(container,seenKeys){
     stopLibraryAnimation(container);
     container.classList.add('scroll-entries');
-    container.querySelectorAll(':scope > :is(.grp-card,.file-card,.fc,.act-card,.act-text-card,.rb-card,.pl-entry:not(.active))').forEach(function(card){
+    var cards=container.querySelectorAll(':scope > :is(.grp-card,.file-card,.fc,.act-card,.act-text-card,.rb-card,.pl-entry:not(.active))');
+    cards.forEach(function(card){
         clearTimeout(card._entryTimer);
         card.classList.remove('card-visible','entry-top','entry-bottom');
         card._skipFirstEntry=!!seenKeys&&seenKeys.has(card._playlistEntranceKey);
-        card.classList.add('card-enter');
+        card.classList.toggle('card-enter',!card._skipFirstEntry);
     });
     container._entryObserver=staggerCards(container,seenKeys?function(card){
         seenKeys.add(card._playlistEntranceKey);
-    }:null,true);
+    }:null,cards);
 }
 
 var MediaView = {

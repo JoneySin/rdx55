@@ -17,7 +17,7 @@ from stream_security import sign_params
 from web import stream_routes
 
 
-async def fake_watch(_message_id, _query):
+async def fake_watch(_message_id, _query, *, public):
     return "<!doctype html><title>Watch fixture</title><p>Player fixture</p>"
 
 

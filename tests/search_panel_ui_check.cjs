@@ -74,7 +74,7 @@ const assert=require('node:assert/strict');
  await page.locator('#q').fill('Aurora');
  await page.waitForResponse(r=>r.url().includes('/api/search?')&&r.url().includes('q=Aurora'));
  await page.locator('#results .file-card').first().waitFor();
- await page.locator('.theme-btn').click();
+ await page.locator('.theme-btn:not(.sel-fab)').click();
  const light=await appearance();assert.notEqual(light[0],dark[0]);assert.notEqual(light[1],dark[1]);
  await page.goto(base+'/posts');
  const post=await page.locator('.search-box').evaluate(el=>{const s=getComputedStyle(el);return [s.backgroundColor,s.borderColor,s.borderWidth,s.borderRadius,s.boxShadow];});
@@ -88,14 +88,14 @@ const assert=require('node:assert/strict');
  });
  for(const theme of ['dark','light']){
    await page.goto(base+'/dashboard');await page.evaluate(t=>document.documentElement.classList.toggle('light',t==='light'),theme);
-   await page.mouse.move(0,0);await page.waitForTimeout(300);
+   await page.mouse.move(0,0);await page.waitForTimeout(650);
    const homeWrap=await styles(page.locator('#cddColWrap'));
    const homeMenu=await styles(page.locator('#cddColMenu'));
    const homeItem=await styles(page.locator('#cddColMenu [data-val=cloud]'));
    assert.equal(homeWrap[4],'8px');
    for(const [path,menu] of [['/posts','#post_cat_menu'],['/actors','#dir_cat_menu']]){
      await page.goto(base+path);await page.evaluate(t=>document.documentElement.classList.toggle('light',t==='light'),theme);
-     await page.mouse.move(0,0);await page.waitForTimeout(300);
+     await page.mouse.move(0,0);await page.waitForTimeout(650);
      assert.deepEqual(await styles(page.locator(menu).locator('..')),homeWrap,theme+' '+path+' filter');
      assert.deepEqual(await styles(page.locator(menu)),homeMenu,theme+' '+path+' menu');
      assert.deepEqual(await styles(page.locator(menu+' .cdd-item').nth(1)),homeItem,theme+' '+path+' option');

@@ -9,6 +9,7 @@ const wait = async fn => { for(let i=0;i<800;i++){if(await fn()) return; await n
  await require('./load_shared_assets.cjs')(dom.window.document);
 
  const w=dom.window, d=w.document, errors=[], queries=[]; let forceMissing=false,forceAddFailure=false; w.addEventListener('error',e=>errors.push(e.message));
+ w.AbortController=globalThis.AbortController;
  w.fetch=async(url,opts)=>{
   if(String(url)==='/api/playlists'&&opts&&opts.method==='POST'&&JSON.parse(opts.body).name==='Fail')return {ok:false,status:503,json:async()=>({error:'Could not create playlist.'})};
   if(String(url).startsWith('/api/playlists?') && ['reduced','unsupported'].includes(new URL(url,base).searchParams.get('q'))) {
@@ -37,7 +38,7 @@ const wait = async fn => { for(let i=0;i<800;i++){if(await fn()) return; await n
  const scrolled=[], observers=[];let reducedMotion=false;w.matchMedia=query=>({matches:query.includes('prefers-reduced-motion')?reducedMotion:true});w.HTMLElement.prototype.scrollIntoView=function(){scrolled.push(this.id);};
  class MockObserver {constructor(cb,options){this.cb=cb;this.options=options;this.targets=new Set();this.disconnected=false;observers.push(this);}observe(el){this.targets.add(el);}unobserve(el){this.targets.delete(el);}disconnect(){this.targets.clear();this.disconnected=true;}fire(targets,isIntersecting=true){this.cb(targets.map(target=>({target,isIntersecting})));}}
  w.IntersectionObserver=MockObserver;
- const sharedScript=[...d.querySelectorAll('script')].find(s=>s.textContent.includes('function staggerCards('));assert.ok(sharedScript);const shared=sharedScript.textContent;w.eval(shared.slice(shared.indexOf('function staggerCards('),shared.indexOf('var _prefetchedCatalog=')));
+ const sharedScript=[...d.querySelectorAll('script')].find(s=>s.textContent.includes('function staggerCards('));assert.ok(sharedScript);const shared=sharedScript.textContent;w.eval(shared.slice(shared.indexOf('function staggerCards('),shared.indexOf('function resetCatalogZoom(')));
  // Shared animation must reveal cards even on older WebViews, reduced-motion
  // browsers, or if an observer cannot be created. The callback still runs.
  const probe=d.createElement('div');probe.innerHTML='<div class="card-enter"></div>';let revealed=0;
@@ -78,7 +79,7 @@ const wait = async fn => { for(let i=0;i<800;i++){if(await fn()) return; await n
  d.querySelector('#plView').click();d.querySelector('#plCreateToggle').click();assert.equal(d.querySelector('#plView').getAttribute('aria-expanded'),'false');d.querySelector('#plCreateCancel').click();
  // The top filter works even while the playlist is collapsed.
  d.querySelector('#plTitle').click();assert.equal(d.querySelector('#plDetail').hidden,true);
- let initialEntry=d.querySelector('.pl-entry');assert.ok(initialEntry.classList.contains('card-enter'));let oldObserver=observers.find(o=>o.targets.has(initialEntry));assert.ok(oldObserver);assert.equal(oldObserver.options.threshold,0.08);oldObserver.fire([initialEntry],false);assert.ok(!initialEntry.classList.contains('card-visible'));
+ let initialEntry=d.querySelector('.pl-entry');assert.ok(initialEntry.classList.contains('card-enter'));let oldObserver=observers.find(o=>o.targets.has(initialEntry));assert.ok(oldObserver);assert.equal(oldObserver.options.threshold,0.01);oldObserver.fire([initialEntry],false);assert.ok(!initialEntry.classList.contains('card-visible'));
  pickMode('none');assert.ok(oldObserver.disconnected);let currentEntry=d.querySelector('.pl-entry');assert.ok(currentEntry.classList.contains('card-enter'));revealCards('.pl-entry.card-enter');assert.ok(currentEntry.classList.contains('card-visible'));assert.equal(currentEntry.style.animationDelay,'0s');
  assert.ok(d.querySelector('#plGrid').classList.contains('mode-none'));assert.equal(w.getComputedStyle(d.querySelector('.pl-cover')).display,'none');assert.notEqual(w.getComputedStyle(d.querySelector('.pl-text-count')).display,'none');assert.equal(d.querySelector('.pl-text-count').textContent,'0');
  pickMode('tg');assert.ok(!d.querySelector('.pl-entry').classList.contains('card-enter'));assert.ok(!d.querySelector('#plGrid').classList.contains('mode-none'));assert.equal(w.getComputedStyle(d.querySelector('.pl-text-count')).display,'none');
@@ -102,7 +103,7 @@ const wait = async fn => { for(let i=0;i<800;i++){if(await fn()) return; await n
  forceAddFailure=true;add().click();await wait(()=>d.querySelector('#plNotice').textContent.includes('Could not add video.'));assert.equal(toast.textContent,'✅ Added to playlist: My <b>playlist</b>');assert.equal(d.querySelectorAll('#plVideos .file-card').length,1);assert.equal(toastMessages.length,1);forceAddFailure=false;await wait(()=>add());
  add().click();await wait(()=>d.querySelectorAll('#plVideos .file-card').length===2&&d.querySelector('#plNotice').textContent==='Saved.');assert.equal(toastMessages.length,2);
  let titles=()=>[...d.querySelectorAll('#plVideos .file-card .fc-name')].map(x=>x.textContent);
- let animatedVideos=[...d.querySelectorAll('#plVideos .file-card')];assert.equal(animatedVideos.length,2);assert.ok(animatedVideos.every(card=>card.classList.contains('card-enter')));revealCards('#plVideos .file-card.card-enter');assert.ok(animatedVideos.every(card=>card.classList.contains('card-visible')));assert.equal(animatedVideos[1].style.animationDelay,'0.08s');
+ let animatedVideos=[...d.querySelectorAll('#plVideos .file-card')];assert.equal(animatedVideos.length,2);assert.ok(animatedVideos.every(card=>card.classList.contains('card-enter')));revealCards('#plVideos .file-card.card-enter');assert.ok(animatedVideos.every(card=>card.classList.contains('card-visible')));assert.equal(animatedVideos[1].style.animationDelay,'0.025s');
  assert.equal(d.querySelectorAll('#plVideos .poster-box img').length,2);
  assert.ok(d.querySelector('#plVideos .poster-box img').getAttribute('src').includes('/api/thumb?'));
  assert.equal(d.querySelectorAll('#plVideos .poster-admin').length,2);

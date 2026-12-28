@@ -63,7 +63,7 @@ const assert = require('node:assert/strict');
     await page.locator('#flushBtn').click();
     await page.locator('#flush-status').getByText('Cache cleared successfully', {exact:false}).waitFor();
     assert.equal(flushCalls, 2);
-    assert.equal(await page.locator('.stats-refresh').getAttribute('href'), '/stats');
+    assert.equal(await page.locator('.stats-head .stats-refresh').getAttribute('href'), '/stats');
 
     await page.request.post(base + '/fixture/seed_scan');
     let groups = await (await page.request.get(base + '/api/group/list?q=Rescan%20Test%20Film')).json();

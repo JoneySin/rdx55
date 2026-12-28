@@ -39,7 +39,15 @@ search_api.get_user_role = admin
 if os.environ.get('RESOLUTION_FAILED_FIXTURE') == '1':
     async def fixture_send_photo(**_kwargs):
         return SimpleNamespace(photo=SimpleNamespace(file_id='fixture-photo'))
-    search_api.temp.BOT = SimpleNamespace(send_photo=fixture_send_photo)
+    from unittest.mock import AsyncMock
+
+    async def fixture_send_cached_media(**_kwargs):
+        return SimpleNamespace(id=123, video=SimpleNamespace(thumbs=[]), document=None)
+
+    search_api.db.add_to_delete_queue = AsyncMock()
+    search_api._schedule_thumb_backfill = AsyncMock()
+    search_api.temp.BOT = SimpleNamespace(send_photo=fixture_send_photo,
+                                         send_cached_media=fixture_send_cached_media)
 
 if os.environ.get('ACTIVE_PLAY_FIXTURE') == '1':
     async def fixture_tunnel(_ref, _mode, **_kwargs):

@@ -3,10 +3,6 @@
 _repairing = False
 
 
-def is_repairing():
-    return _repairing
-
-
 def try_begin_repair():
     global _repairing
     if _repairing:

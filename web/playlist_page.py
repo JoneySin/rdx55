@@ -118,7 +118,8 @@ def playlist_page_body(default_mode='tg'):
    $('plEmpty').hidden=!!(current&&expanded);$('plDetail').hidden=!(current&&expanded);renderList();
    $('plDelete').disabled=busy;search.disabled=busy;$('plCreateToggle').disabled=busy;$('plCreateSubmit').disabled=busy;$('plCreateCancel').disabled=busy;$('plName').disabled=busy;
    syncHits();
-   stopLibraryAnimation($('plVideos'));if(!current||!expanded)return;
+   stopLibraryAnimation($('plVideos'));
+   if(!current||!expanded){$('plVideos').replaceChildren();return;}
    $('plTitle').textContent=current.name;$('plTitle').setAttribute('aria-label','Close playlist '+current.name);$('plMeta').textContent=items.length+' / 500 videos · Shared with admins';$('plPlayAll').disabled=busy||!items.some(x=>x.available);
    let videos=$('plVideos');videos.replaceChildren();videos.classList.toggle('mode-none',viewMode==='none');if(!items.length){let p=document.createElement('div');p.className='pl-placeholder';p.textContent='No videos yet. Search above to add one.';videos.appendChild(p);return;}
    items.forEach((item,index)=>{

@@ -431,7 +431,7 @@ async def sync_master_cmd(client, message):
                     f"❗ Errors: <code>{stats['errors']}</code>"
                 )
             await msg.edit(text)
-        except Exception as e:
+        except Exception:
             logger.exception("All catalog sync task failed")
             try:
                 await msg.edit("❌ Master sync failed. Check server logs.")

@@ -19,7 +19,5 @@ BRAND_CSS = """
 @media(max-width:400px){
   .topbar{gap:6px;padding:0 10px}
   .topbar .theme-btn{padding:6px 7px;white-space:nowrap}
-  .landing-brand + .header-actions{gap:5px}
-  .landing-brand + .header-actions .theme-btn,.landing-brand + .header-actions .admin-btn{padding:6px}
 }
 """

@@ -51,6 +51,7 @@ async def no_siblings(_key):
 
 actor.get_auth = post.get_auth = stats.get_auth = playlist.get_auth = admin_role
 stats.db_count_documents = AsyncMock(return_value={})
+stats.recycle_file_count = AsyncMock(return_value=0)
 stats.get_directory_counts = AsyncMock(return_value=(0, 0, 0, 0))
 stats.get_post_category_counts = AsyncMock(return_value=(0, 0, 0, 0, 0))
 stats.user_db = SimpleNamespace(

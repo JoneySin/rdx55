@@ -2036,12 +2036,14 @@ class GroupingIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_new_file_keeps_native_poster(self):
         media = SimpleNamespace(file_id='ref', file_name='test.mp4', caption='',
-                                thumbs=[SimpleNamespace(file_id='poster')])
+                                thumbs=[SimpleNamespace(file_id='valid_telegram_poster_id_12345')])
         with (patch.object(db, 'unpack_new_file_id', return_value='key'),
               patch.object(db, 'build_media_meta', return_value={}),
               patch.object(db, 'should_probe_media', return_value=False)):
             _, data, _ = db._prepare_file_fields(media)
-            self.assertEqual(data['thumb_url'], 'TG_ID:poster')
+            self.assertEqual(data['thumb_url'], 'TG_ID:valid_telegram_poster_id_12345')
+            media.thumbs = [SimpleNamespace(file_id='NO_THUMB')]
+            self.assertNotIn('thumb_url', db._prepare_file_fields(media)[1])
             media.thumbs = []
             self.assertNotIn('thumb_url', db._prepare_file_fields(media)[1])
 
