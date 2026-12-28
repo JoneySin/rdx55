@@ -1171,7 +1171,7 @@ function searchFailure(message,offset){
 async function doSearch(o,allowEmpty,fresh){
     if(typeof closeGroupPreview==='function')closeGroupPreview(false);
     
-    if(fresh&&typeof o==='string'&&/^g[12]_/.test(o))o=0;
+
     var q=document.getElementById('q').value.trim();
     if(!q && !allowEmpty){showToast('Please enter a movie name','error');return;}
     curOff=o;if(o===0){curPage=1;offHist=[];pageGroups={};}
@@ -1203,6 +1203,11 @@ async function doSearch(o,allowEmpty,fresh){
         var d=null;
         try{d=await r.json();}catch(parseErr){d=null;}
         if(myReq!==searchReqId)return;
+        // A normal edit keeps its page. Only discard a cursor rejected by the server.
+        if(r.status===400&&/^g[12]_/.test(o)&&d&&/expired pagination cursor/i.test(d.error||'')){
+            showToast('Page expired. Showing the first page.','error');
+            return doSearch(0,true,true);
+        }
         if(!r.ok||!d||d.error||!Array.isArray(d.results)){
             searchFailure(d&&d.error||('Could not load files (HTTP '+r.status+').'),o);
             return;
@@ -1226,6 +1231,21 @@ async function doSearch(o,allowEmpty,fresh){
         var earlier={};
         offHist.forEach(function(oo){(pageGroups[oo]||[]).forEach(function(k){earlier[k]=1;});});
         var rows=d.results.filter(function(f){return !(f.group&&earlier[f.key]);});
+        // Search relevance can change after renaming. Keep surviving cards in place
+        // for this edit refresh without retaining stale data or removed results.
+        if(fresh&&resDiv.dataset.page===String(o)){
+            var positions=new Map();
+            Array.from(resDiv.children).forEach(function(el,i){
+                if(el.dataset.gk)positions.set('g:'+el.dataset.gk,i);
+                else if(el.dataset.fid)positions.set('f:'+el.dataset.fid,i);
+            });
+            var rank=function(row){
+                var key=row.group?'g:'+row.key:'f:'+row.file_id;
+                return positions.has(key)?positions.get(key):positions.size;
+            };
+            rows.sort(function(a,b){return rank(a)-rank(b);});
+        }
+        resDiv.dataset.page=String(o);
         pageGroups[o]=rows.filter(function(f){return f.group;}).map(function(f){return f.key;});
         rows.forEach(function(f){
             h+=f.group?groupHtml(f):cardHtml(f,false);

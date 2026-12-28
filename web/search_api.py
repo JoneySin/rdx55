@@ -27,7 +27,7 @@ from pymongo.errors import DuplicateKeyError
 from utils import temp, get_size, get_duration_str
 from stream_security import sign_params, STREAM_TTL, verify
 from info import BIN_CHANNEL, ADMINS, is_bot_admin, BOT_TOKEN, MAX_WEB_RESULTS, MAX_THUMB_CACHE, MEDIA_STORAGE_CHANNEL
-from database.ia_filterdb import invalidate_recent, COLLECTIONS, FILE_COLLECTIONS, groups, group_seq, group_search_cursors, get_files_by_ids, find_phrase_files, search_groups, get_groups_by_ids, get_search_results, get_recent_files, db as filter_db, delete_single_file, permanently_delete_source_file, build_media_meta, doc_resolution_text, msg_media, FILE_PROJECTION, FILE_PROJECTION_SCORED, GROUP_PROJECTION, _build_regex, _strict_text_query, build_query_filter, build_actor_search_filter, actors, group_tag_gids, group_tag_or_clause, is_group_id_query, invalidate_group_tag_cache, unpack_new_file_id, propagate_file_edit, propagate_file_fields, hide_from_master
+from database.ia_filterdb import invalidate_recent, COLLECTIONS, FILE_COLLECTIONS, groups, group_seq, group_search_cursors, get_files_by_ids, find_phrase_files, search_groups, get_groups_by_ids, get_search_results, get_recent_files, db as filter_db, delete_single_file, permanently_delete_source_file, build_media_meta, doc_resolution_text, msg_media, FILE_PROJECTION, FILE_PROJECTION_SCORED, GROUP_PROJECTION, GROUP_LIBRARY_ORDER, _build_regex, _strict_text_query, build_query_filter, build_actor_search_filter, actors, group_tag_gids, group_tag_or_clause, is_group_id_query, invalidate_group_tag_cache, unpack_new_file_id, propagate_file_edit, propagate_file_fields, hide_from_master
 from database.ia_filterdb import reconcile_manual_resolution
 from web.utils.custom_dl import TGCustomYield
 from web.utils.media_info import get_media_info, prime_media_info
@@ -1612,7 +1612,7 @@ async def actor_search_page(actor_id, search_query, final_tags, col, offset, lim
                 {'$or': [{'name': regex}, {'files.name': regex},
                          {'caption': regex}, {'actors': regex}]},
                 GROUP_PROJECTION,
-            ).sort([('updated_at', -1), ('_id', -1)]).limit(600).to_list(length=600)
+            ).sort(GROUP_LIBRARY_ORDER).limit(600).to_list(length=600)
         except Exception as exc:
             logger.warning(f"actor group lookup failed: {exc}")
             return []
@@ -1706,7 +1706,7 @@ async def _group_records_query(q, first=None, limit=0):
             first.append((docs, more))
         return docs
 
-    query, projection, sorting = {}, GROUP_PROJECTION, [('updated_at', -1), ('_id', -1)]
+    query, projection, sorting = {}, GROUP_PROJECTION, GROUP_LIBRARY_ORDER
     if q:
         if is_group_id_query(q):
             return {'_id': {'$in': await group_tag_gids(q)}}, projection, sorting

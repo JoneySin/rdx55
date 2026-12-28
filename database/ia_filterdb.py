@@ -163,6 +163,7 @@ _stats_cache = None
 _stats_cache_time = 0
 STATS_CACHE_TTL = 60
 
+GROUP_LIBRARY_ORDER = [("created_at", -1), ("num", -1), ("_id", -1)]
 RECENT_ORDER = [("added_on", -1), ("_id", -1)]
 RECYCLE_ORDER = [("deleted_at", -1), ("_id", -1)]
 
@@ -205,6 +206,7 @@ async def ensure_indexes():
     await ensure(groups, "name", "qg_name_idx")
     await ensure(groups, [("name", "text"), ("files.name", "text")], "qg_text_idx", default_language="none")
     await ensure(groups, [("updated_at", -1), ("_id", -1)], "qg_recent_idx")
+    await ensure(groups, GROUP_LIBRARY_ORDER, "qg_library_order_idx")
     await ensure(group_search_cursors, "expires_at", "group_search_cursor_ttl", expireAfterSeconds=0)
     await ensure(recycle_bin, [("source_col", 1), ("file_id", 1)], "recycle_file_idx", unique=True)
     await ensure(recycle_bin, RECYCLE_ORDER, "recycle_recent_idx")
