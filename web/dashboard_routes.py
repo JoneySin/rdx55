@@ -120,6 +120,8 @@ body.light .grp-card.open .grp-open-title{color:#d40813;background:rgba(229,9,20
 .grp-variants .poster-admin .btn-edit,.grp-variants .poster-admin .btn-del,.grp-variants .text-admin-row button{flex:1 1 45%}
 .grp-variants .text-admin-row{flex-wrap:wrap}
 .sg-preview-note{padding:10px 14px;color:var(--muted);font-size:12px;line-height:1.45;border-top:1px solid var(--border)}
+.grp-card.open>.grp-variants{transform-origin:top center;min-height:0}
+.grp-card.closing>.grp-variants{pointer-events:none}
 .grp-variants{display:none;border-top:1px solid var(--border)}
 .episode-edit{background:var(--ep-bg);color:var(--ep);border:0;border-radius:9px;padding:9px 11px;font-size:13px;font-weight:700;cursor:pointer}
 #mergeNewEpisode:not([hidden]){display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
@@ -132,8 +134,8 @@ body.light .episode-row,html.light .episode-row{--ep:#006c61;--ep-bg:#dcf7f1}
 .grp-card.open>.grp-variants{display:grid;grid-template-columns:1fr;gap:8px;padding:10px}
 @media(min-width:600px){.grp-card.open>.grp-variants{grid-template-columns:repeat(3,1fr)}}
 
-@keyframes groupFileEnter{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
-.grp-card.open .grp-variants .file-card:nth-child(-n+12){animation:groupFileEnter .24s ease-out}
+@keyframes groupFileEnter{0%{opacity:0;transform:translateY(16px) scale(.94)}65%{opacity:1;transform:translateY(-3px) scale(1.012)}100%{transform:none}}
+.grp-card.open .grp-variants .file-card:nth-child(-n+12){animation:groupFileEnter .42s ease-out}
 @media(hover:hover){.grp-variants .file-card:hover{transform:translateY(-3px) scale(1.01)}}
 .grp-variants .file-card:active{transform:scale(.98)}
 @media(prefers-reduced-motion:reduce){.grp-card.open .grp-variants .file-card:nth-child(-n+12){animation:none}.grp-variants .file-card,.grp-variants .fc-poster{transition:none}.grp-variants .file-card:hover,.grp-variants .file-card:active,.grp-variants .file-card:hover .fc-poster{transform:none}}
@@ -402,7 +404,45 @@ function textGroupKey(card,e){
 document.addEventListener('click',function(){
     document.querySelectorAll('.grp-card.grp-active').forEach(function(c){setGroupMenu(c,false);});
 });
+function groupMotion(el,opening){
+    var panel=el.querySelector(':scope > .grp-variants');
+    if(!panel||!panel.animate||window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return false;
+    var height=panel.getBoundingClientRect().height;
+    if(el._groupMotion)el._groupMotion.cancel();
+    // Keep the full list at its natural height once the transition ends.
+    var folded={maxHeight:'0px',opacity:0,transform:'translateY(-10px) scale(.96)',paddingBlock:'0px'};
+    var expanded={maxHeight:panel.scrollHeight+'px',opacity:1,transform:'none'};
+    var frames=opening?[folded,expanded]:[{...expanded,maxHeight:height+'px'},folded];
+    var motion=el._groupMotion=panel.animate(frames,{
+        duration:opening?350:210,easing:opening?'cubic-bezier(.2,.75,.25,1)':'cubic-bezier(.4,0,.7,1)'
+    });
+    motion.onfinish=function(){
+        if(el._groupMotion!==motion)return;
+        el._groupMotion=null;
+        if(!opening){
+            setGroupExpanded(el);
+            if(!el.isConnected)return;
+            el.querySelector(':scope > .grp-master').animate([
+                {opacity:.45,transform:'scale(.94)'},{opacity:1,transform:'scale(1.018)',offset:.64},{transform:'none'}
+            ],{duration:280,easing:'ease-out'});
+        }
+    };
+    return true;
+}
 function toggleGroup(el){
+    if(el._groupMotion&&el.classList.contains('closing')){
+        el._groupMotion.cancel();el._groupMotion=null;
+        el.classList.remove('closing');
+        groupMotion(el,true);return;
+    }
+    if(el.classList.contains('open')&&groupMotion(el,false)){
+        el.classList.add('closing');return;
+    }
+    setGroupExpanded(el);
+    if(el.isConnected&&el.classList.contains('open'))groupMotion(el,true);
+}
+function setGroupExpanded(el){
+    el.classList.remove('closing');
     var preview=el.parentElement;
     if(preview&&preview.classList.contains('sg-inline')&&preview._closePreview){
         preview._closePreview();return;
