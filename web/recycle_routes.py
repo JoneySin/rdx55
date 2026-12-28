@@ -20,7 +20,7 @@ from database.ia_filterdb import (
 from utils import get_size, get_duration_str
 from web.grouping import duration_seconds
 from web.web_assets import (
-    DIRECTORY_FILTER_CSS,
+    DIRECTORY_FILTER_CSS, DEFAULT_CATALOG_MODE,
     build_page,
     fast_json,
     get_auth,
@@ -152,7 +152,8 @@ _JS = """<script>
   }
   function setMode(value,save){
     mode=(value==='text')?'text':'poster';
-    grid.className='rb-grid mode-'+mode;
+    grid.classList.toggle('mode-text',mode==='text');
+    grid.classList.toggle('mode-poster',mode==='poster');
     modeLabel.textContent=mode==='text'?'📄 Text':'🖼️ Poster';
     modeBtn.setAttribute('aria-label','View mode filter: '+(mode==='text'?'Text':'Poster'));
     document.querySelectorAll('#rbModeMenu .cdd-item').forEach(function(i){
@@ -452,8 +453,7 @@ _JS = """<script>
 </script>"""
 
 def _page_body():
-    default_mode = "poster"
-    mode_label = "🖼️ Poster"
+    default_mode = DEFAULT_CATALOG_MODE
     mode_selected = " selected"
     return (
         DIRECTORY_FILTER_CSS
@@ -482,7 +482,7 @@ def _page_body():
         '</div></div>'
         '<div class="cdd-wrap" data-filter="mode" id="rbModeWrap">'
         '<button type="button" class="cdd-btn" id="rbModeBtn" aria-label="View mode filter: ' + ("Text" if default_mode == "text" else "Poster") + '" aria-expanded="false" aria-controls="rbModeMenu">'
-        '<span id="rbModeLabel">' + mode_label + '</span></button><span class="cdd-arrow" aria-hidden="true">▼</span>'
+        '<span id="rbModeLabel"></span></button><span class="cdd-arrow" aria-hidden="true">▼</span>'
         '<div class="cdd-menu" id="rbModeMenu">'
         '<button type="button" class="cdd-item' + (mode_selected if default_mode == "poster" else "") + '" data-val="poster" data-label="🖼️ Poster">🖼️ Poster</button>'
         '<button type="button" class="cdd-item' + (mode_selected if default_mode == "text" else "") + '" data-val="text" data-label="📄 Text">📄 Text</button>'

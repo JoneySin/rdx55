@@ -1175,14 +1175,18 @@ function pickCol(val,label,el,e){
     if(e&&e.detail===0)document.getElementById('cddColBtn').focus();
     doSearch(0,true);
 }
+function syncDashboardMode(){
+    var text=pMode==='none';
+    document.getElementById('cddModeBtn').setAttribute('aria-label','View mode filter: '+(text?'Text':'Poster'));
+    document.getElementById('cddModeLabel').textContent=text?'📄 Text':'🖼️ Poster';
+    document.querySelectorAll('#cddModeMenu .cdd-item').forEach(function(i){i.classList.toggle('selected',i.dataset.val===pMode);});
+}
+syncDashboardMode();
 function pickMode(val,label,el,e){
     if(e){e.stopPropagation();}
     pMode=val;
     MediaView.set(pMode);
-    document.getElementById('cddModeLabel').textContent=label;
-    document.getElementById('cddModeBtn').setAttribute('aria-label','View mode filter: '+label);
-    document.querySelectorAll('#cddModeMenu .cdd-item').forEach(function(i){i.classList.remove('selected');});
-    el.classList.add('selected');
+    syncDashboardMode();
     closeCdds();
     if(e&&e.detail===0)document.getElementById('cddModeBtn').focus();
     doSearch(curOff,true);
@@ -1356,28 +1360,16 @@ document.addEventListener('DOMContentLoaded',function(){
         });
         q.addEventListener('keydown',function(e){if(e.key==='Enter'){clearTimeout(qLiveTimer);doSearch(0);}});
     }
-    var mItems=document.querySelectorAll('#cddModeMenu .cdd-item');
-    mItems.forEach(function(i){i.classList.remove('selected');if(i.dataset.val===pMode)i.classList.add('selected');});
-    document.getElementById('cddModeBtn').setAttribute('aria-label','View mode filter: '+(pMode==='none'?'Text':'Poster'));
-    document.getElementById('cddModeLabel').textContent=(pMode==='none')?'\\ud83d\\udcc4 Text':'\\ud83d\\uddbc\\ufe0f Poster';
     MediaView.subscribe(function(value){
         var mode=value==='text'?'none':'tg';if(mode===pMode)return;
         pMode=mode;
-        document.getElementById('cddModeBtn').setAttribute('aria-label','View mode filter: '+(mode==='none'?'Text':'Poster'));
-        document.querySelectorAll('#cddModeMenu .cdd-item').forEach(function(i){i.classList.toggle('selected',i.dataset.val===mode);});
-        document.getElementById('cddModeLabel').textContent=mode==='none'?'📄 Text':'🖼️ Poster';
+        syncDashboardMode();
         doSearch(0,true);
     });
     var savedQ=sessionStorage.getItem('ff_dash_q');
     if(savedQ && q){q.value=savedQ;syncQClear();doSearch(0);}else{syncQClear();doSearch(0,true);}
 });
 """)
-
-_MODE_TG_LBL = '\U0001f5bc\ufe0f Poster'
-_MODE_NONE_LBL = '\U0001f4c4 Text'
-_DEF_MODE_LBL = _MODE_NONE_LBL if DEFAULT_MEDIA_MODE == 'none' else _MODE_TG_LBL
-_SEL_TG = ' selected' if DEFAULT_MEDIA_MODE == 'tg' else ''
-_SEL_NONE = ' selected' if DEFAULT_MEDIA_MODE == 'none' else ''
 
 SEARCH_ZONE = (
     '<div class="search-zone">'
@@ -1415,12 +1407,12 @@ SEARCH_ZONE = (
             '</div>'
             '<div class="cdd-wrap" id="cddModeWrap" onclick="toggleCdd(\'mode\',event)">'
                 '<button type="button" class="cdd-btn" id="cddModeBtn" aria-label="View mode filter" aria-expanded="false" aria-controls="cddModeMenu">'
-                    '<span class="cdd-kicker">View:</span><span id="cddModeLabel">' + _DEF_MODE_LBL + '</span>'
+                    '<span class="cdd-kicker">View:</span><span id="cddModeLabel"></span>'
                 '</button>'
                 '<span class="cdd-arrow" aria-hidden="true">&#9660;</span>'
                 '<div class="cdd-menu" id="cddModeMenu" style="display:none">'
-                    '<button type="button" class="cdd-item' + _SEL_TG + '" data-val="tg" onclick="pickMode(\'tg\',\'\U0001f5bc\ufe0f Poster\',this,event)">\U0001f5bc\ufe0f Poster</button>'
-                    '<button type="button" class="cdd-item' + _SEL_NONE + '" data-val="none" onclick="pickMode(\'none\',\'\U0001f4c4 Text\',this,event)">\U0001f4c4 Text</button>'
+                    '<button type="button" class="cdd-item" data-val="tg" onclick="pickMode(\'tg\',\'\U0001f5bc\ufe0f Poster\',this,event)">\U0001f5bc\ufe0f Poster</button>'
+                    '<button type="button" class="cdd-item" data-val="none" onclick="pickMode(\'none\',\'\U0001f4c4 Text\',this,event)">\U0001f4c4 Text</button>'
                 '</div>'
             '</div>'
         '</div>'

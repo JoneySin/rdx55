@@ -42,7 +42,7 @@ def playlist_page_body(default_mode='tg'):
 <main class="pl-page">
  <div class="pl-side-head"><h1>Playlists</h1>
  <div class="search-box pl-search-panel"><div class="s-row-1 pl-list-search" id="plListSearchRow"><input id="plListSearch" class="s-input" type="search" placeholder="Search playlists…" maxlength="120" autocomplete="off" aria-label="Search playlists"><span class="s-spinner" aria-hidden="true"></span></div>
- <div class="s-row-2 pl-head-actions"><div class="cdd-wrap" id="plViewWrap"><button type="button" class="cdd-btn" id="plView" aria-label="View mode filter: Poster" aria-haspopup="true" aria-expanded="false" aria-controls="plViewMenu"><span id="plViewLabel">🖼️ Poster</span> <span class="cdd-arrow" aria-hidden="true">▼</span></button><div class="cdd-menu" id="plViewMenu"><button type="button" class="cdd-item" data-val="tg">🖼️ Poster</button><button type="button" class="cdd-item" data-val="none">📄 Text</button></div></div><button type="button" id="plCreateToggle" class="pl-btn primary" aria-expanded="false" aria-controls="plCreate">＋ New playlist</button></div></div></div>
+ <div class="s-row-2 pl-head-actions"><div class="cdd-wrap" id="plViewWrap"><button type="button" class="cdd-btn" id="plView" aria-label="View mode filter: Poster" aria-haspopup="true" aria-expanded="false" aria-controls="plViewMenu"><span id="plViewLabel"></span> <span class="cdd-arrow" aria-hidden="true">▼</span></button><div class="cdd-menu" id="plViewMenu"><button type="button" class="cdd-item" data-val="tg">🖼️ Poster</button><button type="button" class="cdd-item" data-val="none">📄 Text</button></div></div><button type="button" id="plCreateToggle" class="pl-btn primary" aria-expanded="false" aria-controls="plCreate">＋ New playlist</button></div></div></div>
  <form id="plCreate" class="pl-create" hidden><label for="plName">Playlist name</label><input id="plName" class="pl-input" maxlength="120" placeholder="Enter a name" required><p class="pl-hint">The name cannot be changed later.</p><div class="pl-create-actions"><button type="submit" id="plCreateSubmit" class="pl-btn primary">Create</button><button type="button" id="plCreateCancel" class="pl-btn">Cancel</button></div></form>
  <div id="plNotice" class="pl-state" role="status" aria-live="polite"></div>
  <div id="plGrid" class="pl-grid" aria-label="Your playlists">
@@ -166,6 +166,7 @@ def playlist_page_body(default_mode='tg'):
    if(more){report(e.message);return;}
    message(e.message);}}
  search.addEventListener('input',()=>{cancelVideoSearch();results.hidden=true;if(search.value.trim().length<2)return;searchTimer=setTimeout(()=>findVideos(false),350);});search.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();clearTimeout(searchTimer);findVideos(false);}});
+ updateViewFilter();
  loadList(false).catch(e=>report(e.message));
 })();
 </script>'''.replace('__DEFAULT_MEDIA_MODE__', default_mode)

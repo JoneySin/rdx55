@@ -462,7 +462,7 @@ async def posts_directory_page(req):
         </div>
         <div class="s-row-2">
             <div class="cdd-wrap" onclick="togglePostCDD('view', event)">
-                <span id="post_view_lbl">{'📄 Text' if DEFAULT_CATALOG_MODE == 'text' else '🖼️ Poster'}</span> <span class="cdd-arrow" aria-hidden="true">▼</span>
+                <span id="post_view_lbl"></span> <span class="cdd-arrow" aria-hidden="true">▼</span>
                 <div class="cdd-menu" id="post_view_menu">
                     <div class="cdd-item" onclick="pickPostView('poster', '🖼️ Poster', event)">🖼️ Poster</div>
                     <div class="cdd-item" onclick="pickPostView('text', '📄 Text', event)">📄 Text</div>
@@ -487,7 +487,6 @@ async def posts_directory_page(req):
 
     post_items = ''.join(render_catalog_card(p, 'post') for p in all_posts)
 
-    grid_mode_cls = ' grid-text-mode' if DEFAULT_CATALOG_MODE == 'text' else ''
     empty_grid = '<div style="grid-column:1/-1;text-align:center;padding:60px 20px;color:var(--muted);">No posts found.</div>'
     initial_grid = '''<style>
     #post_grid_container:not(.grid-text-mode){grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:16px}
@@ -498,7 +497,7 @@ async def posts_directory_page(req):
     #post_grid_container:not(.grid-text-mode) .card-body>div+div{display:none}
     #post_grid_container .act-card{min-width:0;border-radius:14px}
     #post_grid_container .poster-wrap>div:first-of-type{max-width:85%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-    </style>''' + f'<div id="post_grid_container" class="dir-grid{grid_mode_cls}">{post_items or empty_grid}</div>'
+    </style>''' + f'<div id="post_grid_container" class="dir-grid"></div><template id="postInitial">{post_items or empty_grid}</template>'
 
     has_nxt_str = "true" if has_next_init else "false"
 
@@ -511,36 +510,32 @@ async def posts_directory_page(req):
 
     <script>
     var pOff = 0, pLim = {CATALOG_PAGE_SIZE}, pPage = 1;
-    var postReqId = 0;
+    var postReqId = 0, catalogController=null;
     var pNext = {has_nxt_str};
     var currentPCat = 'All'; var currentPView = MediaView.get('{DEFAULT_CATALOG_MODE}');
-    var lastPQ = "", lastPCat = "All", lastPView = "{DEFAULT_CATALOG_MODE}", lastPOff = 0;
+    var lastPQ = "", lastPCat = "All", lastPView = currentPView, lastPOff = 0;
 
-    document.addEventListener("DOMContentLoaded", () => {{
+    (function initPosts() {{
         if(sessionStorage.getItem('ff_post_state')) {{
             document.getElementById('post_q').value = sessionStorage.getItem('ff_post_q') || "";
             currentPCat = sessionStorage.getItem('ff_post_cat') || "All";
-            currentPView = MediaView.get('{DEFAULT_CATALOG_MODE}');
             pOff = parseInt(sessionStorage.getItem('ff_post_off') || "0");
             pPage = parseInt(sessionStorage.getItem('ff_post_page') || "1");
 
             const catMap = {{'All':'All', 'Movies':'🎬 Movies', 'Web Series':'📺 Web Series', 'App Video':'📱 App Video', 'Porn':'🔞 Porn', 'Uncategorized':'Uncategorized', '__needs_details':'Needs details'}};
-            const viewMap = {{'poster':'🖼️ Poster', 'text':'📄 Text'}};
             document.getElementById('post_cat_lbl').innerText = catMap[currentPCat] || 'All';
-            document.getElementById('post_view_lbl').innerText = viewMap[currentPView] || viewMap['{DEFAULT_CATALOG_MODE}'];
-
-            applyPostViewMode();
-            if(!pOff && !document.getElementById('post_q').value && currentPCat==='All'){{
-                updatePgUI();
-                animateLibrary(document.getElementById('post_grid_container'));
-            }}else searchPosts(true);
-        }} else {{
-            document.getElementById('post_view_lbl').innerText = currentPView === 'text' ? '📄 Text' : '🖼️ Poster';
-            applyPostViewMode();
-            updatePgUI();
-            animateLibrary(document.getElementById('post_grid_container'));
         }}
-    }});
+        document.getElementById('post_view_lbl').textContent=currentPView==='text'?'📄 Text':'🖼️ Poster';
+        applyPostViewMode();
+        var initial=document.getElementById('postInitial');
+        if(!pOff && !document.getElementById('post_q').value && currentPCat==='All'){{
+            var grid=document.getElementById('post_grid_container');
+            grid.appendChild(initial.content);
+            updatePgUI();
+            animateLibrary(grid);
+        }}else searchPosts(true);
+        initial.remove();
+    }})();
 
     MediaView.subscribe(function(value) {{
         if(value===currentPView)return;
@@ -568,7 +563,7 @@ async def posts_directory_page(req):
         else grid.classList.remove('grid-text-mode');
     }}
 
-    var catalogController=null;
+
     async function searchPosts(forceRestore = false) {{
         var q = document.getElementById('post_q').value.trim();
 
