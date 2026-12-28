@@ -2268,29 +2268,59 @@ async def _wait_for_telegram(timeout: float = 6.0):
 
 
 _stream_jobs = {}
+_recent_inline = LRU(64)
 
 
-async def _prepare_stream(client, fid):
+async def _stream_reference(fid):
+    # Playback needs no captions, thumbnails or cross-collection copy inventory.
+    for name in ("master", "primary", "cloud", "archive"):
+        collection = FILE_COLLECTIONS.get(name)
+        if collection is None:
+            continue
+        try:
+            row = await collection.find_one({"_id": fid}, {"file_ref": 1})
+        except Exception:
+            logger.warning("Stream reference lookup failed in %s", name, exc_info=True)
+            continue
+        if row:
+            return row.get("file_ref") or fid
+    return fid
+
+
+async def _prepare_stream(client, fid, count_play):
     msg = await client.send_cached_media(chat_id=BIN_CHANNEL, file_id=fid)
     primed = prime_media_info(msg)
     if primed:
         TGCustomYield.warm_media_session(primed.file_id_obj)
-    await db.add_to_delete_queue(BIN_CHANNEL, msg.id, STREAM_TTL)
+    cleanup = db.add_to_delete_queue(BIN_CHANNEL, msg.id, STREAM_TTL)
+    if count_play:
+        await asyncio.gather(cleanup, db.track_video_play())
+    else:
+        await cleanup
     return msg
 
 
 async def _tunnel_stream(fid: str, mode: str, *, resolve: bool = True) -> str:
     if await _wait_for_telegram(6.0) is None:
         raise RuntimeError("Telegram client is still connecting. Please retry in a few seconds.")
+    if not isinstance(fid, str) or not fid:
+        raise ValueError("Invalid file identifier")
+    client = temp.BOT
     if resolve:
-        docs = await get_files_by_ids([fid])
-        if docs:
-            fid = docs[0].get("file_ref") or fid
-    # Share only concurrent preparation, never reuse a signed URL or extend its TTL.
-    key = (id(temp.BOT), fid)
+        fid = await _stream_reference(fid)
+    key = (client, BIN_CHANNEL, fid)
+    # Reopening a normal inline stream must not extend its original expiry.
+    reusable = resolve and mode == "inline"
+    if reusable:
+        cached = _recent_inline.get(key)
+        if cached and cached[0] > time.monotonic():
+            await db.track_video_play()
+            return cached[1]
     task = _stream_jobs.get(key)
-    if task is None or task.done():
-        task = asyncio.create_task(_prepare_stream(temp.BOT, fid))
+    owner = task is None or task.done()
+    count_play = mode in ("watch", "inline")
+    if owner:
+        task = asyncio.create_task(_prepare_stream(client, fid, count_play))
         _stream_jobs[key] = task
         def finished(done):
             if _stream_jobs.get(key) is done:
@@ -2299,10 +2329,13 @@ async def _tunnel_stream(fid: str, mode: str, *, resolve: bool = True) -> str:
                 done.exception()
         task.add_done_callback(finished)
     msg = await asyncio.shield(task)
-    if mode in ("watch", "inline"):
+    if count_play and not owner:
         await db.track_video_play()
     inline = "&inline=1" if mode == "inline" else ""
-    return f"{stream_target_path(msg.id, mode)}?{sign_params(msg.id, STREAM_TTL)}{inline}"
+    url = f"{stream_target_path(msg.id, mode)}?{sign_params(msg.id, STREAM_TTL)}{inline}"
+    if reusable:
+        _recent_inline[key] = (time.monotonic() + min(120, STREAM_TTL // 2), url)
+    return url
 
 
 @search_routes.get("/setup_stream")

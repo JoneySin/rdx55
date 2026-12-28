@@ -523,6 +523,23 @@ class EditorPlayerTests(unittest.IsolatedAsyncioTestCase):
         api.db.track_video_play.assert_awaited_once()
         api.db.add_to_delete_queue.assert_awaited_once()
 
+    async def test_inline_replay_uses_master_without_copy_queries(self):
+        master = self.mongo["editor_test"].Master
+        await master.insert_one({"_id": "clip", "file_ref": "first"})
+        with (patch.dict(api.FILE_COLLECTIONS, master=master),
+              patch.object(self.cols["primary"], "find_one", AsyncMock()) as source,
+              patch.object(api, "sign_params", return_value="signed") as sign):
+            url = await api._tunnel_stream("clip", "inline")
+            self.assertEqual(await api._tunnel_stream("clip", "inline"), url)
+            source.assert_not_awaited()
+            sign.assert_called_once()
+            self.bot.send_cached_media.assert_awaited_once()
+            api.db.add_to_delete_queue.assert_awaited_once()
+            self.assertEqual(api.db.track_video_play.await_count, 2)
+            await master.update_one({"_id": "clip"}, {"$set": {"file_ref": "changed"}})
+            await api._tunnel_stream("clip", "inline")
+            self.assertEqual(self.bot.send_cached_media.await_count, 2)
+
     async def test_inline_setup_signed_ranges_and_normal_download(self):
         await self.cols["primary"].insert_one({"_id": "stored-id", "file_ref": "telegram-ref", "file_name": "movie.mp4"})
         response = await self.client.post('/setup_stream', json={"file_id": "stored-id", "mode": "inline"})

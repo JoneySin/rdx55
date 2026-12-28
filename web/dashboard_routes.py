@@ -117,20 +117,20 @@ body.light .grp-card.open .grp-open-title{color:#d40813;background:rgba(229,9,20
 .grp-openhead .grp-oadmin{display:flex;gap:5px}
 .grp-openhead .grp-oadmin button{flex:none;padding:6px 10px}
 /* Tinted poster controls stay legible over bright covers in both themes. */
-.file-card .poster-admin .btn-del{--tint:157,13,39;--edge:#ff8799}
-.file-card .poster-admin .action-group{--tint:0,83,89;--edge:#55e4df}
-.file-card .poster-admin .action-remove{--tint:132,48,12;--edge:#ffab78}
-.file-card .poster-admin .show-group-btn{--tint:77,34,147;--edge:#c39aff}
-.file-card .poster-admin .action-merge{--tint:107,68,3;--edge:#ffcf63}
-.file-card .poster-admin .playlist-thumb-add{--tint:4,82,53;--edge:#62e7ac}
-.file-card .poster-admin button:is(.btn-edit,.btn-del,.show-group-btn){
+:is(.file-card,.grp-master) .poster-admin .btn-del{--tint:157,13,39;--edge:#ff8799}
+:is(.file-card,.grp-master) .poster-admin .action-group{--tint:0,83,89;--edge:#55e4df}
+:is(.file-card,.grp-master) .poster-admin .action-remove{--tint:132,48,12;--edge:#ffab78}
+:is(.file-card,.grp-master) .poster-admin .show-group-btn{--tint:77,34,147;--edge:#c39aff}
+:is(.file-card,.grp-master) .poster-admin .action-merge{--tint:107,68,3;--edge:#ffcf63}
+:is(.file-card,.grp-master) .poster-admin .playlist-thumb-add{--tint:4,82,53;--edge:#62e7ac}
+:is(.file-card,.grp-master) .poster-admin button:is(.btn-edit,.btn-del,.show-group-btn){
  background:rgba(var(--tint,19,57,120),.84);border:1px solid var(--edge,#83bcff);
  color:#fff;text-shadow:0 1px 3px #0008;box-shadow:0 2px 5px #0003;
  border-radius:9px;font-style:normal;transition:background-color .15s,transform .1s
 }
-.file-card .poster-admin button:is(:hover,:focus-visible,:active){background-color:rgb(var(--tint,19,57,120))}
-.file-card .poster-admin button:focus-visible{outline:2px solid white;outline-offset:1px}
-.file-card .poster-admin button:active{transform:scale(.97)}
+:is(.file-card,.grp-master) .poster-admin button:is(:hover,:focus-visible,:active){background-color:rgb(var(--tint,19,57,120))}
+:is(.file-card,.grp-master) .poster-admin button:focus-visible{outline:2px solid white;outline-offset:1px}
+:is(.file-card,.grp-master) .poster-admin button:active{transform:scale(.97)}
 .grp-variants .poster-admin{flex-wrap:wrap}
 .grp-variants .poster-admin .btn-edit,.grp-variants .poster-admin .btn-del,.grp-variants .text-admin-row button{flex:1 1 45%}
 .grp-variants .text-admin-row{flex-wrap:wrap}
@@ -369,7 +369,7 @@ function groupHtml(g){
     var adm='';
     if(canManage){
         adm='<button class="btn-edit" onclick="event.stopPropagation();editGroup(\\''+g.key+'\\')">&#9999; '+(g.manual?'Edit Group':'Save / Edit')+'</button>'+
-            '<button class="btn-edit" onclick="event.stopPropagation();mergeGroup(\\''+g.key+'\\')">&#128256; Merge</button>'+
+            '<button class="btn-edit action-merge" onclick="event.stopPropagation();mergeGroup(\\''+g.key+'\\')">&#128256; Merge</button>'+
             (g.manual?'<button class="btn-del" onclick="event.stopPropagation();ungroup(\\''+g.gid+'\\')">&#128465; Ungroup</button>':'');
     }
     var poster='';
