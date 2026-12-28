@@ -124,7 +124,17 @@ body.light .grp-card.open .grp-open-title{color:#d40813;background:rgba(229,9,20
 .grp-variants .text-admin-row{flex-wrap:wrap}
 .sg-preview-note{padding:10px 14px;color:var(--muted);font-size:12px;line-height:1.45;border-top:1px solid var(--border)}
 .grp-variants{display:none;border-top:1px solid var(--border)}
-.episode-row{min-width:0}
+.episode-row{min-width:0;--ep:#41dbc2;--ep-bg:#123e3b}
+body.light .episode-row,html.light .episode-row{--ep:#006c61;--ep-bg:#dcf7f1}
+.grp-card.episode-row.open,.grp-card.episode-row:not(.open):hover{border-color:var(--ep);box-shadow:none}
+.grp-card.episode-row.open>.grp-openhead .grp-open-title,.episode-row>.grp-openhead .grp-file-count,.episode-row>.grp-master .grp-file-count{color:var(--ep);background:var(--ep-bg);border-color:var(--ep)}
+.ep-add{border:1px solid var(--ep,#128579);background:var(--ep-bg,var(--bg3));color:var(--ep,var(--text));border-radius:9px;padding:9px 12px;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.ep-picker{margin:auto;background:var(--card);color:var(--text);width:min(92vw,500px);max-height:80dvh;overflow:auto;padding:18px;border:1px solid var(--border);border-radius:16px}
+.ep-picker::backdrop{background:#000a}
+.ep-picker button{cursor:pointer}
+.ep-result{display:block;text-align:left;width:100%;padding:12px 8px;border:0;border-bottom:1px solid var(--border);background:none;color:inherit;overflow-wrap:anywhere}
+.ep-result:hover,.ep-result:focus{background:var(--bg3)}
+.ep-picker .gm-input{margin-top:14px}
 .grp-card.open>.grp-variants{display:grid;grid-template-columns:1fr;gap:8px;padding:10px}
 @media(min-width:600px){.grp-card.open>.grp-variants{grid-template-columns:repeat(3,1fr)}}
 
@@ -287,10 +297,67 @@ function seriesRows(variants){
     });
     return Array.from(rows.values());
 }
+function pickEpisodeFile(button,event){
+    event.stopPropagation();
+    var row=button.closest('.episode-row'), group=GROUP_DATA[row.dataset.gk];
+    if(!isAdminView||!group||!group.parentId||group.read_only_group)return;
+    var dialog=document.createElement('dialog');
+    dialog.className='ep-picker';dialog.setAttribute('aria-label','Add quality');
+    dialog.innerHTML='<div class="gm-heading"><strong></strong><button type="button" class="gm-close" aria-label="Close">&times;</button></div>'+
+        '<input type="search" class="gm-input" aria-label="Search library" placeholder="Search file name…">'+
+        '<div class="gm-note" role="status"></div><div class="ep-list"></div><button class="ep-add" hidden>Load more</button>';
+    var input=dialog.querySelector('input'),status=dialog.querySelector('[role=status]'),list=dialog.querySelector('.ep-list');
+    var more=dialog.querySelector('.ep-add'),close=dialog.querySelector('.gm-close'),timer,controller,saving=false,offset;
+    var title=unesc(group.title);
+    dialog.querySelector('strong').textContent='Add quality · '+title;
+    close.onclick=function(){dialog.close();};
+    dialog.oncancel=function(e){if(saving)e.preventDefault();};
+    function cancel(){clearTimeout(timer);if(controller)controller.abort();}
+    dialog.onclose=function(){cancel();dialog.remove();};
+    async function search(append){
+        cancel();
+        var q=input.value.trim();
+        if(!append)list.replaceChildren();
+        more.hidden=true;
+        var signal=(controller=new AbortController()).signal;
+        status.textContent='Searching…';
+        try{
+            var params=new URLSearchParams({q:q,col:'all',group:'1',gf:'single',mode:'none',offset:append?offset:0});
+            var r=await fetch('/api/search?'+params,{signal:signal,cache:'no-store'}),d=await r.json();
+            if(signal.aborted)return;
+            if(!r.ok||d.error)throw Error(d.error||'Search failed');
+            (d.results||[]).forEach(function(file){
+                if(!file.file_id||file.gid||group.variants.some(function(v){return v.file_id===file.file_id;}))return;
+                var b=document.createElement('button');
+                b.className='ep-result';b.textContent=[file.name,file.res,file.size].filter(Boolean).join(' · ');
+                b.onclick=function(){add(file);};list.appendChild(b);
+            });
+            offset=d.next_offset;more.hidden=!offset;
+            status.textContent=list.childElementCount?'Choose a file to add.':'No other files on this page.';
+        }catch(e){if(!signal.aborted){status.textContent=e.message;more.hidden=!append;}}
+    }
+    async function add(file){
+        if(saving||!confirm('Add to '+title+'?'+String.fromCharCode(10)+file.name))return;
+        cancel();saving=true;input.disabled=close.disabled=true;list.inert=true;more.disabled=true;
+        status.textContent='Adding…';
+        try{
+            await grpPost('/api/group/save',{group_id:group.parentId,items:[{id:file.file_id}],
+                episode:{key:group.episodeKey,anchor:group.variants[0].file_id}});
+        }catch(e){
+            saving=false;input.disabled=close.disabled=false;list.inert=false;more.disabled=false;
+            status.textContent=e.message;return;
+        }
+        dialog.close();showToast('File added to '+title);refreshGridAfterEdit();
+    }
+    more.onclick=function(){search(true);};
+    input.oninput=function(){cancel();list.replaceChildren();more.hidden=true;timer=setTimeout(function(){search(false);},300);};
+    input.onkeydown=function(e){if(e.key==='Enter'){e.preventDefault();search(false);}};
+    document.body.appendChild(dialog);dialog.showModal();input.focus();search(false);
+}
 function episodeHtml(parent,row){
     var items=row.items;
     items.sort(function(a,b){return (b.quality_height||0)-(a.quality_height||0);});
-    if(items.length===1)return cardHtml(items[0],true,!!parent.read_only_group);
+    if(!items[0].episode_detected_label)return cardHtml(items[0],true,!!parent.read_only_group);
     var counts=new Map();
     items.forEach(function(v){
         var label=qlabel(v);
@@ -300,14 +367,14 @@ function episodeHtml(parent,row){
     // Episodes are views of the series, never separately saved group IDs.
     return groupHtml({
         key:parent.key+'-ep-'+encodeURIComponent(items[0].episode_detected_label),
-        episode:true,group_type:'quality',title:esc(row.label),count:items.length,
+        episode:true,parentId:parent.gid,episodeKey:items[0].episode_detected_label,group_type:'quality',title:esc(row.label),count:items.length,
         tg_thumb:cover?cover.tg_thumb:'',duration:items[0].duration,
         chips:Array.from(counts,function(pair){return {label:pair[0],count:pair[1]};}),
         variants:items,read_only_group:parent.read_only_group
     });
 }
 function groupContents(g,episodes){
-    if(episodes&&episodes.some(function(row){return row.items.length>1;})){
+    if(episodes&&((isAdminView&&g.gid&&!g.read_only_group)||episodes.some(function(row){return row.items.length>1;}))){
         return episodes.map(function(row){return episodeHtml(g,row);}).join('');
     }
     return g.variants.map(function(v){return cardHtml(v,true,!!g.read_only_group);}).join('');
@@ -334,6 +401,8 @@ function groupHtml(g){
     var idChip=g.episode?'':groupIdChip(g.num||g.gid,true);
     var badge=series?'<span class="grp-badge">'+(g.episode_count==null?g.count:g.episode_count)+' EPISODES</span>':'';
     badge+='<span class="grp-badge grp-file-count">'+g.count+(g.count===1?' FILE':' FILES')+'</span>';
+    var addQuality=isAdminView&&g.episode&&g.parentId&&!g.read_only_group?
+        '<button type="button" class="ep-add" onclick="pickEpisodeFile(this,event)">＋ Add quality</button>':'';
     var adm='';
     if(canManage){
         adm='<button class="btn-edit" onclick="event.stopPropagation();editGroup(\\''+g.key+'\\')">&#9999; '+(g.manual?'Edit Group':'Save / Edit')+'</button>'+
@@ -361,7 +430,7 @@ function groupHtml(g){
         '<div class="grp-master">'+poster+
             '<div class="grp-body"><button type="button" class="grp-title grp-title-button" aria-expanded="'+(open?'true':'false')+'" aria-controls="gv-'+esc(g.key)+'" onclick="event.stopPropagation();toggleGroup(this.closest(\\'.grp-card\\'))">'+g.title+'</button>'+textInfo+'</div>'+
         '</div>'+
-        '<div class="grp-openhead"'+headControl+'>'+idChip+badge+dur+'<button type="button" class="grp-title grp-open-title" onclick="event.stopPropagation();toggleGroup(this.closest(\\'.grp-card\\'))">'+g.title+'</button>'+(canManage?'<span class="grp-oadmin">'+adm+'</span>':'')+'<span class="grp-arrow">&#9662;</span></div>'+
+        '<div class="grp-openhead"'+headControl+'>'+idChip+badge+dur+'<button type="button" class="grp-title grp-open-title" onclick="event.stopPropagation();toggleGroup(this.closest(\\'.grp-card\\'))">'+g.title+'</button>'+addQuality+(canManage?'<span class="grp-oadmin">'+adm+'</span>':'')+'<span class="grp-arrow">&#9662;</span></div>'+
         (g.read_only_group&&!g.episode?'<div class="sg-preview-note">'+(g.truncated?'Only part of this group is shown. ':'')+'File preview only. To edit or merge, open the saved group in search.</div>':'')+
         '<div class="grp-variants" id="gv-'+esc(g.key)+'">'+inner+'</div>'+
     '</div>';

@@ -41,7 +41,7 @@ from web.brand import BRAND_MARKUP, BRAND_CSS, FAVICON_LINKS
 from web.theme import THEME_TOKENS, MINI_SKIN
 from web.player_assets import PLAYER_UI
 from web.grouping import (AUTO_QUALITY_MAX, AUTO_SERIES_MAX, GROUP_TYPES,
-                          ambiguous_episode, ambiguous_release, auto_group_plan, duration_seconds, episode_identity, filename_release_label, group_type,
+                          ambiguous_episode, ambiguous_release, auto_group_plan, duration_seconds, episode_assignments, episode_identity, filename_release_label, group_type,
                           order_series, quality_title_key, series_key, series_title, strip_release_segments)
 
 logger = logging.getLogger(__name__)
@@ -2033,7 +2033,7 @@ def _series_episodes(rows, member_docs, current_id):
     for row in rows:
         member = row["file_id"]
         doc = member_docs[member]
-        detected = episode_identity(str(doc.get("file_name") or ""))
+        detected = row.get("episode_detected_label") or episode_identity(str(doc.get("file_name") or ""))
         key = f"episode:{detected}" if detected else f"file:{member}"
         if key not in buckets:
             buckets[key] = {"key": key, "label": "", "custom": "", "items": []}
@@ -3059,6 +3059,27 @@ def _clean_group_tags(data):
     return a, c
 
 
+async def _check_episode_add(target, items, episode):
+    if not target or group_type(target) != "series" or not isinstance(episode, dict) or len(items) != 1:
+        return "Select one file and a saved series."
+    fid, name = items[0]
+    anchor, key = episode.get("anchor"), episode.get("key")
+    members = target.get("file_ids") or []
+    if not key or anchor not in members or not isinstance(anchor, str):
+        return "Episode changed. Refresh the series."
+    if len(members) >= AUTO_SERIES_MAX:
+        return "Series is full."
+    if fid in members or await groups.find_one({"file_ids": fid}, {"_id": 1}):
+        return "Already grouped. Remove the file from its current group first."
+    docs = await get_files_by_ids([anchor])
+    if not docs or episode_identity(episode_assignments(target).get(anchor) or docs[0].get("file_name")) != key:
+        return "Episode changed. Refresh the series."
+    detected = episode_identity(name)
+    if ambiguous_episode(name) or (detected and detected != key):
+        return "This file belongs to another episode or contains multiple episodes."
+    return None
+
+
 @search_routes.post("/api/group/save")
 @_serialize_group_writes
 async def api_group_save(req):
@@ -3098,6 +3119,11 @@ async def api_group_save(req):
         if any(fid not in by_id for fid in file_ids):
             return web.json_response({"error": "Some selected files no longer exist. Refresh and try again."}, status=400, dumps=fast_json)
         items = [(fid, str(by_id[fid].get("file_name") or "")) for fid in file_ids]
+        episode = data.get("episode")
+        if "episode" in data:
+            problem = await _check_episode_add(target, items, episode)
+            if problem:
+                return web.json_response({"error": problem}, status=409, dumps=fast_json)
         auto_keys = sorted(set().union(*(_file_auto_keys(name) for _, name in items)))
         try:
             episode_data = _episode_updates(data, file_ids) if not target else {}
@@ -3113,7 +3139,9 @@ async def api_group_save(req):
                 add["files"] = {"$each": [{"id": i, "name": n} for i, n in fresh]}
             if auto_keys:
                 add["auto_keys"] = {"$each": auto_keys}
-            result = await groups.update_one(_preview_write_filter(target, "expected_target" in data), {"$addToSet": add,
+            if episode:
+                add["files"]["$each"][0]["episode_key"] = episode["key"]
+            result = await groups.update_one(_preview_write_filter(target, bool(episode) or "expected_target" in data), {"$addToSet": add,
                 "$set": {"updated_at": now, "scanned_at": 0},
                 "$pull": {"excluded": {"$in": file_ids}}})
             if not result.matched_count:
@@ -3131,14 +3159,16 @@ async def api_group_save(req):
                 "thumb_fid": "", "thumb_col": "", "thumb_url": "", "scanned_at": 0,
                 "created_at": now, "updated_at": now})
 
-        other = {"_id": {"$ne": gid}, "file_ids": {"$in": file_ids}}
-        affected = [str(group["_id"]) async for group in groups.find(other, {"_id": 1})]
-        await groups.update_many(other, {
-            "$pull": {"file_ids": {"$in": file_ids}, "files": {"id": {"$in": file_ids}},
-                      "episode_order": {"$in": file_ids}, "episode_labels": {"id": {"$in": file_ids}}},
-            "$addToSet": {"excluded": {"$each": file_ids}}, "$set": {"updated_at": now}})
-        await groups.update_many({"_id": {"$ne": gid}, "thumb_fid": {"$in": file_ids}},
-                                 {"$set": {"thumb_fid": "", "thumb_col": ""}})
+        affected = []
+        if not episode:
+            other = {"_id": {"$ne": gid}, "file_ids": {"$in": file_ids}}
+            affected = [str(group["_id"]) async for group in groups.find(other, {"_id": 1})]
+            await groups.update_many(other, {
+                "$pull": {"file_ids": {"$in": file_ids}, "files": {"id": {"$in": file_ids}},
+                          "episode_order": {"$in": file_ids}, "episode_labels": {"id": {"$in": file_ids}}},
+                "$addToSet": {"excluded": {"$each": file_ids}}, "$set": {"updated_at": now}})
+            await groups.update_many({"_id": {"$ne": gid}, "thumb_fid": {"$in": file_ids}},
+                                     {"$set": {"thumb_fid": "", "thumb_col": ""}})
         await _mark_files(file_ids, gid)
         await _group_cleanup(dissolve_ids=affected, strict=True)
         return web.json_response({"success": True, "group_id": gid, "num": num,

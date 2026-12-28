@@ -336,8 +336,15 @@ def auto_group_plan(rows, blocked=()):
     return plans
 
 
+def episode_assignments(group):
+    # Keep the assignment with the membership so removal also clears it.
+    return {f["id"]: f["episode_key"] for f in (group.get("files") or [])
+            if isinstance(f, dict) and f.get("id") and f.get("episode_key")}
+
+
 def order_series(variants, group):
     group = group or {}
+    assigned = episode_assignments(group)
     saved_order = {fid: i for i, fid in enumerate(group.get("episode_order") or [])}
     member_order = {fid: i for i, fid in enumerate(group.get("file_ids") or [])}
     labels = {item.get("id"): item.get("label", "") for item in (group.get("episode_labels") or [])
@@ -346,7 +353,7 @@ def order_series(variants, group):
     for index, variant in enumerate(variants):
         item = dict(variant)
         fid = item.get("file_id")
-        detected = episode_number(item.get("name"))
+        detected = episode_number(assigned.get(fid) or item.get("name"))
         custom = str(labels.get(fid) or "").strip()
         item["episode_custom_label"] = custom
         item["episode_detected_label"] = detected[2] if detected else ""
