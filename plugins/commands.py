@@ -10,7 +10,7 @@ from keyboards import ui_button, ui_keyboard
 
 from Script import script
 from database.ia_filterdb import (
-    db_count_documents, get_file_details, delete_files, preview_source_delete, execute_source_delete_preview,
+    db_count_documents, recycle_file_count, get_file_details, delete_files, preview_source_delete, execute_source_delete_preview,
     get_directory_counts, get_post_category_counts,
     get_group_for_file, get_files_by_ids, get_groups_by_ids,
     sync_master_collection, is_master_sync_running,
@@ -162,12 +162,10 @@ def _file_caption(template, file):
 
 
 async def build_stats_texts():
-    try:
-        files = await db_count_documents()
-        f = files if isinstance(files, dict) else {}
-    except Exception as e:
-        f = {}
-        logger.error(f"File Stats Error: {e}")
+    files, deleted = await asyncio.gather(
+        db_count_documents(), recycle_file_count(), return_exceptions=True)
+    f = files if isinstance(files, dict) else {}
+    bin_count = f"{deleted:,}" if isinstance(deleted, int) else "Unavailable"
 
     (dir_total, dir_actors, dir_apps, dir_web), post_stats = await asyncio.gather(
         get_directory_counts(),
@@ -191,6 +189,7 @@ async def build_stats_texts():
         f.get('cloud', 0), f.get('cloud_thumb', 0),
         f.get('archive', 0), f.get('archive_thumb', 0),
         f.get('master', 0), f.get('master_thumb', 0),
+        bin_count,
         dir_total, dir_actors, dir_apps, dir_web,
         post_total, post_movies, post_webseries, post_appvid, post_porn,
         f.get('total_thumb', 0), uptime

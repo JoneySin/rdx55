@@ -3,7 +3,7 @@ from aiohttp import web
 from web.web_assets import build_page, get_auth
 from database.ia_filterdb import (
     db_count_documents, get_directory_counts, get_post_category_counts,
-    get_saved_group_counts,
+    get_saved_group_counts, recycle_file_count,
 )
 from database.users_chats_db import db as user_db
 
@@ -41,6 +41,10 @@ _STATS_CSS = """<style>
 @media(max-width:800px){.stats-head{align-items:flex-start}.overview-panel{grid-template-columns:1fr;gap:23px}.overview-side{border-left:0;border-top:1px solid var(--stat-border);padding:22px 0 0}.collection-grid{grid-template-columns:1fr 1fr}.collection-card:last-child{grid-column:1/-1}}
 @media(max-width:560px){.stats-page{padding:26px 16px 48px}.stats-head{gap:12px}.stats-head h1{font-size:27px}.stats-head p{font-size:12px}.stats-refresh{padding:9px 10px}.overview-panel{padding:24px 22px;border-radius:15px}.overview-value{font-size:48px}.collection-grid{grid-template-columns:1fr}.collection-card:last-child{grid-column:auto}.collection-number{margin-top:18px}.detail-grid,.operations-grid{grid-template-columns:1fr}.section-heading{align-items:flex-start;flex-direction:column;gap:5px}.section-heading p{font-size:11px}.stats-card{padding:18px}.detail-card{padding:19px}}
 @media(prefers-reduced-motion:reduce){.stats-page *{transition:none!important}}
+.bin-summary{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:12px;padding:16px 18px}
+.bin-summary strong{font-size:18px;font-variant-numeric:tabular-nums}
+.bin-summary .stats-refresh{margin-left:auto}
+.bin-summary small{display:block;color:var(--stat-muted);margin-top:4px}
 </style>"""
 
 _STATS_JS = """<script>
@@ -178,13 +182,14 @@ async def stats(req):
             return default
 
     (s, users, total_plays, logged_in_today,
-     (tot_dir, act_dir, app_dir, web_dir), post_stats, group_stats) = await asyncio.gather(
+     (tot_dir, act_dir, app_dir, web_dir), post_stats, group_stats, deleted) = await asyncio.gather(
         _safe(db_count_documents(), default_s),
         _safe(user_db.total_users_count(), 0),
         _safe(_get_total_plays(), 0),
         _safe(user_db.get_today_logged_in_users_count(), 0),
         _safe(get_directory_counts(), (0, 0, 0, 0)), _safe(get_post_category_counts(), (0, 0, 0, 0, 0)),
         _safe(get_saved_group_counts(), None),
+        _safe(recycle_file_count(), None),
     )
     if not isinstance(s, dict):
         s = default_s
@@ -203,6 +208,7 @@ async def stats(req):
         count = group_stats[key]
         return f'<span data-count="{count}" data-delay="{delay}">{count:,}</span>'
 
+    bin_count = f"{deleted:,}" if deleted is not None else "Unavailable"
     post_other_markup = _breakdown('Other / Uncategorized', post_other, True) if post_other > 0 else ''
     body = f'''{_STATS_CSS}<main class="stats-page">
   <header class="stats-head">
@@ -220,6 +226,11 @@ async def stats(req):
 
   <section aria-labelledby="collections-title"><div class="section-heading"><div><div class="section-kicker">01 / Library</div><h2 id="collections-title">File collections</h2></div><p>File and thumbnail records by source</p></div>
     <div class="collection-grid">{_collection_card('🌟 Master', m_tot, s.get('master_thumb', 0), m_pct, 'dist-master', 'Unique files (deduped union)', 'unique')}{_collection_card('Primary', p_tot, s.get('primary_thumb', 0), p_pct, 'dist-primary')}{_collection_card('Cloud', c_tot, s.get('cloud_thumb', 0), c_pct, 'dist-cloud')}{_collection_card('Archive', a_tot, s.get('archive_thumb', 0), a_pct, 'dist-archive')}</div>
+    <aside class="stats-card bin-summary" aria-label="Recycle Bin">
+      <div><b>🗑️ Recycle Bin</b><small>Deleted files · Excluded from Total Files</small></div>
+      <strong id="recycle-bin-count">{bin_count}</strong>
+      <a class="stats-refresh" href="/admin/recycle">Open bin →</a>
+    </aside>
   </section>
 
   <section aria-labelledby="content-title"><div class="section-heading"><div><div class="section-kicker">02 / Content &amp; community</div><h2 id="content-title">At a glance</h2></div><p>A closer look at what you have saved</p></div>

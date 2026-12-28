@@ -13,9 +13,7 @@ class script(object):
 <blockquote><b><i>⚡ Superfast Direct Download Links</i></b></blockquote>
 <blockquote><b><i>🛡️ Auto Delete Queue (Restart Proof)</i></b></blockquote>"""
 
-    STATUS_TXT = """<b>🤖 YourX System Telemetry</b>
-
-<b>👥 <u>Network Dynamics:</u></b>
+    STATUS_TXT = """<b>👥 <u>Network Dynamics:</u></b>
 <blockquote><b>🤵 Users:</b> <code>{}</code>
 <b>🏘️ Groups:</b> <code>{}</code></blockquote>
 
@@ -24,6 +22,9 @@ class script(object):
 <b>🔵 Cloud:</b> <code>{}</code> (🖼️ <code>{}</code>)
 <b>🟠 Archive:</b> <code>{}</code> (🖼️ <code>{}</code>)
 <b>🌟 Master:</b> <code>{}</code> (🖼️ <code>{}</code>)</blockquote>
+
+<b>🗑️ <u>Recycle Bin</u></b>
+<blockquote><b>Deleted files:</b> <code>{}</code></blockquote>
 
 <b>🗂️ <u>Universal Directory (Total: {}):</u></b>
 <blockquote><b>🎭 Actors:</b> <code>{}</code>
