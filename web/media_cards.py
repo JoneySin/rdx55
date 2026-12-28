@@ -45,7 +45,7 @@ function staggerCards(container,onReveal){
                 c.style.animationDelay=delay+'s';
                 c.classList.add('card-visible');
                 if(typeof onReveal==='function')onReveal(c);
-                var totalDur=((library ? (initialBatch ? 0.36 : 0.28) : 0.6)+delay)*1000;
+                var totalDur=((library ? (initialBatch ? 0.54 : 0.48) : 0.6)+delay)*1000;
                 c._entryTimer=setTimeout(function(){resetCard(c);},totalDur);
                 if(!library)obs.unobserve(c);
             });
