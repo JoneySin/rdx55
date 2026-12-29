@@ -1306,63 +1306,73 @@ NAV_MENU = (
 )
 
 CSS += r'''
-/* Shared studio and library editor surfaces */
-main.post-studio,#editCombinedModal{--studio:#ef4056;--wash:#612139}
-main.profile-studio{--studio:#259f90;--wash:#10504e}
-#grpModal{--studio:#9770ef;--wash:#403176}
-main:is(.profile-studio,.post-studio) :is(.profile-studio-head,.post-studio-header),
-#editCombinedModal .file-editor-head,#grpModal .gm-heading{
- background:radial-gradient(circle at 92% 120%,transparent 45px,#ffffff10 46px 47px,transparent 48px 65px,#ffffff0d 66px 67px,transparent 68px),linear-gradient(110deg,#171923 25%,var(--wash));
- color:white;padding:18px 20px;align-items:center;gap:14px}
-main:is(.profile-studio,.post-studio) :is(.profile-studio-head,.post-studio-header){border-radius:18px;margin-bottom:14px}
-main:is(.profile-studio,.post-studio) header h1,#editCombinedModal .file-editor-head h2,#grpModal .gm-title{color:white;font-size:clamp(19px,3vw,25px);letter-spacing:-.035em;margin:4px 0;line-height:1.2}
-main:is(.profile-studio,.post-studio) header :is(.profile-studio-kicker,.post-kicker),#editCombinedModal .file-editor-kicker,#grpModal .gm-eyebrow{color:color-mix(in srgb,var(--studio) 45%,white);letter-spacing:.14em;font-size:10px}
-main:is(.profile-studio,.post-studio) header .back-pill-btn,#grpModal .gm-close,#editCombinedModal .file-editor .em-close{color:white!important;background:#ffffff17!important;border:1px solid #ffffff40!important;border-radius:12px;min-height:40px;min-width:40px;flex-shrink:0}
-#grpModal .gm-sub{color:#e7e2fa;margin-top:3px}
-#editCombinedModal .file-editor-head{padding-right:64px}
-#grpModal .gm-card{padding:0 18px!important;max-height:calc(100dvh - 24px);border-radius:20px;overflow:auto}
-#grpModal .gm-heading{margin:0 -18px 14px}
-#grpModal .gm-label{font-size:12px;color:var(--text);letter-spacing:0;margin:14px 0 6px}
-#grpModal .gm-label span{color:var(--muted)}
-#grpModal .gm-type-option{border-radius:13px;padding:11px}
-#grpModal .gm-type-grid label:last-child{--studio:#319bd6}
-#grpModal .gm-type-grid input:checked+.gm-type-option{border-color:var(--studio);box-shadow:inset 3px 0 var(--studio);background:color-mix(in srgb,var(--studio) 12%,var(--card))}
-#grpModal .gm-thumbs{gap:9px;max-height:245px}
+/* Editor surfaces */
+:is(main.profile-studio,main.post-studio,#grpModal,#editCombinedModal){
+ --ink:var(--text);--paper:var(--card);--rubine:#dc1736;
+ --tint:color-mix(in srgb,var(--rubine) 8%,var(--paper));--hair:color-mix(in srgb,var(--ink) 12%,transparent);
+ --field:color-mix(in srgb,var(--ink) 3%,var(--paper));--mark:color-mix(in srgb,#f82748 74%,var(--ink))}
+.editor-symbol{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round;flex:none}
+main:is(.post-studio,.profile-studio) :is(.post-studio-header,.profile-studio-head){display:flex;align-items:center;gap:13px;margin:0 0 18px}
+main:is(.post-studio,.profile-studio) header .back-pill-btn{display:grid;place-items:center;width:auto;min-width:74px;height:40px;font-size:13px;flex:none;border-radius:24px;background:var(--paper);border:1px solid var(--hair);padding:0;color:var(--ink)}
+main:is(.post-studio,.profile-studio) header h1,#grpModal .gm-title,#editCombinedModal #fileEditorTitle{font-size:clamp(23px,3vw,29px);line-height:1.18;margin:0;color:var(--ink);letter-spacing:-.045em;font-weight:800}
+main:is(.post-studio,.profile-studio) :is(.post-section,.profile-section,.post-summary){border-radius:20px;border:1px solid var(--hair);background:var(--paper);padding:clamp(16px,2vw,24px);box-shadow:0 3px 9px #13192305;margin-bottom:14px}
+main.post-studio .post-section-heading,main.profile-studio .profile-section-head,#editCombinedModal .file-editor-section-head{display:flex;align-items:center;gap:10px;margin:0 0 16px}
+main.post-studio .post-section-heading h2,main.profile-studio .profile-section-head h2,#editCombinedModal .file-editor-section-head h3{margin:0;font-size:17px;letter-spacing:-.025em;line-height:1.3}
+main.post-studio .post-step,main.profile-studio .profile-section-head>span,#editCombinedModal .file-editor-number,#grpModal .gm-symbol,#editCombinedModal .file-symbol{display:grid;place-items:center;flex:none;width:35px;height:35px;background:var(--tint);border-radius:12px;color:var(--mark);border:0}
+main.post-studio .post-section:first-child{background:var(--paper);border:1px solid color-mix(in srgb,var(--rubine) 19%,var(--hair))}
+main.post-studio .post-section:first-child .post-section-heading{margin-bottom:11px}
+main.post-studio #postGroupBrowse,#grpModal #gmSave,#editCombinedModal #emSaveBtn,main.profile-studio .em-save-btn{background:var(--rubine);color:#fff;border:0;border-radius:12px;font-weight:700;min-height:44px}
+main.post-studio .post-group-tools{gap:8px}
+main.profile-studio .profile-media{display:flex;gap:20px;align-items:center}
+main.profile-studio .profile-photo{position:relative;display:grid;place-items:center;border-radius:50%;width:88px;height:88px;background:var(--tint);color:var(--mark);border:3px solid var(--paper);box-shadow:0 0 0 1px var(--hair);cursor:pointer;overflow:visible}
+main.profile-studio .profile-photo img{border-radius:50%}
+.profile-photo span .editor-symbol{width:40px;height:40px;display:block;stroke-width:1.4}
+.profile-photo .photo-badge{position:absolute;right:-3px;bottom:0;background:var(--rubine);color:white;border-radius:50%;border:3px solid var(--paper);display:grid;place-items:center;width:33px;height:33px}
+.photo-badge .editor-symbol{width:16px;height:16px}
+main.profile-studio .profile-media-copy h2{margin:0 0 5px;font-size:17px}
+main.profile-studio .profile-media-copy .profile-help{margin:0;font-size:12px}
+.photo-choice{display:inline-flex;position:relative;align-items:center;justify-content:center;border-radius:10px;background:var(--field);color:var(--ink);border:1px solid var(--hair);padding:9px 14px;margin-top:10px;font-weight:700;font-size:13px;overflow:hidden}
+main.profile-studio #newProfilePhoto{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;margin:0}
+.photo-choice:focus-within{outline:2px solid var(--mark)}
+:is(main.post-studio,main.profile-studio,#editCombinedModal,#grpModal) :is(.post-field,.profile-field,.file-editor-field,.gm-label){font-size:13px;font-weight:700;color:var(--ink);letter-spacing:0}
+:is(main.post-studio,main.profile-studio,#editCombinedModal,#grpModal) :is(.post-input,.em-input,.gm-input,.gm-episode-input){font-family:inherit;font-size:14px;min-height:45px;border:1px solid var(--hair);border-radius:12px;background:var(--field);max-width:100%;color:var(--ink)}
+:is(main.post-studio,main.profile-studio,#editCombinedModal,#grpModal) :is(.post-input,.em-input,.gm-input,.gm-episode-input):focus{outline:0;border-color:var(--mark);box-shadow:0 0 0 3px var(--tint);background:var(--paper)}
+#editCombinedModal .file-editor,#grpModal .gm-card{background:var(--paper);border-radius:23px;scroll-padding-bottom:100px;overflow:auto;max-height:calc(100dvh - 24px)}
+#grpModal .gm-card{padding:0 18px!important}
+#grpModal .gm-heading,#editCombinedModal .file-editor-head{display:flex;gap:12px;align-items:center;justify-content:flex-start;background:var(--paper);padding:18px;border-bottom:1px solid var(--hair)}
+#grpModal .gm-heading{margin:0 -18px 16px}
+#grpModal .gm-symbol,#editCombinedModal .file-symbol{width:44px;height:44px;border-radius:15px}
+#grpModal .gm-title,#editCombinedModal #fileEditorTitle{font-size:21px;overflow-wrap:anywhere}
+#grpModal .gm-sub{margin:2px 0 0;font-size:12px}
+#grpModal .gm-close,#editCombinedModal .file-editor .em-close{margin-left:auto;background:var(--field);border-radius:50%;border:1px solid var(--hair);width:36px;height:36px;flex:none;color:var(--ink)}
+#editCombinedModal .file-editor-head{padding-right:59px}
+#grpModal .gm-label{margin:15px 0 7px}
+#grpModal .gm-type-grid{padding:4px;border-radius:14px;background:var(--bg3);gap:3px}
+#grpModal .gm-type-option{background:transparent;padding:10px 4px;border:0;text-align:center;display:grid;place-items:center}
+#grpModal .gm-type-option strong{font-size:12px;margin:0;font-weight:700}
+#grpModal .gm-type-grid input:checked+.gm-type-option{background:var(--paper);box-shadow:0 2px 7px #1417201a}
+#grpModal .gm-type-grid input:checked+.gm-type-option strong{color:var(--mark)}
+#grpModal .gm-thumbs{grid-template-columns:repeat(2,minmax(0,1fr));max-height:260px}
 #grpModal .gm-th{border-radius:12px}
-#grpModal .gm-auto:not(.on){border-style:dashed}
-#grpModal .gm-row,#editCombinedModal .file-editor-footer{position:sticky;bottom:0;z-index:5;background:var(--card);padding:12px 16px;border-top:1px solid var(--border);box-shadow:0 -6px 20px #080a1009}
-#grpModal .gm-row{margin:16px -18px 0;gap:6px}
-#grpModal .gm-row button{font-weight:700;line-height:1.2;font-family:inherit;font-size:13px;padding:10px 6px;min-height:43px;border-radius:11px}
-#grpModal .gm-row #gmSave{background:#6942cd;color:white;flex:1.3}
-#grpModal .gm-row button:nth-child(2):not(#gmSave){background:#e9243915!important;color:var(--accent);border:1px solid #e9243945}
-#grpModal .gm-card,#editCombinedModal .file-editor{scroll-padding-bottom:94px}
-main:is(.post-studio,.profile-studio) :is(.post-section,.profile-section,.post-summary),#editCombinedModal .file-editor-section{background:var(--card);border-radius:16px;border:1px solid var(--border);padding:clamp(14px,2vw,21px);box-shadow:0 5px 16px #10142606}
-main.post-studio .post-section,main.profile-studio .profile-section{margin-bottom:13px}
-main.post-studio .post-section:first-child,main.profile-studio .profile-section:first-of-type{background:linear-gradient(120deg,color-mix(in srgb,var(--studio) 8%,transparent),transparent 75%),var(--card)}
-main.post-studio .post-section:first-child{--studio:#9363ef}
-main.post-studio .post-section:nth-child(3),#editCombinedModal .file-editor-section:nth-child(2){--studio:#1fb294}
-main.post-studio .post-section:nth-child(4),main.profile-studio .profile-section:nth-of-type(2),#editCombinedModal .file-editor-group{--studio:#438dea}
-main.post-studio .post-section:nth-child(5),main.profile-studio .profile-section:nth-of-type(3){--studio:#af73e4}
-main.profile-studio .profile-section-head{border-left:4px solid var(--studio);padding-left:12px;margin-bottom:14px}
-main.profile-studio .profile-photo,main.post-studio .post-cover-preview{background:color-mix(in srgb,var(--studio) 8%,var(--bg));border:1px dashed var(--studio);border-radius:14px}
-main.profile-studio .profile-section-kicker,main.post-studio .post-section-kicker{color:color-mix(in srgb,var(--studio) 58%,var(--text));letter-spacing:.1em}
-main.post-studio .post-step,#editCombinedModal .file-editor-number{background:color-mix(in srgb,var(--studio) 16%,var(--card));color:color-mix(in srgb,var(--studio) 50%,var(--text));width:34px;height:34px;border-radius:11px}
-main.post-studio .post-section-heading,#editCombinedModal .file-editor-section-head{margin-bottom:13px}
-main.post-studio #postGroupBrowse{background:#6942cd;color:white;border:none;border-radius:11px}
-main.profile-studio .profile-file::file-selector-button{background:#087769;color:white;border:none;border-radius:10px;padding:10px 12px}
-#editCombinedModal .file-editor-content{gap:12px;padding:14px;background:var(--bg)}
+#grpModal .gm-auto{grid-row:1;aspect-ratio:auto;min-height:44px;font-size:13px;text-transform:none;gap:7px;border:1px solid var(--hair);background:var(--field);font-family:inherit}
+#grpModal .gm-th.on{border-color:var(--mark);box-shadow:inset 0 0 0 1px var(--mark)}
+#grpModal .gm-auto.on{color:var(--mark);background:var(--tint)}
+#editCombinedModal .file-editor-content{padding:18px;gap:20px}
+#editCombinedModal .file-editor-art{border:0;padding:0}
+#editCombinedModal .file-editor-art .em-upload-btn{border-radius:11px;color:var(--mark);background:var(--tint);border:1px dashed var(--mark)}
+#editCombinedModal .file-editor-group{padding:18px}
 #editCombinedModal .file-editor-field:last-child{margin-bottom:0}
-#editCombinedModal .file-editor-art{padding:8px;border-radius:12px}
-#editCombinedModal .file-editor-group{margin:0;padding:18px}
-:is(main.post-studio,main.profile-studio,#editCombinedModal,#grpModal) :is(.em-input,.gm-input,.post-input,.gm-episode-input){border-radius:11px;background:var(--bg);min-height:43px;max-width:100%;font-family:inherit}
-:is(main.post-studio,main.profile-studio,#editCombinedModal,#grpModal) :is(.em-input,.gm-input,.post-input,.gm-episode-input):focus{outline:0;border-color:var(--studio);box-shadow:0 0 0 3px color-mix(in srgb,var(--studio) 17%,transparent)}
+#grpModal .gm-row,#editCombinedModal .file-editor-footer{position:sticky;bottom:0;z-index:5;background:var(--paper);border-top:1px solid var(--hair);padding:12px 16px;gap:8px;box-shadow:0 -5px 16px #181a2406}
+#grpModal .gm-row{margin:18px -18px 0}
+#grpModal .gm-row button{font-family:inherit;font-size:13px;min-height:44px;padding:9px 5px;border-radius:12px;font-weight:700}
+#grpModal .gm-row #gmSave{flex:1.35}
+#grpModal .gm-row button:nth-child(2):not(#gmSave){background:var(--tint)!important;color:var(--mark)}
 @media(max-width:600px){
- main:is(.profile-studio,.post-studio){padding:14px 10px 40px}
- main:is(.profile-studio,.post-studio) :is(.profile-studio-head,.post-studio-header){padding:15px 12px;gap:10px}
- main:is(.profile-studio,.post-studio) header .back-pill-btn{padding:8px 10px;font-size:12px}
- #editCombinedModal .file-editor-content{padding:10px}
- #grpModal .gm-card{padding:0 13px!important}
- #grpModal .gm-heading,#grpModal .gm-row{margin-inline:-13px;padding-inline:13px}
+ main:is(.profile-studio,.post-studio){padding:18px 12px 44px}
+ #editCombinedModal .file-editor-content{padding:16px}
+ #editCombinedModal .file-editor-section+section{border-top:1px solid var(--hair);padding-top:16px}
+ #grpModal .gm-card{padding:0 14px!important}
+ #grpModal .gm-heading,#grpModal .gm-row{margin-inline:-14px;padding-inline:14px;gap:7px}
  #grpModal .gm-row button{font-size:12px}
 }
 '''
@@ -1420,23 +1430,23 @@ _ADMIN_MODALS = """
     <div class="edit-modal" id="editCombinedModal" role="dialog" aria-modal="true" aria-labelledby="fileEditorTitle" onclick="if(event.target===this)closeCombinedModal()">
         <div class="em-card file-editor">
             <button class="em-close" type="button" aria-label="Close file editor" onclick="closeCombinedModal()">&#10005;</button>
-            <header class="file-editor-head"><div class="file-editor-kicker">File library / Editor</div><h2 class="em-title" id="fileEditorTitle">Edit file</h2></header>
+            <header class="file-editor-head"><span class="file-symbol"><svg class="editor-symbol" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h18v14H3zM10 9l5 3-5 3z"/></svg></span><h2 class="em-title" id="fileEditorTitle">Edit file</h2></header>
             <div class="file-editor-content">
                 <section class="file-editor-section" aria-labelledby="fileDetailsTitle">
-                    <div class="file-editor-section-head"><span class="file-editor-number">01</span><div><h3 id="fileDetailsTitle">File details</h3><p>Make this file easier to find and organize.</p></div></div>
+                    <div class="file-editor-section-head"><span class="file-editor-number"><svg class="editor-symbol" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20l1-5L17 3l4 4L9 19zM14 6l4 4"/></svg></span><div><h3 id="fileDetailsTitle">File details</h3></div></div>
                     <label class="file-editor-field" for="emName">File name<input type="text" id="emName" class="em-input" autocomplete="off"></label>
                     <label class="file-editor-field" for="emAddCaption">Search tags <span style="color:var(--muted);font-weight:400">(optional)</span><input type="text" id="emAddCaption" class="em-input" placeholder="e.g. actor, 1080p, comedy"><small>Saved as the file caption and used for search.</small></label>
                     <label class="file-editor-field" for="emQuality">Quality <span style="color:var(--muted);font-weight:400">(optional override)</span><input type="text" id="emQuality" class="em-input" maxlength="40" placeholder="e.g. 720p, 1080p, 4K"><small id="emQualityHelp">Leave blank to use detected quality.</small></label>
                     <label class="file-editor-field" for="emMoveCol">Collection<select id="emMoveCol" class="em-input"><option value="master" hidden disabled>📚 All catalog (not storage)</option><option value="primary">🟢 Primary</option><option value="cloud">🔵 Cloud</option><option value="archive">🟠 Archive</option></select><small id="emMoveColHelp">Choose where this file belongs.</small></label>
                 </section>
                 <section class="file-editor-section" aria-labelledby="fileArtworkTitle">
-                    <div class="file-editor-section-head"><span class="file-editor-number">02</span><div><h3 id="fileArtworkTitle">Thumbnail</h3><p>Use an image that represents this file.</p></div></div>
+                    <div class="file-editor-section-head"><span class="file-editor-number"><svg class="editor-symbol" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v16H3zM3 16l5-5 6 6 3-3 4 4M17 9a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0"/></svg></span><div><h3 id="fileArtworkTitle">Thumbnail</h3></div></div>
                     <div class="file-editor-art"><div class="thumb-preview-box" id="emPreviewBox"></div><div class="cropper-container-box" id="cropContainer"></div>
                     <label class="em-upload-btn">Choose image<input type="file" id="emFile" accept="image/*" onchange="handleLocalPreview(this)"></label><p class="file-editor-help" id="emImageHelp">Optional · Choose a new image and adjust its crop.</p></div>
                 </section>
             </div>
             <section class="file-editor-group" aria-labelledby="fileGroupTitle">
-                <div class="file-editor-section-head"><span class="file-editor-number">03</span><div><h3 id="fileGroupTitle">Group</h3><p id="emCurrentGroup">Current group: Loading…</p></div></div>
+                <div class="file-editor-section-head"><span class="file-editor-number"><svg class="editor-symbol" aria-hidden="true" viewBox="0 0 24 24"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg></span><div><h3 id="fileGroupTitle">Group</h3><p id="emCurrentGroup">Current group: Loading…</p></div></div>
                 <div class="file-editor-group-row"><label class="file-editor-field" for="emGroupId">Destination group ID<input class="em-input" id="emGroupId" type="text" inputmode="numeric" maxlength="65" placeholder="e.g. 17" oninput="fileGroupChanged()"></label><button type="button" id="emGroupCheck" onclick="checkFileGroup()" disabled>Check</button></div>
                 <p class="file-editor-group-status" id="emGroupStatus" role="status" aria-live="polite"></p>
                 <div class="file-editor-group-preview" id="emGroupPreview" aria-label="Destination group details" hidden></div>

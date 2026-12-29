@@ -856,7 +856,7 @@ function openGroupModal(o){
     closeGroupModal();
     var edit=o.mode==='edit';
     var h='<div class="edit-modal open" id="grpModal" role="dialog" aria-modal="true" aria-label="Group editor" onclick="if(event.target===this)closeGroupModal()"><div class="em-card gm-card">'+
-        '<div class="gm-heading"><div><div class="gm-eyebrow">Library groups</div><div class="gm-title">'+(GM.episodeKey?'Edit episode · '+esc(GM.episodeKey):edit?'Edit group #'+esc(GM.num):'Create a group')+'</div>'+
+        '<div class="gm-heading"><span class="gm-symbol"><svg class="editor-symbol" aria-hidden="true" viewBox="0 0 24 24"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg></span><div><div class="gm-title">'+(GM.episodeKey?'Edit episode · '+esc(GM.episodeKey):edit?'Edit group #'+esc(GM.num):'Create a group')+'</div>'+
         '<div class="gm-sub"><span id="gmFileCount" aria-live="polite"></span> · '+(GM.episodeKey?'Changes apply to this episode only.':'Details and artwork')+'</div></div>'+
         '<button class="gm-close" aria-label="Close group editor" onclick="closeGroupModal()">&times;</button></div>';
     h+='<div class="gm-label">Group name</div><input class="gm-input" id="gmName" value="'+esc(o.name||'')+'" placeholder="e.g. The Last Story">';
@@ -867,16 +867,16 @@ function openGroupModal(o){
        '<div class="gm-label">Search tags / caption</div>'+
        '<input class="gm-input" id="gmCaption" value="'+esc(GM.caption||'')+'" placeholder="romantic, 2019, dual audio...">';
     if(!edit){
-        h+='<div class="gm-label">ADD TO AN EXISTING GROUP <span style="font-weight:500">(optional)</span></div>'+
+        h+='<div class="gm-label">Add to an existing group <span style="font-weight:500">(optional)</span></div>'+
            '<input class="gm-input" id="gmSearch" placeholder="Search by group name or number" oninput="gmSearchGroups(this.value)">'+
            '<div id="gmGroupList"></div><div id="gmPickStatus" class="gm-note" role="status" aria-live="polite"></div>'+
            '<div id="gmPickNote" class="gm-note gm-join-note" role="region" aria-label="Destination group details" style="display:none"></div>';
     }
     if(!GM.episodeKey)h+='<div id="gmTypeSection"><div class="gm-label">Group type</div><fieldset class="gm-type-grid" aria-label="Group type">'+
        '<label><input type="radio" name="gmType" value="quality"'+(GM.type==='quality'?' checked':'')+' onchange="gmChangeType(this.value)">'+
-       '<span class="gm-type-option"><strong>🎞️ Quality versions</strong><small>One title, multiple formats.</small></span></label>'+
+       '<span class="gm-type-option"><strong>Quality versions</strong></span></label>'+
        '<label><input type="radio" name="gmType" value="series"'+(GM.type==='series'?' checked':'')+' onchange="gmChangeType(this.value)">'+
-       '<span class="gm-type-option"><strong>📺 Series / episodes</strong><small>Organize files by episode.</small></span></label></fieldset>'+
+       '<span class="gm-type-option"><strong>Series / episodes</strong></span></label></fieldset>'+
        '</div>';
     h+='<div class="gm-label">Cover image</div><div class="gm-thumbs" id="gmThumbs"></div>'+
        '<input type="file" id="gmFile" accept="image/*" style="display:none" onchange="gmLocalPreview(this)">'+
@@ -906,11 +906,11 @@ function gmChangeType(type){
 
 function gmRenderThumbs(){
     var tm=GM.thumbMode;
-    var h='<div class="gm-th gm-auto'+(tm==='auto'?' on':'')+'" onclick="gmPickThumb(\\'auto\\',\\'\\')">AUTO</div>';
+    var h='<button type="button" class="gm-th gm-auto'+(tm==='auto'?' on':'')+'" onclick="gmPickThumb(\\'auto\\',\\'\\')"><svg class="editor-symbol" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 3l2.5 7L20 12l-7.5 2.5L10 22l-2.5-7.5L1 12l6.5-2zM19 2v5M16.5 4.5h5"/></svg>Auto</button>';
     if(GM.hasCustom){
         h+='<div class="gm-th'+(tm==='custom'?' on':'')+'" onclick="gmPickThumb(\\'custom\\',\\'\\')"><img src="/api/group/thumb?gid='+encodeURIComponent(GM.gid)+(GM.episodeKey?'&episode='+encodeURIComponent(GM.episodeKey):'')+'&v='+GM.ts+'"><em>CUSTOM</em></div>';
     }
-    h+='<div class="gm-th gm-auto'+(tm==='newupload'?' on':'')+'" onclick="document.getElementById(\\'gmFile\\').click()">&#128206; UPLOAD</div>';
+    h+='<button type="button" class="gm-th gm-auto'+(tm==='newupload'?' on':'')+'" onclick="document.getElementById(\\'gmFile\\').click()"><svg class="editor-symbol" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 16V3M6 9l6-6 6 6M3 15v6h18v-6"/></svg>Upload</button>';
     GM.files.forEach(function(f,i){
         var label=GM.type==='series'?(f.episode_custom_label||f.episode_detected_label||('File '+(i+1))):qlabel(f);
         h+='<div class="gm-th'+(tm==='member'&&GM.thumbFid===f.file_id?' on':'')+'" onclick="gmPickThumb(\\'member\\',\\''+f.file_id+'\\')">'+

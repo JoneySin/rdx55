@@ -389,14 +389,14 @@ def actor_form_fields(name="", category="actor", bio="", tags="", links=None):
         field_class="profile-field",
     )
     return (
-        '<section class="profile-section"><div class="profile-section-head"><div class="profile-section-kicker">01 · Identity</div><h2>Profile details</h2><p>Tell visitors who or what this profile represents.</p></div>'
+        '<section class="profile-section"><div class="profile-section-head"><span><svg class="editor-symbol" aria-hidden="true" viewBox="0 0 24 24"><path d="M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21a8 7 0 0 1 16 0"/></svg></span><h2>Profile details</h2></div>'
         '<div class="profile-fields">'
         f'<label class="profile-field">Display name<input type="text" name="name" value="{esc(name)}" placeholder="Name of actor, app or website" class="em-input" required></label>'
         + category_field +
         f'<label class="profile-field full">Biography<textarea name="bio" placeholder="Add a short introduction..." class="em-input" required>{esc(bio)}</textarea></label>'
         f'<label class="profile-field full">Search tags<input type="text" name="tags" value="{esc(tags)}" placeholder="e.g. Actor name, Alias, Genre" class="em-input"><small>Separate tags with commas to help match linked videos.</small></label>'
         '</div></section>'
-        '<section class="profile-section"><div class="profile-section-head"><div class="profile-section-kicker">02 · Optional</div><h2>Links</h2><p>Add any websites or social profiles. Add as many as you need.</p></div>'
+        '<section class="profile-section"><div class="profile-section-head"><span><svg class="editor-symbol" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 15l6-6M7 11l-2 2a4.25 4.25 0 0 0 6 6l2-2M11 7l2-2a4.25 4.25 0 0 1 6 6l-2 2"/></svg></span><h2>Links</h2></div>'
         '<input type="hidden" name="links_present" value="1">'
         f'<div class="profile-links" data-profile-links>{link_rows}</div>'
         '<button class="profile-link-add" type="button" data-link-add>+ Add link</button></section>'
@@ -411,19 +411,23 @@ async def create_actor_page(req):
     notices = (f'<div class="err-box">{err}</div>' if err else '') + (f'<div class="success-box">{msg}</div>' if msg else '')
     content = ACTOR_FORM_CSS + f'''
     <main class="profile-studio">
-      <header class="profile-studio-head"><a class="profile-back back-pill-btn" href="/actors" onclick="return openBackNav(this,event)">← Back</a><div><div class="profile-studio-kicker">Profile studio</div><h1>Create a profile</h1></div></header>
+      <header class="profile-studio-head"><a class="profile-back back-pill-btn" href="/actors" onclick="return openBackNav(this,event)">← Back</a><div><h1>Create a profile</h1></div></header>
       {notices}
       <form action="/api/create_actor" method="post" enctype="multipart/form-data" data-profile-form>
         <div class="err-box profile-form-error" role="alert" hidden></div>
-        <section class="profile-section"><div class="profile-section-head"><div class="profile-section-kicker">Profile image</div><h2>Portrait or icon</h2><p>Shown in the directory and on this profile.</p></div>
-          <div class="profile-media"><div class="profile-photo"><img id="newProfilePreview" alt="Selected profile image" hidden><span aria-hidden="true">◎</span></div>
-          <div class="profile-media-copy"><label class="profile-field">Profile photo <input id="newProfilePhoto" class="profile-file" type="file" name="photo" accept="image/*" required></label><div class="profile-help">Select an image from your device. A portrait works best.</div></div></div>
+        <section class="profile-section" aria-label="Profile photo">
+          <div class="profile-media">
+            <label for="newProfilePhoto" class="profile-photo"><img id="newProfilePreview" alt="Selected profile image" hidden><span aria-hidden="true"><svg class="editor-symbol" aria-hidden="true" viewBox="0 0 24 24"><path d="M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21a8 7 0 0 1 16 0"/></svg></span><b class="photo-badge"><svg class="editor-symbol" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h5l2-3h4l2 3h5v13H3zM16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0"/></svg></b></label>
+            <div class="profile-media-copy"><h2>Profile photo</h2><p class="profile-help">Choose a portrait or icon.</p>
+              <label class="photo-choice"><span id="photoChoiceLabel">Upload photo</span><input id="newProfilePhoto" class="profile-file" type="file" name="photo" accept="image/*" required></label>
+            </div>
+          </div>
         </section>
         {actor_form_fields()}
         <div class="profile-form-actions"><a class="profile-cancel" href="/actors">Cancel</a><button class="em-save-btn" type="submit">Create profile</button></div>
       </form>
     </main>
-    <script>document.getElementById('newProfilePhoto').addEventListener('change',function(){{var img=document.getElementById('newProfilePreview');if(img.dataset.objectUrl)URL.revokeObjectURL(img.dataset.objectUrl);if(this.files&&this.files[0]){{img.dataset.objectUrl=URL.createObjectURL(this.files[0]);img.src=img.dataset.objectUrl;img.hidden=false;}}else{{img.hidden=true;img.removeAttribute('src');}}}});</script>'''
+    <script>document.getElementById('newProfilePhoto').addEventListener('change',function(){{var img=document.getElementById('newProfilePreview');document.getElementById('photoChoiceLabel').textContent=this.files.length?'Change photo':'Upload photo';if(img.dataset.objectUrl)URL.revokeObjectURL(img.dataset.objectUrl);if(this.files&&this.files[0]){{img.dataset.objectUrl=URL.createObjectURL(this.files[0]);img.src=img.dataset.objectUrl;img.hidden=false;}}else{{img.hidden=true;img.removeAttribute('src');}}}});</script>'''
     return build_page("Create New Profile", content + PROFILE_FORM_JS, "", "actors", role)
 
 @actor_routes.post('/api/create_actor')
