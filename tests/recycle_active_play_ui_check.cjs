@@ -13,6 +13,22 @@ const assert=require('node:assert/strict');
  await page.goto(base+'/admin/recycle');
  for(const light of [false,true]){
    await page.evaluate(v=>document.documentElement.classList.toggle('light',v),light);
+   const skips=await page.evaluate(()=>{
+     const screen=document.createElement('div');
+     screen.className='inline-player-screen';
+     const video=document.createElement('video');
+     Object.defineProperties(video,{duration:{value:60},currentTime:{value:20,writable:true}});
+     screen.append(video);document.body.append(screen);
+     bindPlayerSeek(video);
+     const badge=screen.querySelector('.ip-jump');
+     const results=[...screen.querySelectorAll('.ip-side')].map(zone=>{
+       zone.click();
+       return [badge.textContent,video.currentTime,getComputedStyle(badge).backgroundColor,getComputedStyle(badge).color];
+     });
+     screen.remove();
+     return results;
+   });
+   assert.deepEqual(skips, [['-5',15],['+5',20]].map(row=>[...row,'rgb(255, 112, 0)','rgb(21, 16, 10)']));
    await page.locator('#rbViewFilter').tap();
    const panel=page.locator('dialog.yx-panel');
    await panel.waitFor();

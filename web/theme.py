@@ -5,7 +5,7 @@ FOCUS_STYLE = ':focus-visible{outline:2px solid var(--accent);outline-offset:2px
 THEME_TOKENS = r'''
 :root {
   color-scheme: dark;
-  --brand:#ff7000; --brand-ink:#ff963f; --brand-action:#b94400;
+  --brand:#ff7000; --on-brand:#15100a; --brand-ink:#ff963f; --brand-action:#b94400;
   --bg:#101010; --bg2:#171717; --bg3:#262524; --bg4:#363330;
   --card:#1d1c1b; --text:#fff; --muted:#c3bdb8; --border:#393532;
   --accent:var(--brand); --accent-hover:#ff923a;
@@ -112,8 +112,7 @@ WEB_SKIN = r'''
 .sb-link:not(.active) .sb-icon{color:var(--muted)}
 .sb-link:hover{background:var(--bg3)}
 #sidebar:focus,.sidebar .sb-link:not(:focus-visible){outline:none}
-.sidebar .sb-link.active{background:rgba(245,24,52,.12);color:#ff7684;font-weight:750}
-.light .sidebar .sb-link.active{background:#ffebee;color:#bd0b21}
+.sidebar .sb-link.active{background:var(--focus-ring);color:var(--brand-ink);font-weight:750}
 .sb-footer{padding:10px 18px max(16px,env(safe-area-inset-bottom))}
 .sb-logout{justify-content:center;gap:10px;background:var(--brand);color:#15100a;font-weight:700;transition:background-color .18s}
 @media(max-height:540px){.sb-brand{padding:12px 24px;font-size:15px}.sb-footer{padding-block:8px}}
@@ -129,9 +128,8 @@ WEB_SKIN = r'''
 .login-bg{background:radial-gradient(ellipse at 75% 15%,rgba(255,112,0,.18),transparent 38%),linear-gradient(145deg,#090909 0%,#1b1b1b 52%,#090909 100%);background-attachment:fixed}
 .light .login-bg{background:radial-gradient(ellipse at 75% 15%,rgba(255,112,0,.08),transparent 38%),linear-gradient(145deg,#f8f8f8,#e9e9e9);background-attachment:fixed}
 .login-card{box-shadow:0 22px 64px rgba(0,0,0,.28)}
-body :is(.em-save-btn,.gm-btn:not(.alt),.pg-btn:not(:disabled):hover,.inline-player-next,.pl-btn.primary,.actor-btn:not(.ghost),.btn-primary,.auth-btn){background-color:var(--brand-action);color:#fff}
+body :is(.em-save-btn,.gm-btn:not(.alt),.pg-btn:not(:disabled):hover,.pl-btn.primary,.actor-btn:not(.ghost),.btn-primary,.auth-btn){background-color:var(--brand-action);color:#fff}
 body .nav-edge:before{background:var(--brand)}
-body .sb-link.active{color:var(--brand-ink);background:var(--focus-ring)}
 ''' + FOCUS_STYLE + r'''
 @media(prefers-reduced-motion:reduce){.topbar,.theme-btn,.sidebar,.sidebar.open,.nav-shade,.nav-edge,.nav-edge::before,.sb-logout,.file-card,.act-card{transition:none}}
 

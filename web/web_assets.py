@@ -320,7 +320,8 @@ dialog.yx-panel{position:fixed;inset:0;margin:auto;width:min(390px,92vw);max-hei
 .yx-panel p{font-size:14px;line-height:1.55;color:var(--muted);margin:0 0 20px;overflow-wrap:anywhere}
 .yx-panel footer{display:flex;gap:10px}
 .yx-panel button{flex:1;min-height:44px;border:1px solid var(--border);border-radius:11px;background:var(--bg3);color:var(--text);font:inherit;font-size:14px;font-weight:700;padding:10px;cursor:pointer}
-.yx-panel button.yx-accept{background:#cf0915;color:white;border-color:transparent}
+.yx-panel button.yx-accept{background:var(--brand);color:var(--on-brand);border-color:transparent}
+.yx-panel button.yx-accept.danger{background:#cf0915;color:white}
 .yx-panel button:active{transform:scale(.98)}
 .yx-panel .yx-option{display:flex;align-items:center;justify-content:space-between;width:100%;text-align:left;margin-bottom:8px;background:var(--bg2);gap:8px;overflow-wrap:anywhere}
 .yx-panel .yx-option[aria-pressed=true]{border-color:var(--accent);background:var(--focus-ring)}
@@ -365,6 +366,7 @@ function appDialog(title,message,action,select){
             panel.setAttribute('aria-describedby',desc.id);
             panel.insertBefore(desc,footer);
             const ok=button(action,'yx-accept');
+            if(/^(delete|remove|ungroup)/i.test(action))ok.classList.add('danger');
             ok.onclick=()=>panel.close('yes');
             footer.append(ok);
         }

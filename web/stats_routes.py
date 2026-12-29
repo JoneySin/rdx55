@@ -21,10 +21,10 @@ _STATS_CSS = """<style>
 .stats-page :is(button,.stats-refresh){display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:42px;padding:9px 14px;font-family:inherit;font-size:13px;font-weight:700;border:1px solid var(--border);border-radius:12px;text-decoration:none;background:var(--card);color:var(--text);cursor:pointer;flex-shrink:0}
 .stats-page :is(button,a):hover{border-color:var(--accent)}
 .stats-page :focus-visible{outline:3px solid var(--blue);outline-offset:2px}
-.overview-panel{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:24px;padding:clamp(18px,3vw,32px);border-radius:22px;background:radial-gradient(ellipse at top left,#502334,transparent 65%),#171921;color:white;border:1px solid #ffffff18;box-shadow:0 10px 26px #10152618}
+.overview-panel{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:24px;padding:clamp(18px,3vw,32px);border-radius:22px;background:radial-gradient(ellipse at top left,color-mix(in srgb,var(--brand) 26%,transparent),transparent 65%),#191714;color:white;border:1px solid #ffffff18;box-shadow:0 10px 26px #10152618}
 .overview-label{font-size:14px;font-weight:700}
 .overview-value{font-size:clamp(36px,6vw,58px);letter-spacing:-.05em;font-weight:800;line-height:1.2;overflow-wrap:anywhere}
-.overview-note{color:#d1cdd8;font-size:13px;margin-top:5px}
+.overview-note{color:#ded5cc;font-size:13px;margin-top:5px}
 .overview-side{display:flex;align-items:center;gap:clamp(16px,3vw,32px)}
 .distribution-ring{--diameter:clamp(94px,12vw,142px);width:var(--diameter);height:var(--diameter);border-radius:50%;display:grid;place-items:center;flex:none;background:conic-gradient(var(--green) var(--p),var(--blue) var(--p) var(--pc),var(--gold) var(--pc))}
 .distribution-ring.empty{background:#444652}
@@ -60,7 +60,7 @@ _STATS_CSS = """<style>
 .meter-fill{width:0;background:#18b887}.storage-warning{color:var(--accent)}
 .operation-card:has(.storage-warning) .meter-fill{background:var(--accent)}
 .stats-page .storage-retry:not(.visible),.cache-status:empty{display:none}
-.stats-page #group-rescan{background:#ce1026;color:white;border:none}
+.stats-page #group-rescan{background:var(--brand);color:var(--on-brand);border:none}
 .stats-page #flushBtn{background:var(--bg3)}.stats-page button:disabled{opacity:.65;cursor:wait}
 .cache-status.error{color:var(--accent)}.stats-footnote{margin-top:16px}
 @media(max-width:860px){

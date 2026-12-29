@@ -26,6 +26,10 @@ const assert = require('node:assert/strict');
       assert.equal(await button.getAttribute('aria-label'), 'Open navigation menu');
       assert.equal(await menu.getAttribute('aria-hidden'), 'true');
       assert.equal(await menu.evaluate(el => el.inert), true);
+      // Record the transition before the click, even if later assertions take longer than it.
+      await menu.evaluate(el => el.addEventListener('transitionrun', event => {
+        if (event.target === el && event.propertyName === 'transform') el.dataset.slid = 'yes';
+      }));
       await button.click();
       assert.equal(await button.getAttribute('aria-expanded'), 'true');
       assert.equal(await button.getAttribute('aria-label'), 'Close navigation menu');
@@ -33,7 +37,7 @@ const assert = require('node:assert/strict');
       assert.equal(await menu.evaluate(el => el.inert), false);
       assert.equal(await page.evaluate(() => document.activeElement.getAttribute('href')), '/dashboard');
       assert.equal(await page.evaluate(() => document.body.style.overflow), 'hidden');
-      assert.equal(await menu.evaluate(el => el.getAnimations().some(a => a.transitionProperty === 'transform')), true, 'menu opens with slide-in animation');
+      await page.locator('#sidebar[data-slid=yes]').waitFor({timeout:2000});
       await page.waitForTimeout(700);
       const rect = await menu.boundingBox();
       assert.ok(Math.abs(rect.x) < 1 && Math.abs(rect.y) < 1, 'menu starts at top');
@@ -43,6 +47,8 @@ const assert = require('node:assert/strict');
       assert.equal(await logout.getAttribute('href'), '/logout');
       for (const theme of ['dark', 'light']) {
         await page.evaluate(t => document.documentElement.classList.toggle('light', t === 'light'), theme);
+        const active = await page.locator('.sb-link.active').evaluate(el => getComputedStyle(el).color);
+        assert.equal(active, theme === 'light' ? 'rgb(168, 62, 0)' : 'rgb(255, 150, 63)');
         const colors = await logout.evaluate(el => ({background: getComputedStyle(el).backgroundColor, color: getComputedStyle(el).color}));
         assert.deepEqual(colors, {background: 'rgb(255, 112, 0)', color: 'rgb(21, 16, 10)'}, `${theme} sign out colors`);
       }

@@ -46,7 +46,7 @@ _LAUNCH = """<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Admin sign in</title>
 <style>body{background:#090a0d;color:white;text-align:center;margin:30vh auto;font:16px system-ui}
-a{color:white;background:#c50914;padding:12px 20px;border-radius:9px;text-decoration:none}</style>
+a{color:#15100a;background:#ff7000;padding:12px 20px;border-radius:9px;text-decoration:none}</style>
 </head><body><p id="status">Checking admin access…</p><a href="/login">Admin sign in</a>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script>
