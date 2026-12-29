@@ -9,6 +9,7 @@ dashboard_routes = web.RouteTableDef()
 
 JS_ENGINE = ("""
 var curOff=0,nextOff='',curCol='all',curPage=1;
+var lastSearchResult=null;
 var qLiveTimer, searchReqId=0, nextPagePrefetch=null, activeSearch=null;
 
 var pMode=MediaView.media('__DEFAULT_MEDIA_MODE__');
@@ -95,7 +96,7 @@ function searchFailure(message,offset){
     document.getElementById('pgInfo').textContent='Page '+curPage;
     nextOff='';
 }
-async function doSearch(o,allowEmpty,fresh){
+async function doSearch(o,allowEmpty,fresh,fromEnter){
     if(typeof closeGroupPreview==='function')closeGroupPreview(false);
     
 
@@ -104,6 +105,9 @@ async function doSearch(o,allowEmpty,fresh){
     clearTimeout(qLiveTimer);
     var url='/api/search?q='+encodeURIComponent(q)+'&offset='+encodeURIComponent(o)+'&col='+curCol+'&mode=tg&group=1&gf='+curGF+(fresh?'&fresh=1':'');
     if(!fresh&&activeSearch&&activeSearch.url===url)return;
+    // Enter often follows a completed live search. Keep explicit refresh and retry available.
+    if(fromEnter&&lastSearchResult?.url===url&&performance.now()-lastSearchResult.at<1500)return;
+    lastSearchResult=null;
     curOff=o;if(o===0){curPage=1;offHist=[];pageGroups={};}
     if(q){sessionStorage.setItem('ff_dash_q',q);}else{sessionStorage.removeItem('ff_dash_q');}
 
@@ -154,7 +158,7 @@ async function doSearch(o,allowEmpty,fresh){
             document.getElementById('pBtn').disabled=(o===0);
             document.getElementById('nBtn').disabled=!nextOff;
             document.getElementById('pgInfo').textContent='Page '+curPage;
-            renderSelBar();return;
+            renderSelBar();lastSearchResult={url:url,at:performance.now()};return;
         }
         var earlier={};
         offHist.forEach(function(oo){(pageGroups[oo]||[]).forEach(function(k){earlier[k]=1;});});
@@ -176,6 +180,7 @@ async function doSearch(o,allowEmpty,fresh){
         resDiv.dataset.page=String(o);
         pageGroups[o]=rows.filter(function(f){return f.group;}).map(function(f){return f.key;});
         paintMediaRows(resDiv,rows);
+        lastSearchResult={url:url,at:performance.now()};
 
         nextOff=d.next_offset;
         document.getElementById('pageBox').style.display='flex';
@@ -253,7 +258,7 @@ document.addEventListener('DOMContentLoaded',function(){
             }
             qLiveTimer=setTimeout(function(){doSearch(0);},150);
         });
-        q.addEventListener('keydown',function(e){if(e.key==='Enter'){clearTimeout(qLiveTimer);doSearch(0);}});
+        q.addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.isComposing){clearTimeout(qLiveTimer);doSearch(0,false,false,true);}});
     }
     MediaView.subscribe(function(value){
         var mode=value==='text'?'none':'tg';if(mode===pMode)return;
