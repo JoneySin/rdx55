@@ -1684,8 +1684,9 @@ async def _restore_group_membership(snapshot, original, fid):
         rebuilt["files"].append({"id": fid, "name": str(original.get("file_name") or "")})
     if rebuilt.get("episode_order"):
         rebuilt["episode_order"] = [str(x) for x in rebuilt["episode_order"] if str(x) in live]
-    if rebuilt.get("episode_labels"):
-        rebuilt["episode_labels"] = [x for x in rebuilt["episode_labels"] if str(x.get("id")) in live]
+    for field in ("episode_labels", "quality_labels"):
+        if rebuilt.get(field):
+            rebuilt[field] = [x for x in rebuilt[field] if str(x.get("id")) in live]
     if str(rebuilt.get("thumb_fid") or "") not in live:
         rebuilt["thumb_fid"] = ""
         rebuilt["thumb_col"] = ""
@@ -2023,7 +2024,7 @@ async def get_file_details(file_id):
 
 # file_ids is the authoritative ordered list; files stores searchable ID/name snapshots.
 GROUP_PROJECTION = {"name": 1, "num": 1, "file_ids": 1, "files": 1, "auto_created": 1, "auto_keys": 1, "excluded": 1,
-                    "group_type": 1, "episode_order": 1, "episode_labels": 1, "episode_meta": 1,
+                    "group_type": 1, "episode_order": 1, "episode_labels": 1, "quality_labels": 1, "episode_meta": 1,
                     "actors": 1, "caption": 1,
                     "thumb_fid": 1, "thumb_col": 1, "thumb_url": 1, "thumb_revision": 1, "updated_at": 1,
                     "scanned_at": 1}

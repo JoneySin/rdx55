@@ -19,6 +19,26 @@ const assert = require('node:assert/strict');
  }
  async function waitTarget(name){await page.locator('#mergePreview .target-name').filter({hasText:name}).waitFor({timeout:10000});}
  await page.goto(base+'/dashboard',{waitUntil:'domcontentloaded'});await page.locator('.grp-card').first().waitFor();
+ // Exercise the real dashboard projection, including a fresh read after save.
+ const aurora=page.locator('#results > .grp-card').filter({hasText:'Aurora Rising'}).first();
+ const badge=aurora.locator('.file-card[data-fid="a2"] .res-chip');
+ assert.equal(await badge.textContent(),'720p');
+ for(const [label,expected] of [['480p','480p'],['','720p']]){
+   await aurora.locator('.group-poster-trigger').first().click();
+   await aurora.locator('.poster-admin .btn-edit').filter({hasText:'Edit Group'}).first().click();
+   const field=page.locator('.gm-mem').filter({hasText:'Aurora Rising 720p'}).locator('.gm-quality-input');
+   assert.equal(await field.inputValue(),label?'':'480p');
+   await field.fill(label);
+   await page.locator('#gmSave').click();
+   await page.locator('#grpModal').waitFor({state:'detached'});
+   await badge.filter({hasText:expected}).waitFor({state:'attached',timeout:5000});
+   await page.reload();
+   await aurora.locator('.grp-title-button').first().click();
+   await badge.waitFor();
+   assert.equal(await badge.textContent(),expected);
+   await aurora.locator('.grp-open-title').first().click();
+ }
+ console.log('Saved thumbnail label survives dashboard reload and clears to original quality');
  const labelsAndSelection=await page.evaluate(()=>{
    const target={items:[{file_id:'low',label:'720p · Other',quality_key:'720p'},
                         {file_id:'high',label:'1080p',quality_key:'1080p'},
