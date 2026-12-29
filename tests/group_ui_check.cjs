@@ -26,6 +26,7 @@ const assert = require('node:assert/strict');
    await aurora.locator(':scope > .grp-master .grp-title-button').click();
    await aurora.locator('.quality-row .grp-title-button').filter({hasText:label}).click();
  }
+ assert.equal(await aurora.locator('.grp-variants > *').count(),0);
  await openQuality('720p');
  assert.equal(await badge.textContent(),'720p');
  await aurora.locator(':scope > .grp-openhead .grp-open-title').click();
@@ -37,6 +38,8 @@ const assert = require('node:assert/strict');
    await field.fill(label);
    await page.locator('#gmSave').click();
    await page.locator('#grpModal').waitFor({state:'detached'});
+   await page.waitForFunction(()=>!activeSearch);
+   await aurora.locator(':scope > .grp-master .grp-title-button').click();
    await aurora.locator('.quality-row .grp-title-button').filter({hasText:expected}).waitFor({state:'attached',timeout:5000});
    await page.reload();
    await openQuality(expected);

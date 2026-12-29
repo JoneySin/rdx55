@@ -495,19 +495,19 @@ function bindPlayerSeek(video){
     bar.type='range';bar.className='ip-seek';bar.step='any';bar.min=0;
     bar.setAttribute('aria-label','Seek video in seconds');
     badge.className='ip-jump';badge.hidden=true;
-    let total=0,last=0,side=0,timer,fade,motion;
+    let total=0,last=0,side=0,timer,fade,motion,preview=null;
     function paint(){
         const d=video.duration;
         bar.disabled=!(Number.isFinite(d)&&d>0);
         bar.max=bar.disabled?1:d;
-        bar.value=bar.disabled?0:video.currentTime;
+        bar.value=bar.disabled?0:(preview??video.currentTime);
         const percent=100*bar.value/bar.max;
         bar.style.setProperty('--played',percent+'%');
         badge.style.left='clamp(34px,'+percent+'%,calc(100% - 34px))';
     }
     function reset(){
         clearTimeout(timer);clearTimeout(fade);
-        side=total=last=0;badge.hidden=true;
+        preview=null;side=total=last=0;badge.hidden=true;
         paint();
     }
     const skipSeconds=5;
@@ -544,7 +544,19 @@ function bindPlayerSeek(video){
         screen.append(zone);
     }
     screen.append(bar,badge);
-    bar.oninput=()=>{const target=Number(bar.value);reset();video.currentTime=target;paint();};
+    // Preview while dragging. A single change commits the final range request.
+    bar.oninput=()=>{
+        clearTimeout(timer);clearTimeout(fade);badge.hidden=true;
+        preview=Number(bar.value);
+        paint();
+    };
+    bar.onchange=()=>{
+        const target=Number(bar.value);
+        if(!bar.disabled)video.currentTime=target;
+        reset();
+    };
+    bar.addEventListener('pointercancel',reset);
+    bar.addEventListener('blur',reset);
     video.addEventListener('emptied',reset);
     video.addEventListener('loadstart',reset);
     for(const event of ['durationchange','timeupdate','seeking'])video.addEventListener(event,paint);

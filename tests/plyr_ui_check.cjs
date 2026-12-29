@@ -14,6 +14,22 @@ const assert=require('node:assert/strict');
  const watchUrl=await videoUrl();await page.evaluate(url=>{const v=document.querySelector('#inlinePlayerVideo');v.src=url;v.load();},watchUrl);await confirmPlaying('#inlinePlayerVideo');
  await page.goto(base+'/miniapp',{waitUntil:'domcontentloaded'});
  const miniUrl=await videoUrl();await page.evaluate(url=>{const m=document.querySelector('#inlinePlayer'),v=document.querySelector('#inlinePlayerVideo');m.hidden=false;v.src=url;v.load();},miniUrl);await page.waitForSelector('#inlinePlayer #inlinePlayerVideo[controls]');await confirmPlaying('#inlinePlayerVideo');
+ const seeks=await page.evaluate(()=>{
+   const v=document.getElementById('inlinePlayerVideo'),bar=document.querySelector('.ip-seek');
+   v.pause();
+   const positions=[];
+   Object.defineProperty(v,'duration',{value:300});
+   Object.defineProperty(v,'currentTime',{get(){return positions.at(-1)||0;},set(t){positions.push(t);}});
+   v.dispatchEvent(new Event('durationchange'));
+   for(let i=1;i<=80;i++){
+     bar.value=i;
+     bar.dispatchEvent(new Event('input'));
+     v.dispatchEvent(new Event('timeupdate'));
+   }
+   bar.dispatchEvent(new Event('change'));
+   return positions;
+ });
+ assert.deepEqual(seeks,[80]);
  await page.evaluate(()=>closeInlinePlayer());assert.equal(await page.locator('#inlinePlayer').evaluate(e=>e.hidden),true);
  assert.deepEqual(errors,[]);await browser.close();console.log('Watch and mini-app players: local playback and controls OK');
 })().catch(e=>{console.error(e);process.exit(1);});

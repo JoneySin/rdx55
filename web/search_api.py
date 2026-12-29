@@ -401,16 +401,16 @@ def _warm_thumbnail(doc, epoch):
 
 
 async def bg_prefetch_worker(tg_id, q, col, mode, prefetch_offset, lim):
-    cache_key = (tg_id, q, col, mode, prefetch_offset, lim)
+    cache_key = (library_db._recent_generation, tg_id, q, col, mode, prefetch_offset, lim)
     epoch = _SEARCH_CACHE_EPOCH
     pending = (epoch, cache_key)
     if cache_key in PREFETCH_CACHE or pending in _prefetch_pending or len(_prefetch_pending) >= 40:
         return
     _prefetch_pending.add(pending)
     try:
-        docs, next_off = await _fetch_page(q, col, prefetch_offset, lim)
+        docs, next_off = await _shared_file_page(q, col, prefetch_offset, lim)
 
-        if docs and epoch == _SEARCH_CACHE_EPOCH:
+        if docs and epoch == _SEARCH_CACHE_EPOCH and cache_key[0] == library_db._recent_generation:
             PREFETCH_CACHE[cache_key] = (docs, next_off)
 
             if mode != "none":
@@ -492,6 +492,7 @@ def _build_results_list(all_m, mode):
         fid = d.get("file_ref") or d.get("_id")
         db_id = d.get("_id")
         source_collection_name = d.get("source_col", "primary")
+        seconds = duration_seconds(d)
         detected_res = doc_resolution_text(d)
         display_res, _ = _quality_description(d.get("quality_override"), detected_res, d.get("file_name"))
 
@@ -508,12 +509,12 @@ def _build_results_list(all_m, mode):
             "name": d.get("file_name", "Unknown File"),
             "episode_hint": episode_identity(d.get("file_name")),
             "size": get_size(d.get("file_size", 0)),
-            "duration": get_duration_str(duration_seconds(d)),
-            "duration_seconds": duration_seconds(d),
+            "duration": get_duration_str(seconds),
+            "duration_seconds": seconds,
             "res": display_res,
             "detected_res": detected_res,
             "quality_override": str(d.get("quality_override") or ""),
-            "type": d.get("file_type", "document").upper(),
+            "type": (d.get("file_type") or "document").upper(),
             "source": source_collection_name.capitalize(),
             "raw_collection": source_collection_name,
             "copies": list(d.get("copies") or ()) or [source_collection_name],
@@ -926,6 +927,31 @@ async def _fetch_page(q, col, off, lim):
         return await get_recent_files(lim, offset=off, collection_type=col)
     docs, nxt, _, _ = await get_search_results(q, lim, offset=off, collection_type=col, bypass_count=True)
     return docs, nxt
+
+
+_file_reads = {}
+
+
+async def _shared_read(pending, key, read, *args):
+    """A disconnected caller must not cancel a database read shared with peers."""
+    task = pending.get(key)
+    if task is None:
+        task = asyncio.create_task(read(*args))
+        pending[key] = task
+
+        def finished(done):
+            pending.pop(key, None)
+            if not done.cancelled():
+                done.exception()
+
+        task.add_done_callback(finished)
+    return await asyncio.shield(task)
+
+
+async def _shared_file_page(q, col, off, lim):
+    # Auth, presentation and user-specific prefetch state stay with the caller.
+    key = (_SEARCH_CACHE_EPOCH, library_db._recent_generation, q, col, off, lim)
+    return await _shared_read(_file_reads, key, _fetch_page, q, col, off, lim)
 
 
 GROUP_RESCAN_SECS = 6 * 3600
@@ -1646,7 +1672,7 @@ async def _ordered_file_page(q, col, offset, limit, plans=None, *, actor_filter=
         sources = (col,)
     if not q and actor_filter is None:
         ordered = {name: FILE_COLLECTIONS[name] for name in sources if FILE_COLLECTIONS.get(name) is not None}
-        return await get_recent_files(limit, offset, col, ordered_sources=ordered)
+        return await get_recent_files(limit, offset, col, cache_first=True, ordered_sources=ordered)
     result, skip = [], offset
     target = limit + 1
     regex = _build_regex(q) if q else None
@@ -1818,7 +1844,8 @@ async def _collection_results_page(q, col, offset, limit, mode, groups_only):
     async def get_group_plan():
         nonlocal group_plan
         if group_plan is None:
-            group_plan = await _group_records_query(q, first if complete_groups else None, limit)
+            capture_first = state["phase"] == "groups" and not state["gg"]
+            group_plan = await _group_records_query(q, first if capture_first else None, limit)
         return group_plan
 
     if state['phase'] == 'groups':
@@ -1889,21 +1916,16 @@ async def _catalog_page(q, col, off, limit, mode, groups_only):
     cached = _master_pages.get(key)
     if cached and cached[0] > time.monotonic():
         return cached[1]
-    task = _master_pending.get(key)
-    if task is None:
-        async def run():
-            try:
-                page = await _collection_results_page(*args)
-                # The home feed only shares in-flight work. Recent data has its own cache.
-                if q and key[0] == _SEARCH_CACHE_EPOCH and sum(len(c.get("variants", ())) for c in page[0]) <= 300:
-                    _master_pages[key] = (time.monotonic() + _MASTER_SEARCH_TTL, page)
-                return page
-            finally:
-                _master_pending.pop(key, None)
-        task = asyncio.create_task(run())
-        _master_pending[key] = task
-        task.add_done_callback(lambda done: None if done.cancelled() else done.exception())
-    return await asyncio.shield(task)
+
+    async def build():
+        page = await _collection_results_page(*args)
+        # The home feed only shares in-flight work. Recent data has its own cache.
+        if (q and key[:2] == (_SEARCH_CACHE_EPOCH, library_db._recent_generation)
+                and sum(len(c.get("variants", ())) for c in page[0]) <= 300):
+            _master_pages[key] = (time.monotonic() + _MASTER_SEARCH_TTL, page)
+        return page
+
+    return await _shared_read(_master_pending, key, build)
 
 
 @search_routes.get("/api/search")
@@ -1975,7 +1997,8 @@ async def api_search(req):
         })
 
     cache_epoch = _SEARCH_CACHE_EPOCH
-    trend_key = (col, mode, q.lower(), lim)
+    generation = library_db._recent_generation
+    trend_key = (generation, col, mode, q.lower(), lim)
     if off == 0:
         now_ts = time.time()
         if trend_key in TRENDING_CACHE and TRENDING_CACHE[trend_key]["expiry"] > now_ts:
@@ -1984,14 +2007,15 @@ async def api_search(req):
             if _PREFETCH_NEXT_PAGE and cached["next_offset"]:
                 asyncio.create_task(bg_prefetch_worker(tg_id, q, col, mode, cached["next_offset"], lim))
 
-            return web.json_response({
+            return fast_json_response({
                 "results": await _finalize(cached["results"], want_group, gf, mode),
                 "total": off + len(cached["results"]) + (1 if cached["next_offset"] else 0),
                 "next_offset": cached["next_offset"],
-                "is_admin": role == "admin"
-            }, dumps=fast_json)
+                "is_admin": role == "admin",
+                "is_recent": False,
+            })
 
-    current_cache_key = (tg_id, q, col, mode, off, lim)
+    current_cache_key = (generation, tg_id, q, col, mode, off, lim)
     all_m = []
     next_offset = ""
 
@@ -2000,7 +2024,7 @@ async def api_search(req):
         del PREFETCH_CACHE[current_cache_key]
 
     if not all_m:
-        all_m, next_offset = await _fetch_page(q, col, off, lim)
+        all_m, next_offset = await _shared_file_page(q, col, off, lim)
 
     has_more = bool(next_offset)
 
@@ -2009,7 +2033,7 @@ async def api_search(req):
 
     results_list = _build_results_list(all_m, mode)
 
-    if off == 0 and results_list and cache_epoch == _SEARCH_CACHE_EPOCH:
+    if off == 0 and results_list and cache_epoch == _SEARCH_CACHE_EPOCH and generation == library_db._recent_generation:
         TRENDING_CACHE[trend_key] = {
             "results": results_list,
             "next_offset": next_offset,

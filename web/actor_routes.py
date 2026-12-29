@@ -88,11 +88,11 @@ async def actors_directory_page(req):
     (function initDirectory() {{
         var grid=document.getElementById('dir_grid_container');
         var input=document.getElementById('dir_q');
-        if(sessionStorage.getItem('ff_dir_state')) {{
-            input.value=sessionStorage.getItem('ff_dir_q')||'';
-            currentCat=sessionStorage.getItem('ff_dir_cat')||'all';
-            dirOffset=Number(sessionStorage.getItem('ff_dir_off'))||0;
-            dirPage=Number(sessionStorage.getItem('ff_dir_page'))||1;
+        if(searchSession.getItem('ff_dir_state')) {{
+            input.value=searchSession.getItem('ff_dir_q')||'';
+            currentCat=searchSession.getItem('ff_dir_cat')||'all';
+            dirOffset=Number(searchSession.getItem('ff_dir_off'))||0;
+            dirPage=Number(searchSession.getItem('ff_dir_page'))||1;
         }}
         const catMap = {{'all':'All', 'actor':'🎭 Actor', 'app':'📱 App', 'website':'🌐 Website'}};
         document.getElementById('dir_cat_lbl').textContent=catMap[currentCat]||'All';
@@ -155,12 +155,12 @@ async def actors_directory_page(req):
         
         lastQ = q; lastCat = currentCat; lastMode = currentMode; lastOffset = dirOffset;
         
-        sessionStorage.setItem('ff_dir_state', '1');
-        sessionStorage.setItem('ff_dir_q', q);
-        sessionStorage.setItem('ff_dir_cat', currentCat);
-        sessionStorage.setItem('ff_dir_mode', currentMode);
-        sessionStorage.setItem('ff_dir_off', dirOffset);
-        sessionStorage.setItem('ff_dir_page', dirPage);
+        searchSession.setItem('ff_dir_state', '1');
+        searchSession.setItem('ff_dir_q', q);
+        searchSession.setItem('ff_dir_cat', currentCat);
+        searchSession.setItem('ff_dir_mode', currentMode);
+        searchSession.setItem('ff_dir_off', dirOffset);
+        searchSession.setItem('ff_dir_page', dirPage);
 
         var myReq = ++dirReqId;
         var grid = document.getElementById('dir_grid_container');
@@ -188,7 +188,7 @@ async def actors_directory_page(req):
             animateLibrary(grid);
             hasNext = data.has_next;
             updatePgUI();
-        }} catch(e) {{ clearTimeout(loadTimer); if (myReq !== dirReqId) return; if (row) row.classList.remove('loading'); lastQ = null; dirViews=null; grid.innerHTML = '<div style="grid-column:1/-1; text-align:center; color:var(--accent); font-weight:bold;">Search Error! Please retry.</div>'; }}
+        }} catch(e) {{ clearTimeout(loadTimer); if (myReq !== dirReqId) return; if (row) row.classList.remove('loading'); lastQ = null; dirViews=null; stopLibraryAnimation(grid); grid.innerHTML = '<div style="grid-column:1/-1; text-align:center; color:var(--accent); font-weight:bold;">Search Error! Please retry.</div>'; }}
     }}
     
     function updatePgUI() {{
@@ -206,7 +206,12 @@ async def actors_directory_page(req):
     var dirLiveTimer;
     document.getElementById('dir_q').addEventListener('input', function() {{
         clearTimeout(dirLiveTimer);
-        dirLiveTimer = setTimeout(function() {{ resetDir(); searchDirectory(); }}, 350);
+        ++dirReqId;
+        if(catalogController){{catalogController.abort();catalogController=null;}}
+        lastQ=null;
+        document.getElementById('dirSearchRow')?.classList.remove('loading');
+        document.getElementById('dir_pg_box').style.display='none';
+        dirLiveTimer = setTimeout(function() {{ resetDir(); searchDirectory(); }}, 150);
     }});
     </script>
     '''
@@ -918,7 +923,7 @@ async function triggerActorSearchAjax(fresh){{
 var actorAvatarInProgress=false;async function updateActorAvatar(aid,input){{var field=input,f=field&&field.files[0];if(!f)return;if(actorAvatarInProgress){{field.value='';showToast('Please wait for the current photo upload.');return;}}actorAvatarInProgress=true;var save=document.querySelector('#actorEditModal button[type=submit]'),oldLabel=save&&save.textContent;if(save){{save.disabled=true;save.textContent='Uploading photo…';}}var fd=new FormData();fd.append('actor_id',aid);fd.append('photo',f);field.disabled=true;try{{var r=await fetch('/api/actor/update_avatar',{{method:'POST',body:fd}}),d=await r.json();if(!r.ok||!d.success)throw new Error(d.error||'Upload failed');var src='/api/actor/photo?id='+encodeURIComponent(aid)+'&v='+encodeURIComponent(d.photo_revision||Date.now());document.getElementById('actorMasterAvatarImage').src=src;var preview=document.getElementById('actorEditPreview');if(preview)preview.src=src;showToast('Profile photo updated.');}}catch(e){{showToast(e.message||'Network update error','error');}}finally{{field.value='';field.disabled=false;actorAvatarInProgress=false;if(save){{save.disabled=false;save.textContent=oldLabel;}}}}}}
 async function deleteGalleryImage(aid,idx,e){{if(e)e.stopPropagation();if(!await appConfirm('Delete photo', "Delete this photo from gallery permanently?"))return;try{{var r=await fetch('/api/actor/gallery_delete',{{method:'POST',body:JSON.stringify({{actor_id:aid,index:idx}}),headers:{{'Content-Type':'application/json'}}}}),d=await r.json();if(d.success){{window.location.reload();}}else showToast(d.error||"Delete failed!",'error');}}catch(e){{showToast("Network deletion error!",'error');}}}}
 async function deleteActorProfile(id){{if(!await appConfirm('Delete profile', "Are you sure you want to permanently delete this profile?"))return;try{{var r=await fetch('/api/actor/delete?id='+id,{{method:'POST'}}),d=await r.json();if(d.success){{window.location.href='/actors';}}else showToast(d.error||"Deletion failed!",'error');}}catch(e){{showToast("Network communication error!",'error');}}}}
-function scrollActorVideoTop(){{var bar=document.querySelector('.actor-tab-bar')||document.getElementById('tab-video');if(bar&&bar.scrollIntoView)bar.scrollIntoView({{behavior:'smooth',block:'start'}});}}
+function scrollActorVideoTop(){{var bar=document.querySelector('.actor-tab-bar')||document.getElementById('tab-video');if(bar&&bar.scrollIntoView)bar.scrollIntoView({{behavior:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'start'}});}}
 function actorPageNext(){{if(!actRequest&&actNextOffset){{actOffHist.push(actOffset);actCurPage++;actOffset=actNextOffset;triggerActorSearchAjax();scrollActorVideoTop();}}}}
 function actorPagePrev(){{if(!actRequest&&actCurPage>1){{actCurPage--;actOffset=actOffHist.length?actOffHist.pop():0;triggerActorSearchAjax();scrollActorVideoTop();}}}}
 (function(){{
@@ -933,7 +938,14 @@ function actorPagePrev(){{if(!actRequest&&actCurPage>1){{actCurPage--;actOffset=
     }}
     if(aq){{
         aq.addEventListener('keydown',function(e){{if(e.key==='Enter'){{clearTimeout(actMovieLiveTimer);resetActorSearchPage();triggerActorSearchAjax();}}}});
-        aq.addEventListener('input',function(){{syncActClear();clearTimeout(actMovieLiveTimer);actMovieLiveTimer=setTimeout(function(){{resetActorSearchPage();triggerActorSearchAjax();}},350);}});
+        aq.addEventListener('input',function(){{
+            syncActClear();clearTimeout(actMovieLiveTimer);
+            ++actMovieReqId;
+            if(actRequest){{actRequest.abort();actRequest=null;}}
+            document.getElementById('actMovieWrap')?.classList.remove('loading');
+            document.getElementById('actor_page_box').style.display='none';
+            actMovieLiveTimer=setTimeout(function(){{resetActorSearchPage();triggerActorSearchAjax();}},150);
+        }});
     }}
     syncActClear();
     document.querySelectorAll('#tab-gallery img.gallery-item').forEach(function(im){{if(im.complete&&im.naturalWidth)im.classList.add('on');}});

@@ -9,6 +9,9 @@ const assert = require('node:assert/strict');
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   try {
+    await page.addInitScript(() => {
+      Object.defineProperty(window,'sessionStorage',{get(){throw new DOMException('Blocked','SecurityError');}});
+    });
     for (const spec of [
       {page: '/actors', api: '/api/directory/search', input: 'dir_q', fn: 'searchDirectory', grid: '#dir_grid_container'},
       {page: '/posts', api: '/api/posts/search', input: 'post_q', fn: 'searchPosts', grid: '#post_grid_container'},
@@ -40,7 +43,13 @@ const assert = require('node:assert/strict');
       await search('retry');
       await page.locator(spec.grid).getByText('retry result').waitFor();
       await search('old'); await oldStarted;
-      await search('new');
+      await page.evaluate(input => {
+        window.prior = catalogController.signal;
+        const field = document.getElementById(input);
+        field.value='new';
+        field.dispatchEvent(new Event('input'));
+      },spec.input);
+      assert.equal(await page.evaluate(() => prior.aborted),true);
       await page.locator(spec.grid).getByText('new result').waitFor();
       release();
       await page.waitForTimeout(150);

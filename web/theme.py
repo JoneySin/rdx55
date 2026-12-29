@@ -28,17 +28,20 @@ html.light, body.light {
 .card-enter{opacity:0}
 .card-enter.card-visible{animation:cardEnter .6s cubic-bezier(.34,1.2,.64,1) forwards}
 @keyframes libraryEnter{
-  0%{opacity:0;transform:scale(.90)}
-  58%{opacity:1;transform:scale(1.022)}
-  80%{opacity:1;transform:scale(.993)}
+  0%{opacity:.35;transform:scale(.972)}
+  65%{opacity:1}
   100%{opacity:1;transform:none}
 }
 .scroll-entries>.card-enter.card-visible{
   transform-origin:center bottom;
-  animation:libraryEnter .54s cubic-bezier(.25,.65,.35,1) both;
+  animation:libraryEnter .32s cubic-bezier(.25,.65,.35,1) both;
+}
+.scroll-entries>.card-enter:focus-within{opacity:1;animation:none}
+@media (pointer:coarse){
+  body :is(.topbar,.tb){-webkit-backdrop-filter:none;backdrop-filter:none}
 }
 .scroll-entries>.entry-top.card-visible{transform-origin:center top}
-.scroll-entries>:is(.entry-top,.entry-bottom).card-visible{animation-duration:.48s}
+.scroll-entries>:is(.entry-top,.entry-bottom).card-visible{animation-duration:.24s}
 @media(prefers-reduced-motion:reduce){.card-enter{opacity:1}.card-enter.card-visible,.scroll-entries>.card-enter.card-visible{animation:none}}
 
 

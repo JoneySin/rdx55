@@ -553,11 +553,11 @@ async def posts_directory_page(req):
     var lastPQ = "", lastPCat = "All", lastPView = currentPView, lastPOff = 0;
 
     (function initPosts() {{
-        if(sessionStorage.getItem('ff_post_state')) {{
-            document.getElementById('post_q').value = sessionStorage.getItem('ff_post_q') || "";
-            currentPCat = sessionStorage.getItem('ff_post_cat') || "All";
-            pOff = parseInt(sessionStorage.getItem('ff_post_off') || "0");
-            pPage = parseInt(sessionStorage.getItem('ff_post_page') || "1");
+        if(searchSession.getItem('ff_post_state')) {{
+            document.getElementById('post_q').value = searchSession.getItem('ff_post_q') || "";
+            currentPCat = searchSession.getItem('ff_post_cat') || "All";
+            pOff = parseInt(searchSession.getItem('ff_post_off') || "0");
+            pPage = parseInt(searchSession.getItem('ff_post_page') || "1");
 
             const catMap = {{'All':'All', 'Movies':'🎬 Movies', 'Web Series':'📺 Web Series', 'App Video':'📱 App Video', 'Porn':'🔞 Porn', 'Uncategorized':'Uncategorized', '__needs_details':'Needs details'}};
             document.getElementById('post_cat_lbl').innerText = catMap[currentPCat] || 'All';
@@ -612,12 +612,12 @@ async def posts_directory_page(req):
 
         lastPQ = q; lastPCat = currentPCat; lastPView = currentPView; lastPOff = pOff;
 
-        sessionStorage.setItem('ff_post_state', '1');
-        sessionStorage.setItem('ff_post_q', q);
-        sessionStorage.setItem('ff_post_cat', currentPCat);
-        sessionStorage.setItem('ff_post_view', currentPView);
-        sessionStorage.setItem('ff_post_off', pOff);
-        sessionStorage.setItem('ff_post_page', pPage);
+        searchSession.setItem('ff_post_state', '1');
+        searchSession.setItem('ff_post_q', q);
+        searchSession.setItem('ff_post_cat', currentPCat);
+        searchSession.setItem('ff_post_view', currentPView);
+        searchSession.setItem('ff_post_off', pOff);
+        searchSession.setItem('ff_post_page', pPage);
 
         var myReq = ++postReqId;
         var grid = document.getElementById('post_grid_container');
@@ -641,7 +641,7 @@ async def posts_directory_page(req):
             pNext = data.has_next;
             applyPostViewMode();
             updatePgUI();
-        }} catch(e) {{ clearTimeout(loadTimer); if (myReq !== postReqId) return; if (row) row.classList.remove('loading'); lastPQ = null; grid.innerHTML = '<div style="grid-column:1/-1; text-align:center; color:var(--accent);">Error loading posts! Please retry.</div>'; }}
+        }} catch(e) {{ clearTimeout(loadTimer); if (myReq !== postReqId) return; if (row) row.classList.remove('loading'); lastPQ = null; stopLibraryAnimation(grid); grid.innerHTML = '<div style="grid-column:1/-1; text-align:center; color:var(--accent);">Error loading posts! Please retry.</div>'; }}
     }}
     function updatePgUI() {{ var box = document.getElementById('post_pg_box'); box.style.display = (pOff === 0 && !pNext) ? 'none' : 'flex'; document.getElementById('post_pBtn').disabled = (pOff === 0); document.getElementById('post_nBtn').disabled = !pNext; document.getElementById('post_pgInfo').innerText = 'Page ' + pPage; }}
     function resetPost() {{ pOff = 0; pPage = 1; }}
@@ -651,7 +651,12 @@ async def posts_directory_page(req):
     var postLiveTimer;
     document.getElementById('post_q').addEventListener('input', function() {{
         clearTimeout(postLiveTimer);
-        postLiveTimer = setTimeout(function() {{ resetPost(); searchPosts(); }}, 350);
+        ++postReqId;
+        if(catalogController){{catalogController.abort();catalogController=null;}}
+        lastPQ=null;
+        document.getElementById('postSearchRow')?.classList.remove('loading');
+        document.getElementById('post_pg_box').style.display='none';
+        postLiveTimer = setTimeout(function() {{ resetPost(); searchPosts(); }}, 150);
     }});
     </script>'''
 

@@ -13,6 +13,7 @@ const assert = require('node:assert/strict');
     const errors = [];
     page.on('pageerror', err => errors.push(err.message));
     await page.addInitScript(() => {
+      Object.defineProperty(window, 'sessionStorage', {get(){throw new DOMException('Blocked', 'SecurityError');}});
       window.Telegram = { WebApp: { MainButton: { hide() {} }, expand() {}, ready() {}, initData: 'mock' } };
     });
     let calls = 0;
@@ -47,7 +48,32 @@ const assert = require('node:assert/strict');
     await page.waitForTimeout(300);
     assert.equal(await page.locator('#qWrap.loading').count(), 0);
     assert.equal(await page.evaluate(() => Object.keys(miniMediaFiles).length), 0);
+    // Simulate a slow request without relying on a timer racing the keyboard.
+    await page.evaluate(() => {
+      const original = window.fetch;
+      window.fetch = (url, init) => {
+        if (!String(url).includes('q=slow')) return original(url, init);
+        window.oldSignal = init.signal;
+        return new Promise(resolve => {
+          window.finishSlow = () => resolve(new Response(JSON.stringify({
+            results: [{file_id: 'old', name: 'Old'}], next_offset: 21
+          })));
+        });
+      };
+      Q1('#q').value = 'slow';
+      window.pendingSlow = doSearch(0);
+    });
+    const aborted = await page.evaluate(async () => {
+      Q1('#q').value = 'latest';
+      Q1('#q').dispatchEvent(new Event('input'));
+      finishSlow();
+      await pendingSlow;
+      return [oldSignal.aborted, !!miniMediaFiles.old, Q1('#pgBox').style.display];
+    });
+    assert.deepEqual(aborted, [true, false, 'none']);
+    await page.waitForFunction(() => !activeSearch && Object.keys(miniMediaFiles).length === 1);
     await page.goto(base + '/dashboard');
+    await page.waitForFunction(() => !activeSearch && document.querySelector('#results .file-card'));
     const urls = await page.evaluate(() => [...document.querySelectorAll('script[src], link[rel=stylesheet]')]
       .map(el => el.src || el.href).filter(url => url.includes('/assets/library-')));
     assert.equal(urls.length, 2);

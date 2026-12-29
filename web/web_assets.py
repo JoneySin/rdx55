@@ -199,7 +199,7 @@ CSS = """
 .res-grid.mode-none .poster-box{display:none}
 
 
-.file-card{background:var(--card);border-radius:10px;overflow:hidden;border:1px solid var(--border);display:flex;flex-direction:column;transition:all .3s cubic-bezier(.25,.8,.25,1);cursor:pointer;position:relative;box-shadow:0 4px 10px rgba(0,0,0,0.2)}
+.file-card{background:var(--card);border-radius:10px;overflow:hidden;border:1px solid var(--border);display:flex;flex-direction:column;transition:transform .22s cubic-bezier(.25,.8,.25,1),border-color .18s,box-shadow .18s;cursor:pointer;position:relative;box-shadow:0 4px 10px rgba(0,0,0,0.2)}
 .file-card:hover{transform:translateY(-6px) scale(1.02);border-color:var(--accent);box-shadow:0 15px 35px rgba(0,0,0,.6),0 0 15px rgba(229,9,20,.3);z-index:2}
 .file-card:active{transform:scale(.96);transition:transform .1s}
 

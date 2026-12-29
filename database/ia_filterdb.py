@@ -18,7 +18,7 @@ from struct import pack
 from bson.objectid import ObjectId
 from bson import BSON
 from pymongo import AsyncMongoClient, DeleteOne, InsertOne, ReturnDocument
-from pymongo.errors import DuplicateKeyError, BulkWriteError
+from pymongo.errors import DuplicateKeyError, BulkWriteError, OperationFailure
 from pyrogram.file_id import FileId
 from pyrogram.errors import FloodWait
 from info import DATABASE_URL, DATABASE_NAME, USE_CAPTION_FILTER, DELETE_CHANNEL
@@ -202,6 +202,9 @@ async def ensure_indexes():
         except Exception:
             pass
     await ensure(groups, "file_ids", "qg_file_ids_idx")
+    await ensure(groups, "num", "qg_num_idx")
+    await ensure(groups, "actors", "qg_actors_idx")
+    await ensure(groups, "episode_meta.actors", "qg_episode_actors_idx")
     await ensure(groups, "auto_keys", "qg_autokeys_idx")
     await ensure(groups, "name", "qg_name_idx")
     await ensure(groups, [("name", "text"), ("files.name", "text")], "qg_text_idx", default_language="none")
@@ -767,7 +770,7 @@ async def propagate_file_edit(file_id, *, name=None, caption=None,
 ALLOWED_SHORT = {"hd", "4k", "3d", "8k", "5.1", "7.1", "kg", "rr", "uhd", "hevc", "x265", "x264"}
 
 def _build_regex(query: str):
-    query = query.strip()
+    query = " ".join(query.split())
     if not query: return None
     q_lower = query.lower()
 
@@ -859,28 +862,42 @@ async def _search(col, raw_query: str, regex, offset: int, limit: int, lang=None
 
     col_name = col.name.lower()
 
-    if is_text:
-        cursor = col.find(flt, FILE_PROJECTION_SCORED).sort([("score", {"$meta": "textScore"}), ("_id", -1)])
-        cursor.skip(offset).limit(limit)
-        docs = await cursor.to_list(length=limit)
-        if docs:
-            _tag_docs(docs, col_name)
-            count = 0 if bypass_count else (cached_total if cached_total is not None else await col.count_documents(flt))
-            return docs, count
-        if offset and await col.find(flt, {"_id": 1}).limit(1).to_list(length=1):
+    async def read(query, scored):
+        fields = FILE_PROJECTION_SCORED if scored else FILE_PROJECTION
+        order = [("score", {"$meta": "textScore"}), ("_id", -1)] if scored else [("_id", -1)]
+        cursor = col.find(query, fields).sort(order).skip(offset).limit(limit)
+        return await cursor.to_list(length=limit)
+
+    try:
+        docs = await read(flt, is_text)
+        # An empty later text page must not restart the search in another order.
+        if is_text and offset and not docs and await col.find(flt, {"_id": 1}).limit(1).to_list(length=1):
             return [], 0
-        flt, is_text = build_query_filter("", regex, lang)
+        fallback = is_text and not docs
+    except OperationFailure as exc:
+        # A missing text index should not break Mini App or bot searches during
+        # an index rebuild. Preserve other database errors for the caller.
+        if exc.code not in (27, 291) or not _strict_text_query(raw_query) or is_group_id_query(raw_query):
+            raise
+        fallback = True
+        cached_total = None
+    if fallback:
+        flt, _ = build_query_filter("", regex, lang)
+        if not is_text:
+            # Mixed text/tag queries still need their independent tag matches.
+            clause = await group_tag_or_clause(raw_query, regex)
+            if clause:
+                flt = {"$or": [flt, clause]} if flt else clause
         if not flt:
             return [], 0
         flt = _apply_group_filter(flt, exclude_grouped, grouped_only)
+        docs = await read(flt, False)
 
-    cursor = col.find(flt, FILE_PROJECTION).sort('_id', -1)
-    cursor.skip(offset).limit(limit)
-    docs = await cursor.to_list(length=limit)
-    _tag_docs(docs, col_name)
+    if not docs:
+        return [], 0
+    count = 0 if bypass_count else (cached_total if cached_total is not None else await col.count_documents(flt))
+    return _tag_docs(docs, col_name), count
 
-    count = 0 if bypass_count else ((cached_total if cached_total is not None else await col.count_documents(flt)) if docs else 0)
-    return docs, count
 
 async def get_search_results(query, max_results, offset=0, lang=None, collection_type="primary", bypass_count=False, cached_counts=None, counts_out=None, exclude_grouped=False, grouped_only=False):
     if collection_type == "all" and _master_col() is not None:
@@ -2038,9 +2055,12 @@ _GROUP_ID_QUERY = re.compile(r"^(?:\s*#\d+\s*[,;]?\s*)+$")
 
 _GROUP_TAG_CACHE = {}
 _GROUP_TAG_CACHE_TTL = 300
+_group_tag_generation = 0
 
 
 def invalidate_group_tag_cache():
+    global _group_tag_generation
+    _group_tag_generation += 1
     _GROUP_TAG_CACHE.clear()
 
 
@@ -2048,13 +2068,16 @@ async def group_tag_gids(raw_query, regex=None, limit=400):
     raw = str(raw_query or "").strip()
     if not raw:
         return []
-    cache_key = raw.lower()
-    now = time.time()
+    generation = _group_tag_generation
+    cache_key = (raw.lower(), limit)
+    now = time.monotonic()
     hit = _GROUP_TAG_CACHE.get(cache_key)
     if hit and hit[0] > now:
         return list(hit[1])
 
     def _done(out):
+        if generation != _group_tag_generation:
+            return list(out)
         if len(_GROUP_TAG_CACHE) > 500:
             _GROUP_TAG_CACHE.clear()
         _GROUP_TAG_CACHE[cache_key] = (now + _GROUP_TAG_CACHE_TTL, out)
@@ -2062,18 +2085,28 @@ async def group_tag_gids(raw_query, regex=None, limit=400):
 
     try:
         if _GROUP_ID_QUERY.match(raw):
-            out, seen = [], set()
-            for num_s in re.findall(r"#(\d+)", raw):
+            # Resolve the entire list in one indexed read. Prefer the displayed
+            # number over legacy string IDs, preserving the order the user typed.
+            numbers = {}
+            for token in re.findall(r"#(\d+)", raw):
                 try:
-                    n = int(num_s)
+                    number = int(token)
                 except ValueError:
                     continue
-                d = await groups.find_one({"$or": [{"num": n}, {"_id": str(n)}]}, {"_id": 1})
-                gid = str((d or {}).get("_id") or "")
-                if gid and gid not in seen:
-                    seen.add(gid)
-                    out.append(gid)
-            return _done(out)
+                if number <= 2**63 - 1:
+                    numbers[number] = str(number)
+            if not numbers:
+                return _done([])
+            query = {"$or": [{"num": {"$in": list(numbers)}},
+                             {"_id": {"$in": list(numbers.values())}}]}
+            by_num, by_id = {}, set()
+            async for row in groups.find(query, {"num": 1}):
+                gid = str(row["_id"])
+                by_id.add(gid)
+                if row.get("num") in numbers:
+                    by_num[row["num"]] = gid
+            matches = (by_num.get(n, gid if gid in by_id else None) for n, gid in numbers.items())
+            return _done(list(dict.fromkeys(gid for gid in matches if gid)))
         if regex is None:
             regex = _build_regex(raw)
         if not regex:
@@ -2088,15 +2121,15 @@ async def group_tag_gids(raw_query, regex=None, limit=400):
 
         async def direct_tags():
             cur = groups.find({"$or": [{"caption": regex}, {"actors": regex}, {"episode_meta.caption": regex}, {"episode_meta.actors": regex}]}, {"_id": 1})
-            return await cur.to_list(length=limit)
+            return await cur.limit(limit).to_list(length=limit)
 
         async def actor_tags():
             try:
                 acur = actors.find({"$or": [{"name": regex}, {"tags": regex}]}, {"name": 1})
-                names = [a.get("name") for a in await acur.to_list(length=200) if a.get("name")]
+                names = [a.get("name") for a in await acur.limit(200).to_list(length=200) if a.get("name")]
                 if names:
                     ecur = groups.find({"$or": [{"actors": {"$in": names}}, {"episode_meta.actors": {"$in": names}}]}, {"_id": 1})
-                    return await ecur.to_list(length=limit)
+                    return await ecur.limit(limit).to_list(length=limit)
             except Exception as exc:
                 logger.debug(f"group_tag_gids actor expansion failed: {exc}")
             return []

@@ -1,5 +1,12 @@
 MEDIA_CARD_JS = r'''
 
+// Private WebViews can deny storage access, even when reading the property.
+var searchSession = {
+    getItem(key){try{return sessionStorage.getItem(key);}catch(_){return null;}},
+    setItem(key,value){try{sessionStorage.setItem(key,value);}catch(_){}},
+    removeItem(key){try{sessionStorage.removeItem(key);}catch(_){}}
+};
+
 function staggerCards(container,onReveal,libraryCards){
     var repeat=!!libraryCards;
     var cards=libraryCards||container.querySelectorAll('.card-enter');
@@ -48,12 +55,12 @@ function staggerCards(container,onReveal,libraryCards){
                 c.style.animationDelay=delay+'s';
                 c.classList.add('card-visible');
                 if(typeof onReveal==='function')onReveal(c);
-                var totalDur=((repeat ? (initialBatch ? 0.54 : 0.48) : 0.6)+delay)*1000;
+                var totalDur=((repeat ? (initialBatch ? 0.32 : 0.24) : 0.6)+delay)*1000;
                 c._entryTimer=setTimeout(function(){resetCard(c);},totalDur);
                 if(!repeat)obs.unobserve(c);
             });
             initialBatch=false;
-        },{threshold:0.01});
+        },repeat?{rootMargin:'64px 0px',threshold:0.01}:{threshold:0.01});
         cards.forEach(function(c){ obs.observe(c); });
         return obs;
     }catch(_){
@@ -63,6 +70,8 @@ function staggerCards(container,onReveal,libraryCards){
 }
 function stopLibraryAnimation(container){
     if(container._entryObserver)container._entryObserver.disconnect();
+    container._entryCards?.forEach(function(card){clearTimeout(card._entryTimer);});
+    container._entryCards=null;
     container._entryObserver=null;
 }
 function animateLibrary(container,seenKeys,switching=false){
@@ -75,6 +84,7 @@ function animateLibrary(container,seenKeys,switching=false){
         card._skipFirstEntry=switching||!!seenKeys&&seenKeys.has(card._playlistEntranceKey);
         card.classList.toggle('card-enter',!card._skipFirstEntry);
     });
+    container._entryCards=cards;
     container._entryObserver=staggerCards(container,seenKeys?function(card){
         seenKeys.add(card._playlistEntranceKey);
     }:null,cards);

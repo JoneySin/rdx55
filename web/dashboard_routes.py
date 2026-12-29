@@ -75,7 +75,7 @@ GROUP_CARD_CSS = """
 .source-pill.master{background:#3b0764;color:#d8b4fe;border:1px solid #a855f7}
 .source-pill.master .source-dot{background:#a855f7}
 
-.grp-card{background:var(--card);border:1px solid var(--border);border-radius:10px;overflow:hidden;display:flex;flex-direction:column;position:relative;cursor:pointer;box-shadow:0 4px 10px rgba(0,0,0,.2);transition:all .3s cubic-bezier(.25,.8,.25,1)}
+.grp-card{background:var(--card);border:1px solid var(--border);border-radius:10px;overflow:hidden;display:flex;flex-direction:column;position:relative;cursor:pointer;box-shadow:0 4px 10px rgba(0,0,0,.2);transition:transform .22s cubic-bezier(.25,.8,.25,1),border-color .18s,box-shadow .18s}
 .grp-card.open{border-color:var(--accent)}
 
 .grp-card:not(.open):hover{transform:translateY(-6px) scale(1.02);border-color:var(--accent);box-shadow:0 15px 35px rgba(0,0,0,.6),0 0 15px rgba(229,9,20,.3);z-index:2}
@@ -350,6 +350,7 @@ function groupContents(g,rows){
 // Keep only this page. The search response includes thumbnail URLs even in text view.
 function resetMediaPage(grid){
     if(typeof closeGroupPreview==='function')closeGroupPreview(false);
+    if(typeof stopLibraryAnimation==='function')stopLibraryAnimation(grid);
     grid._modeRows=null;
     FILE_DATA=Object.create(null);
     GROUP_DATA=Object.create(null);
@@ -370,10 +371,12 @@ function repaintMediaRows(id){
 function groupHtml(g){
     GROUP_DATA[g.key]=g;
     if(!g.subgroup&&!g.read_only_group)g.variants.forEach(function(v){FILE_DATA[v.file_id]=v;});
-    var nested=!!g.subgroup,rows=subgroupRows(g);
+    var nested=!!g.subgroup;
     var canManage=isAdminView&&!g.read_only_group&&!nested;
     var open=openGroups[g.key]?' open':'';
     var series=g.group_type==='series',chips='';
+    // Only series need episode labels on the collapsed cover.
+    var rows=series||open?subgroupRows(g):null;
     if(series){
         rows.slice(0,3).forEach(function(row){
             chips+='<span class="episode-chip">'+esc(row.label)+'</span>';
@@ -410,7 +413,7 @@ function groupHtml(g){
     var textTrigger=canManage&&pMode==='none'?' role="button" tabindex="0" aria-label="Show group editing options" aria-expanded="false" onkeydown="textGroupKey(this.closest(\\'.grp-card\\'),event)"':'';
     var textInfo='<div class="grp-textinfo"'+textTrigger+'>'+idChip+badge+dur+chips+pill+'</div>'+
         ((canManage&&pMode==='none')?'<div class="grp-textadmin">'+adm+'</div>':'');
-    var inner=nested&&!open?'':groupContents(g,rows);
+    var inner=open?groupContents(g,rows):'';
     var textCard=canManage&&pMode==='none';
     var textCardClick=textCard?' onclick="textGroupClick(this,event)"':'';
     var headControl=textCard?' data-text-trigger role="button" tabindex="0" aria-label="Show group editing options" aria-expanded="false" onkeydown="textGroupKey(this.closest(\\'.grp-card\\'),event)"':' role="button" tabindex="0" aria-label="Collapse group" onclick="toggleGroup(this.parentNode)" onkeydown="if(event.target===this &amp;&amp; (event.key===\\'Enter\\' || event.key===\\' \\')){event.preventDefault();toggleGroup(this.parentNode)}"';
@@ -447,14 +450,13 @@ document.addEventListener('click',function(){
 function groupMotion(el,opening){
     var panel=el.querySelector(':scope > .grp-variants');
     if(!panel||!panel.animate||window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return false;
-    var height=panel.getBoundingClientRect().height;
     if(el._groupMotion)el._groupMotion.cancel();
-    // Keep the full list at its natural height once the transition ends.
-    var folded={maxHeight:'0px',opacity:0,transform:'translateY(-10px) scale(.96)',paddingBlock:'0px'};
-    var expanded={maxHeight:panel.scrollHeight+'px',opacity:1,transform:'none'};
-    var frames=opening?[folded,expanded]:[{...expanded,maxHeight:height+'px'},folded];
+    // Avoid measuring and relaying out the entire grid on each animation frame.
+    var folded={opacity:0,transform:'translateY(-8px)'};
+    var expanded={opacity:1,transform:'none'};
+    var frames=opening?[folded,expanded]:[expanded,folded];
     var motion=el._groupMotion=panel.animate(frames,{
-        duration:opening?350:210,easing:opening?'cubic-bezier(.2,.75,.25,1)':'cubic-bezier(.4,0,.7,1)'
+        duration:opening?220:140,easing:opening?'cubic-bezier(.2,.75,.25,1)':'cubic-bezier(.4,0,.7,1)'
     });
     motion.onfinish=function(){
         if(el._groupMotion!==motion)return;
@@ -496,9 +498,9 @@ function setGroupExpanded(el){
     el.querySelectorAll('.file-card.admin-active').forEach(function(c){setFileMenu(c,false);});
     var isOpen=el.classList.toggle('open');
     if(title)title.setAttribute('aria-expanded',isOpen?'true':'false');
-    if(isOpen&&group&&group.subgroup){
+    if(isOpen&&group){
         var box=el.querySelector('.grp-variants');
-        if(!box.childElementCount)box.innerHTML=groupContents(group);
+        if(!box.childElementCount)box.innerHTML=groupContents(group,subgroupRows(group));
     }
     if(!manages){var poster=el.querySelector('.group-poster-trigger');if(poster)poster.setAttribute('aria-expanded',isOpen?'true':'false');}
     if(isOpen){openGroups[k]=1;if(focusWasTitle&&head)(head.hasAttribute('data-text-trigger')?openTitle:head).focus();}
@@ -1286,7 +1288,7 @@ async function doSearch(o,allowEmpty,fresh){
     var url='/api/search?q='+encodeURIComponent(q)+'&offset='+encodeURIComponent(o)+'&col='+curCol+'&mode=tg&group=1&gf='+curGF+(fresh?'&fresh=1':'');
     if(!fresh&&activeSearch&&activeSearch.url===url)return;
     curOff=o;if(o===0){curPage=1;offHist=[];pageGroups={};}
-    if(q){sessionStorage.setItem('ff_dash_q',q);}else{sessionStorage.removeItem('ff_dash_q');}
+    if(q){searchSession.setItem('ff_dash_q',q);}else{searchSession.removeItem('ff_dash_q');}
 
     var myReq=++searchReqId;
     document.getElementById('results').setAttribute('aria-busy','true');
@@ -1390,12 +1392,16 @@ function prepareNextPage(){
     pref.request.catch(function(){});
 }
 // On touch screens wait for an actual downward scroll close to pagination.
-let previousY=window.scrollY;
+let previousY=window.scrollY, scrollFrame=0;
 window.addEventListener('scroll',function(){
     const y=window.scrollY, down=y>previousY;
     previousY=y;
     if(!down||!nextPagePrefetch||nextPagePrefetch.request||activeSearch)return;
-    if(document.documentElement.scrollHeight-y-window.innerHeight<320)prepareNextPage();
+    if(scrollFrame)return;
+    scrollFrame=requestAnimationFrame(function(){
+        scrollFrame=0;
+        if(document.documentElement.scrollHeight-window.scrollY-window.innerHeight<320)prepareNextPage();
+    });
 },{passive:true});
 document.getElementById('nBtn').addEventListener('pointerenter',prepareNextPage);
 document.getElementById('nBtn').addEventListener('focus',prepareNextPage);
@@ -1425,6 +1431,7 @@ document.addEventListener('DOMContentLoaded',function(){
             nextPagePrefetch?.controller?.abort();
             nextPagePrefetch=null;
             document.getElementById('pageBox').style.display='none';
+            document.getElementById('results').setAttribute('aria-busy','false');
             document.getElementById('qWrap')?.classList.remove('loading');
             var val=q.value.trim();
             if(!val){
@@ -1441,7 +1448,7 @@ document.addEventListener('DOMContentLoaded',function(){
         syncDashboardMode();
         repaintMediaRows('results');
     });
-    var savedQ=sessionStorage.getItem('ff_dash_q');
+    var savedQ=searchSession.getItem('ff_dash_q');
     if(savedQ && q){q.value=savedQ;syncQClear();doSearch(0);}else{syncQClear();doSearch(0,true);}
 });
 """)
