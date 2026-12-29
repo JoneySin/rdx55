@@ -131,7 +131,7 @@ body .topbar{border-bottom:1px solid var(--border);box-shadow:0 2px 12px #0b1523
 .studio-nav{display:none}
 @media(min-width:1000px){
  .studio-nav{display:flex;gap:4px}
- .studio-nav a{color:var(--muted);background:transparent;border-color:transparent}
+ .studio-nav a{white-space:nowrap;padding-inline:clamp(5px,calc(5vw - 45px),13px);color:var(--muted);background:transparent;border-color:transparent}
  .studio-nav a:hover,.topbar .theme-btn:hover{background:var(--bg3);color:var(--text)}
  .studio-nav a[aria-current=page]{color:var(--ruby);background:color-mix(in srgb,currentColor 10%,transparent)}
 }

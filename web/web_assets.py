@@ -1446,7 +1446,7 @@ def build_page(title, body, cls="", active_tab="", role=None, *, preload_image="
         )
         quick = "".join(
             f'<a href="{href}" aria-current="{"page" if tab == active_tab else "false"}">{_nav_icon(icon)}{label}</a>'
-            for tab, href, icon, label in NAV_MENU[:4]
+            for tab, href, icon, label in NAV_MENU if tab != "profile"
         )
         nav = _NAV_SHELL.format(links=links, quick=quick)
     else:

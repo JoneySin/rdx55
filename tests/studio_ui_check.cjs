@@ -23,7 +23,8 @@ const base = process.env.ALL2_UI_URL || 'http://127.0.0.1:8765';
       await trigger.press('ArrowDown');
       await page.locator(prefix + 'cat_menu .selected').press('Escape');
       assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
-      for (const width of [320,390,1024,1440]) {
+      assert.deepEqual(await page.locator(".studio-nav a").evaluateAll(nodes => nodes.slice(-2).map(a => [a.textContent.trim(), a.pathname])), [["Database Stats","/stats"], ["Recycle Bin","/admin/recycle"]]);
+      for (const width of [320,390,1000,1024,1440]) {
         await page.setViewportSize({width,height:800});
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         assert.equal(await page.locator('.studio-nav [aria-current=page]').isVisible(),width >= 1000);
