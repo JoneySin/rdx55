@@ -305,7 +305,7 @@ function showErr(type,extra=''){
   if(type==='auth'){icon='🔒';title='Access Denied';msg='This bot is available to admins only.';}
   if(type==='rate'){icon='⏳';title='Thoda Ruko!';msg='Search throttled. Wait a moment.';}
   if(type==='init'){icon='⚠️';title='Security Error';msg='Only works inside official Telegram app.';}
-  state('#results','#pgBox',icon,title,msg);
+  state('#results','#pgBox',icon,title,esc(msg));
   if(type==='generic'||type==='rate'){
     const retry=document.createElement('button');
     retry.type='button';retry.className='mini-retry';retry.textContent='Try again';
@@ -316,9 +316,10 @@ function showErr(type,extra=''){
 }
 
 function thumbErr(id){
-  let b=Q1('#pb-'+id);if(!b||b.querySelector('.te'))return;
+  let b=document.getElementById('pb-'+id);if(!b||b.querySelector('.te'))return;
   let overlay=document.createElement('div');overlay.className='te';
-  overlay.innerHTML=`<span>Could not load thumbnail</span><button class="rb" onclick="event.stopPropagation();retryThumb('${id}')">🔄 Retry</button>`;
+  overlay.innerHTML=`<span>Could not load thumbnail</span><button class="rb">🔄 Retry</button>`;
+  overlay.querySelector('button').onclick=event=>{event.stopPropagation();retryThumb(id);};
   b.appendChild(overlay);
 }
 let miniThumbObserver=null;
@@ -367,7 +368,7 @@ function loadMiniThumbnails(container){
   }else imgs.forEach(img=>loadMiniThumb(img,img.dataset.thumbUrl));
 }
 function retryThumb(id){
-  let b=Q1('#pb-'+id),img=b&&b.querySelector('.fp');if(!img)return;
+  let b=document.getElementById('pb-'+id),img=b&&b.querySelector('.fp');if(!img)return;
   let overlay=b.querySelector('.te');if(overlay)overlay.remove();
   loadMiniThumb(img,'/api/thumb?file_id='+encodeURIComponent(id)+'&col='+encodeURIComponent(img.dataset.col||'primary')+'&retry=true&t='+Date.now());
 }

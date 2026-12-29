@@ -1,3 +1,5 @@
+import re
+from pymongo.errors import DuplicateKeyError
 import asyncio
 import logging
 import hashlib
@@ -65,13 +67,19 @@ class OTPRateLimited(Exception):
     pass
 
 
+def email_filter(email):
+    # Legacy accounts may contain mixed case and surrounding spaces.
+    return {"$regex": r"^\s*" + re.escape(email.strip()) + r"\s*$", "$options": "i"}
+
+
 class WebAuthDB:
     def __init__(self, db):
         self.col = db["web_users"]
         self.sessions = db["web_sessions"]
 
     async def create_user(self, tg_id, email, password):
-        if await self.col.find_one({"$or": [{"tg_id": tg_id}, {"email": email}]}, {"_id": 1}):
+        email = email.strip().lower()
+        if await self.col.find_one({"$or": [{"tg_id": tg_id}, {"email": email_filter(email)}]}, {"_id": 1}):
             return False, "Telegram ID or Email already registered!"
 
         user_data = {
@@ -80,13 +88,16 @@ class WebAuthDB:
             "password": await _password_work(hash_password, password),
             "joined_date": get_local_now()
         }
-        await self.col.insert_one(user_data)
+        try:
+            await self.col.insert_one(user_data)
+        except DuplicateKeyError:
+            return False, "Telegram ID or Email already registered!"
         return True, "Account Created Successfully!"
 
     async def verify_login(self, email, password):
         if not isinstance(email, str) or not isinstance(password, str):
             return None
-        user = await self.col.find_one({"email": email})
+        user = await self.col.find_one({"email": email_filter(email)})
         if not user or not await _password_work(verify_password, password, user.get("password")):
             return None
         old_hash = user["password"]
@@ -96,7 +107,7 @@ class WebAuthDB:
                 {"_id": user["_id"], "password": old_hash}, {"$set": {"password": new_hash}}
             )
             if not result.matched_count:
-                user = await self.col.find_one({"_id": user["_id"], "email": email})
+                user = await self.col.find_one({"_id": user["_id"], "email": user["email"]})
                 if not user or not await _password_work(verify_password, password, user.get("password")):
                     return None
             else:

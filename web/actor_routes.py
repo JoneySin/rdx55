@@ -1,11 +1,11 @@
 import io, time, html, re, uuid
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 from aiohttp import web
 from bson.objectid import ObjectId
 from utils import temp
 from info import MAX_WEB_RESULTS, MEDIA_STORAGE_CHANNEL
 from database.ia_filterdb import actors, delete_actor_profile, delete_gallery_image_by_index
-from web.web_assets import build_page, get_auth, fast_json, DIRECTORY_CSS, DIRECTORY_FILTER_CSS, DEFAULT_CATALOG_MODE, DEFAULT_MEDIA_MODE, render_category_picker
+from web.web_assets import flash_message, build_page, get_auth, fast_json, DIRECTORY_CSS, DIRECTORY_FILTER_CSS, DEFAULT_CATALOG_MODE, DEFAULT_MEDIA_MODE, render_category_picker
 from web.search_api import catalog_image, actor_search_page, _invalidate_search_caches, _GroupCursorLimitError, _GroupCursorStorageError
 from web.dashboard_routes import SEARCH_PANEL_CSS, GROUP_CARD_CSS, GROUP_ENGINE_JS
 from web.catalog_cards import render_catalog_card
@@ -212,7 +212,7 @@ async def actors_directory_page(req):
     '''
 
     page_body = f'''<div class="main" style="padding-top:20px; max-width:1100px; margin:0 auto; padding-left:20px; padding-right:20px;">{search_ui}{initial_grid}{js_logic}</div>'''
-    return build_page("Directory Catalog - YourX", page_body, "", "actors", role)
+    return build_page("Directory Catalog - YourX", flash_message(req) + page_body, "", "actors", role)
 
 @actor_routes.get('/api/directory/search')
 async def api_directory_search(req):
@@ -613,8 +613,8 @@ async def actor_profile_display(req):
         gallery_grid_html += '<div class="actor-gallery-empty">🖼️ The gallery is empty.</div>'
     else:
         gallery_v = actor.get("gallery_revision") or int(actor.get("gallery_updated_at") or actor.get("photo_updated_at") or actor.get("created_at") or 0)
-        gallery_urls = [f"/api/actor/photo?id={actor_id}&gallery_idx={i}&v={gallery_v}" for i in range(len(gallery_list))]
-        g_items = "".join([f'<div class="gallery-item-wrap actor-gal-enter" role="button" tabindex="0" aria-label="Enlarge image" data-src="{gallery_urls[i]}" data-idx="{i}" onclick="openLightbox(\'{gallery_urls[i]}\',{i})"><img src="{gallery_urls[i]}" class="gallery-item" loading="lazy" onload="this.classList.add(\'on\')" onerror="this.classList.add(\'on\')">' + (f'<button class="gallery-del-btn" title="Remove" onclick="deleteGalleryImage(\'{actor_id}\', {i}, event)">✕</button>' if role=='admin' else "") + '</div>' for i in range(len(gallery_list))])
+        gallery_urls = [f"/api/actor/photo?id={actor_id}&gallery_idx={i}&v={quote(str(gallery_v), safe='')}" for i in range(len(gallery_list))]
+        g_items = "".join([f'<div class="gallery-item-wrap actor-gal-enter" role="button" tabindex="0" aria-label="Enlarge image" data-src="{html.escape(gallery_urls[i], quote=True)}" data-idx="{i}" onclick="openLightbox(this.dataset.src,{i})"><img src="{html.escape(gallery_urls[i], quote=True)}" class="gallery-item" loading="lazy" onload="this.classList.add(\'on\')" onerror="this.classList.add(\'on\')">' + (f'<button class="gallery-del-btn" title="Remove" onclick="deleteGalleryImage(\'{actor_id}\', {i}, event)">✕</button>' if role=='admin' else "") + '</div>' for i in range(len(gallery_list))])
         gallery_grid_html += f'<div class="gallery-grid">{g_items}</div>'
 
     admin_top_btns = (
@@ -634,7 +634,7 @@ async def actor_profile_display(req):
     gallery_json_payload = fast_json(gallery_urls)
     safe_bio = html.escape(actor.get("bio", ""))
     bio_html = safe_bio if safe_bio else '<span style="color:var(--muted)">No description available.</span>'
-    photo_v = actor.get("photo_revision") or int(actor.get("photo_updated_at") or actor.get("created_at") or 0)
+    photo_v = quote(str(actor.get("photo_revision") or actor.get("photo_updated_at") or actor.get("created_at") or 0), safe="")
     profile_edit_modal = f'''
     <div class="edit-modal" id="actorEditModal" role="dialog" aria-modal="true" aria-labelledby="actorEditTitle" onclick="if(event.target===this)closeActorEditModal()">
       <div class="em-card profile-modal-card"><button class="em-close" type="button" aria-label="Close" onclick="closeActorEditModal()">&#10005;</button>
@@ -944,7 +944,7 @@ var actMovieLiveTimer;'''
 
     return build_page(
         f"{actor_name} - Directory Profile",
-        DIRECTORY_FILTER_CSS + SEARCH_PANEL_CSS + GROUP_CARD_CSS + ACTOR_FORM_CSS + css_js_minified + PROFILE_FORM_JS,
+        flash_message(req) + DIRECTORY_FILTER_CSS + SEARCH_PANEL_CSS + GROUP_CARD_CSS + ACTOR_FORM_CSS + css_js_minified + PROFILE_FORM_JS,
         "",
         "actors",
         role,
@@ -1044,9 +1044,15 @@ async def api_actor_update_avatar(req):
     if role != 'admin': return web.json_response({"error": "Unauthorized"}, status=403, dumps=fast_json)
     try:
         data = await req.post()
-        if not data.get("actor_id") or not data.get("photo"): return web.json_response({"success": False, "error": "Invalid assets data"}, dumps=fast_json)
-
-        with io.BytesIO(data.get("photo").file.read()) as img_buffer:
+        photo = data.get("photo")
+        if not ObjectId.is_valid(data.get("actor_id")) or not isinstance(photo, web.FileField):
+            return web.json_response({"success": False, "error": "Invalid assets data"}, status=400)
+        image = photo.file.read()
+        if not image:
+            return web.json_response({"success": False, "error": "Empty photo"}, status=400)
+        if not await actors.find_one({"_id": ObjectId(data["actor_id"])}, {"_id": 1}):
+            return web.json_response({"success": False, "error": "Profile not found"}, status=404)
+        with io.BytesIO(image) as img_buffer:
             img_buffer.name = f"avatar_{data.get('actor_id')}_{int(time.time())}.jpg"
             msg = await temp.BOT.send_photo(chat_id=MEDIA_STORAGE_CHANNEL, photo=img_buffer)
 
@@ -1060,7 +1066,8 @@ async def api_actor_update_avatar(req):
         if not result.matched_count:
             return web.json_response({"success": False, "error": "Profile not found"}, status=404, dumps=fast_json)
         return web.json_response({"success": True, "photo_updated_at": updated_at, "photo_revision": revision}, dumps=fast_json)
-    except Exception as e: return web.json_response({"success": False, "error": str(e)}, dumps=fast_json)
+    except Exception:
+        return web.json_response({"success": False, "error": "Avatar update failed"}, status=500)
 
 @actor_routes.post('/api/actor/gallery_upload')
 async def api_actor_gallery_upload(req):
@@ -1079,9 +1086,11 @@ async def api_actor_gallery_upload(req):
                 if image_bytes:
                     image_bytes_list.append(image_bytes)
 
-        if not actor_id or not image_bytes_list:
+        if not ObjectId.is_valid(actor_id) or not image_bytes_list:
             return web.HTTPFound('/actors?err=Assets reading packet failure')
 
+        if not await actors.find_one({"_id": ObjectId(actor_id)}, {"_id": 1}):
+            return web.HTTPFound('/actors?err=Profile+not+found')
         tg_photo_ids = []
         for image_number, image_bytes in enumerate(image_bytes_list, start=1):
             with io.BytesIO(image_bytes) as img_buffer:
@@ -1091,14 +1100,17 @@ async def api_actor_gallery_upload(req):
             if not msg or not msg.photo:
                 return web.HTTPFound(f'/actor/{actor_id}?err=Telegram Node Gallery Upload Failed ({image_number}/{len(image_bytes_list)})')
             tg_photo_id = msg.photo.sizes[-1].file_id if hasattr(msg.photo, "sizes") and msg.photo.sizes else msg.photo.file_id
-            tg_photo_ids.append(f"TG_ID:{tg_photo_id}")
-
-        await actors.update_one(
-            {"_id": ObjectId(actor_id)},
-            {"$push": {"gallery": {"$each": tg_photo_ids}}, "$set": {"is_gallery_permanent": True, "gallery_updated_at": int(time.time()), "gallery_revision": uuid.uuid4().hex}}
-        )
+            value = f"TG_ID:{tg_photo_id}"
+            result = await actors.update_one(
+                {"_id": ObjectId(actor_id)},
+                {"$push": {"gallery": value}, "$set": {"is_gallery_permanent": True,
+                 "gallery_updated_at": int(time.time()), "gallery_revision": uuid.uuid4().hex}})
+            if not result.matched_count:
+                return web.HTTPFound('/actors?err=Profile+not+found')
+            tg_photo_ids.append(value)
         return web.HTTPFound(f'/actor/{actor_id}?msg={len(tg_photo_ids)} portrait(s) uploaded successfully to star gallery!')
-    except Exception as e: return web.HTTPFound(f'/actors?err=System core crash: {str(e)}')
+    except Exception:
+        return web.HTTPFound('/actors?err=Gallery+upload+interrupted')
 
 @actor_routes.post('/api/actor/gallery_delete')
 async def api_actor_gallery_delete(req):

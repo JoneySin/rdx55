@@ -1331,9 +1331,9 @@ class GroupingIntegrationTests(unittest.IsolatedAsyncioTestCase):
     async def test_main_releases_both_pools_on_stop_error(self):
         import bot as bot_module
         instance = AsyncMock()
+        instance.start.side_effect = lambda: instance.shutdown_requested.set()
         instance.stop.side_effect = RuntimeError('stop error')
         with (patch.object(bot_module, 'Bot', return_value=instance),
-              patch.object(bot_module, 'idle', AsyncMock()),
               patch.object(asyncio.get_running_loop(), 'add_signal_handler'),
               patch.object(bot_module, 'media_client', AsyncMock()) as media,
               patch.object(bot_module.db, 'client', AsyncMock()) as users):

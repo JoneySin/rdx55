@@ -1345,6 +1345,76 @@ class EditorPlayerTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(bad, body)
         self.assertIn('value="&quot; onerror=&quot;bad"', body)
 
+    async def test_delete_post_requires_real_id_and_admin(self):
+        pid = ObjectId()
+        await self.posts.insert_one({"_id": pid})
+        for data, status in [({}, 400), ({"post_id": "bad"}, 400),
+                             ({"post_id": str(pid)}, 200), ({"post_id": str(pid)}, 404)]:
+            response = await self.client.post("/api/post/delete", json=data)
+            self.assertEqual(response.status, status)
+        post.get_auth.return_value = ("user", 1)
+        self.assertEqual((await self.client.post("/api/post/delete", json={})).status, 403)
+
+    async def test_upload_checks_before_telegram_and_partial_gallery(self):
+        aid = ObjectId()
+        for path, fields in [
+            ("post/update", [("post_id", str(aid)), ("cover_file", b"jpeg")]),
+            ("actor/update_avatar", [("actor_id", str(aid)), ("photo", b"jpeg")]),
+            ("actor/gallery_upload", [("actor_id", str(aid)), ("gallery_img", b"jpeg")]),
+            ("group/upload_thumb", [("group_id", "missing"), ("episode", "E01"), ("image", b"jpeg")]),
+        ]:
+            form = FormData()
+            for key, value in fields:
+                form.add_field(key, value, filename="x.jpg" if isinstance(value, bytes) else None)
+            response = await self.client.post("/api/" + path, data=form,
+                                              headers={"Accept": "application/json"}, allow_redirects=False)
+            self.assertEqual(response.status, 302 if path.endswith("gallery_upload") else 404)
+        self.bot.send_photo.assert_not_awaited()
+        await self.actors.insert_one({"_id": aid})
+        self.bot.send_photo.side_effect = [self.bot.send_photo.return_value, RuntimeError("offline")]
+        form = FormData()
+        form.add_field("actor_id", str(aid))
+        for _ in range(2):
+            form.add_field("gallery_img", b"jpeg", filename="x.jpg")
+        await self.client.post("/api/actor/gallery_upload", data=form, allow_redirects=False)
+        self.assertEqual((await self.actors.find_one({"_id": aid}))["gallery"], ["TG_ID:same-photo"])
+
+    async def test_conflicting_master_delete_keeps_sources_visible_and_removes_only_new_bin_entry(self):
+        master = SimpleNamespace(find_one=AsyncMock(return_value={"_id": "a"}),
+                                 delete_one=AsyncMock(return_value=SimpleNamespace(deleted_count=0)))
+        recycle = self.mongo.editor_test.RecycleBin
+        await recycle.insert_one({"_id": "older", "file_id": "a", "source_col": "primary"})
+        await self.cols["primary"].insert_one({"_id": "a"})
+        with patch.object(db, "_master_col", return_value=master), patch.object(db, "recycle_bin", recycle):
+            self.assertFalse(await db.hide_from_master("a"))
+        self.assertEqual(await recycle.count_documents({}), 1)
+        self.assertIsNotNone(await recycle.find_one({"_id": "older"}))
+        self.assertNotIn("master_hidden", await self.cols["primary"].find_one({"_id": "a"}))
+
+    async def test_tag_query_retries_after_database_error(self):
+        db.invalidate_group_tag_cache()
+        with patch.object(db, "groups", SimpleNamespace(find_one=AsyncMock(side_effect=RuntimeError("offline")))):
+            self.assertEqual(await db.group_tag_gids("#987654"), [])
+        await self.groups.insert_one({"_id": "987654"})
+        self.assertEqual(await db.group_tag_gids("#987654"), ["987654"])
+        db.invalidate_group_tag_cache()
+
+    async def test_merge_labels_and_switches(self):
+        for gid, ids, labels in [("1", ["a", "b"], [("a", "Keep")]),
+                                 ("2", ["a", "c"], [("a", "Old"), ("c", "HD"), ("c", "Dup"), ("x", "Gone")])]:
+            await self.groups.insert_one({"_id": gid, "file_ids": ids,
+                "quality_labels": [{"id": i, "label": label} for i, label in labels]})
+        response = await self.client.post("/api/group/merge", json={"source": "2", "target": "1"})
+        self.assertEqual(response.status, 200, await response.text())
+        self.assertEqual(api._quality_labels(await self.groups.find_one({"_id": "1"})), {"a": "Keep", "c": "HD"})
+        docs = [{"_id": i, "file_name": "Show.S01E01." + i} for i in "abc"]
+        with patch.object(api, "get_files_by_ids", AsyncMock(return_value=docs)):
+            for kind in ("quality", "series"):
+                await self.groups.update_one({"_id": "1"}, {"$set": {"group_type": kind}})
+                switches = await api._switches_for("a")
+                items = switches["items"] if kind == "quality" else switches["episodes"][0]["items"]
+                self.assertEqual(next(i["label"] for i in items if i["file_id"] == "a"), "Keep")
+
     async def test_post_upload_failure_returns_json_without_changing_existing_post(self):
         pid = ObjectId()
         await self.posts.insert_one({'_id': pid, 'title': 'Original', 'description': 'Original description',
@@ -1451,6 +1521,22 @@ class EditorPlayerTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('&lt;script&gt;bad&lt;/script&gt;', admin)
         self.assertIn('id="inlinePlayer"', admin)
         self.assertNotIn('id="inlinePlayer"', guest)
+
+
+class MediaProbeRegressionTests(unittest.TestCase):
+    def test_empty_element_and_scale_after_duration(self):
+        import struct
+        from media_probe import parse_mkv
+        header = bytes.fromhex("1a45dfa380 18538067ff ec80 1549a966ff 448984")
+        duration = struct.pack(">f", 1500)
+        self.assertEqual(parse_mkv(header + duration)[2], 1.5)
+        self.assertEqual(parse_mkv(header + duration + bytes.fromhex("2ad7b1831e8480"))[2], 3)
+
+    def test_mp4_tail_skips_incomplete_first_marker(self):
+        import media_probe
+        tail = b"moov" + bytes.fromhex("00000040") + b"moov" + bytes.fromhex("00000038") + b"mvhd" + bytes(48)
+        with patch.object(media_probe, "_parse_moov_payload", return_value=(800, 600, 12)):
+            self.assertEqual(media_probe.parse_mp4_tail(tail), (800, 600, 12))
 
 
 if __name__ == '__main__':

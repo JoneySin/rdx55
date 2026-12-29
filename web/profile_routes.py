@@ -1,8 +1,9 @@
 import html
+from utils import temp
 
 from aiohttp import web
 from web.web_assets import build_page, get_auth
-from database.users_chats_db import web_db, hash_password, _password_work
+from database.users_chats_db import email_filter, web_db, hash_password, _password_work
 
 profile_routes = web.RouteTableDef()
 
@@ -97,13 +98,13 @@ async def api_update_profile(req):
     if not role: return web.HTTPFound('/login')
 
     d = await req.post()
-    new_email = d.get('new_email', '').strip()
+    new_email = d.get('new_email', '').strip().lower()
     new_pass = d.get('new_pass') or ''
 
     if not new_email: return web.HTTPFound('/profile?err=Email cannot be empty!')
     if new_pass and len(new_pass) < 6:
         return web.HTTPFound('/profile?err=Password must be at least 6 characters!')
-    if await web_db.col.find_one({"email": new_email, "tg_id": {"$ne": tg_id}}, {"_id": 1}):
+    if await web_db.col.find_one({"email": email_filter(new_email), "tg_id": {"$ne": tg_id}}, {"_id": 1}):
         return web.HTTPFound('/profile?err=This email is already in use by another account!')
 
     update_data = {"email": new_email}
@@ -111,6 +112,12 @@ async def api_update_profile(req):
 
     try:
         await web_db.col.update_one({"tg_id": tg_id}, {"$set": update_data})
+        if new_pass:
+            for sid, session in list(temp.USER_SESSIONS.items()):
+                if session.get("tg_id") == tg_id:
+                    temp.USER_SESSIONS.pop(sid, None)
+            await web_db.delete_user_sessions(tg_id)
+            return web.HTTPFound('/login?msg=Password+updated.+Please+sign+in+again.')
         return web.HTTPFound('/profile?msg=Profile updated successfully!')
-    except Exception as e:
-        return web.HTTPFound(f'/profile?err=Update failed: {str(e)}')
+    except Exception:
+        return web.HTTPFound('/profile?err=Update+failed.+Please+try+again.')

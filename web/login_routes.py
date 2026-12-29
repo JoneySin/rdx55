@@ -1,3 +1,4 @@
+from urllib.parse import urlencode
 import logging
 import re
 import secrets
@@ -7,7 +8,7 @@ from aiohttp import web
 from web.web_assets import build_page, form_wrapper, get_auth, get_client_ip
 from utils import temp
 from info import ADMINS, is_bot_admin
-from database.users_chats_db import web_db, get_local_now, OTPRateLimited
+from database.users_chats_db import email_filter, web_db, get_local_now, OTPRateLimited
 
 logger = logging.getLogger(__name__)
 login_routes = web.RouteTableDef()
@@ -83,7 +84,7 @@ async def api_login_user(req):
     email = str(d.get('email') or '').strip().lower()
     if _is_throttled(f"login_ip:{ip}", 30, 300) or (email and _is_throttled(f"login:{ip}:{email}", 10, 300)):
         return web.HTTPFound('/login?err=Too many login attempts. Please try again later.')
-    user = await web_db.verify_login(d.get('email'), d.get('password'))
+    user = await web_db.verify_login(email, d.get('password'))
     if user:
         if not is_bot_admin(int(user['tg_id']), ADMINS):
             return web.HTTPFound('/login?err=Only bot admins can sign in.')
@@ -139,11 +140,13 @@ async def api_register_step1(req):
         return web.HTTPFound('/register?err=Too many registration attempts. Please try again later.')
     _record_hit(f"reg_ip:{ip}", 600)
     _record_hit(f"reg_tg:{tg_id}", 600)
-    email, password = d.get('email'), d.get('password')
+    email, password = str(d.get('email') or '').strip().lower(), d.get('password')
+    if not email:
+        return web.HTTPFound('/register?err=Email+required')
     if not password or len(password) < MIN_PASSWORD_LEN:
         return web.HTTPFound(f'/register?err=Password must be at least {MIN_PASSWORD_LEN} characters')
 
-    if await web_db.col.find_one({"$or": [{"tg_id": tg_id}, {"email": email}]}, {"_id": 1}):
+    if await web_db.col.find_one({"$or": [{"tg_id": tg_id}, {"email": email_filter(email)}]}, {"_id": 1}):
         return web.HTTPFound('/register?err=Unable to register with these details. If you already have an account, please sign in or reset your password.')
 
     otp = str(secrets.randbelow(900000) + 100000)
@@ -202,7 +205,7 @@ async def api_register_step2(req):
         return web.HTTPFound('/register?err=Could not complete registration. Please try again.')
     if success:
         return web.HTTPFound('/login?msg=Account created successfully! Please login.')
-    return web.HTTPFound(f'/register?err={msg}')
+    return web.HTTPFound('/register?' + urlencode({'err': msg}))
 
 @login_routes.get('/forgot_password')
 async def forgot_password(req):

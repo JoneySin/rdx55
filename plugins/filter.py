@@ -109,7 +109,7 @@ async def group_settings_panel(client, message):
     if not await is_check_admin(client, message.chat.id, message.from_user.id): return
     settings = await get_settings(message.chat.id)
     await message.reply(
-        f"⚙️ <b>Welcome to Inline Control Center!</b>\n\nConfigure settings for <b>{message.chat.title}</b> 👇",
+        f"⚙️ <b>Welcome to Inline Control Center!</b>\n\nConfigure settings for <b>{html.escape(message.chat.title or '')}</b> 👇",
         reply_markup=get_settings_markup(settings)
     )
 
@@ -121,7 +121,7 @@ async def toggle_settings_callback(client, query):
         await query.answer()
 
         key = query.data.replace("set_toggle_", "")
-        settings = await get_settings(query.message.chat.id)
+        settings = dict(await get_settings(query.message.chat.id))
 
         settings[key] = not settings.get(key, True)
         await save_group_settings(query.message.chat.id, key, settings[key])
@@ -215,7 +215,7 @@ async def auto_filter(client, msg, collection_type="all", settings=None):
         return
 
     key = f"{msg.chat.id}-{msg.id}"
-    BUTTONS[key] = {"query": search, "counts": {collection_type: counts_out}}
+    BUTTONS[key] = {"query": search, "counts": {act_src.lower(): counts_out}}
 
     cap, markup = get_filter_ui(search, files, total, act_src, 0, msg.chat.id, msg.from_user.id, key, next_offset, delay=300 if auto_delete else 0)
 
@@ -296,7 +296,7 @@ async def spell_check_handler(client, query):
             return await query.message.edit_text("❌ This file is no longer available. Please search again.")
 
         key = f"{query.message.chat.id}-{query.message.id}"
-        BUTTONS[key] = {"query": suggestion, "counts": {temp.SEARCH_MODE: counts_out}}
+        BUTTONS[key] = {"query": suggestion, "counts": {act_src.lower(): counts_out}}
 
         settings = await get_settings(query.message.chat.id)
 

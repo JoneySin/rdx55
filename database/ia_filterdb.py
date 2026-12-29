@@ -1246,7 +1246,7 @@ async def _send_permanent_delete_backup(doc):
 
 
 async def _move_to_recycle(source_col, docs, deleted_by=None, group_snapshot=None,
-                           group_snapshots=None):
+                           group_snapshots=None, entry_ids=None):
     """Save new bin entries without ever overwriting an earlier deleted version."""
     if not docs:
         return []
@@ -1268,6 +1268,8 @@ async def _move_to_recycle(source_col, docs, deleted_by=None, group_snapshot=Non
         })
     if not payloads:
         return []
+    if entry_ids is not None:
+        entry_ids.extend(p["_id"] for p in payloads)
     try:
         await recycle_bin.insert_many(payloads, ordered=False)
         return [p["original"]["_id"] for p in payloads]
@@ -1465,16 +1467,18 @@ async def hide_from_master(file_id, deleted_by=None, *, expected_doc=None):
         if not original:
             return False
         group_snapshot = await groups.find_one({"file_ids": file_id})
-        saved = await _move_to_recycle("master", [original], deleted_by,
+        entry_ids = []
+        saved = await _move_to_recycle("master", [original], deleted_by, entry_ids=entry_ids,
                                        group_snapshot=group_snapshot)
         if not saved:
             return False
-        await propagate_file_fields(file_id, set_fields={"master_hidden": True},
-                                    skip_collections=["master"], strict=True)
         if mcol is not None and master_doc is not None:
             result = await mcol.delete_one({"_id": file_id, "$expr": {"$eq": ["$$ROOT", {"$literal": master_doc}]}})
             if not result.deleted_count:
+                await recycle_bin.delete_one({"_id": entry_ids[0]})
                 return False
+        await propagate_file_fields(file_id, set_fields={"master_hidden": True},
+                                    skip_collections=["master"], strict=True)
         return True
     except Exception as e:
         logger.error(f"hide_from_master error: {e}")
@@ -2109,7 +2113,7 @@ async def group_tag_gids(raw_query, regex=None, limit=400):
         return _done(out)
     except Exception as e:
         logger.warning(f"group_tag_gids failed: {e}")
-        return _done([])
+        return []
 
 
 async def group_tag_or_clause(raw_query, regex=None):
@@ -2247,7 +2251,8 @@ async def get_files_by_ids(ids):
                 presence.setdefault(fid, set()).add(name)
         for d in out:
             copies = set(presence.get(d["_id"], ()))
-            copies.add(d.get("source_col") or "primary")
+            if d.get("source_col") != "master":
+                copies.add(d.get("source_col") or "primary")
             d["copies"] = sorted(copies)
     return out
 
