@@ -216,12 +216,12 @@ def build_post_editor(post=None, post_id="", err="", msg=""):
     screenshots = '\n'.join(str(s) for s in (post.get('screenshots') or []))
     tags = ', '.join(str(t) for t in (post.get('tags') or []))
     return POST_EDITOR_CSS + f'''
-    <main class="post-studio"><header class="post-studio-header"><a class="post-back back-pill-btn" href="{esc(back)}" onclick="return openBackNav(this,event)">← Back</a><div><div class="post-kicker">Content studio</div><h1>{heading}</h1><p>Organize the details, artwork and videos your audience will see.</p></div></header>
+    <main class="post-studio"><header class="post-studio-header"><a class="post-back back-pill-btn" href="{esc(back)}" onclick="return openBackNav(this,event)">← Back</a><div><div class="post-kicker">Content studio</div><h1>{heading}</h1></div></header>
     {notices}<div id="postEditorError" class="err-box" role="alert" hidden></div><form id="postEditorForm" action="{action}" method="post" enctype="multipart/form-data">{hidden}
     <div class="post-form-layout"><div>
-      <section class="post-section"><div class="post-section-heading"><span class="post-step">✦</span><div><div class="post-section-kicker">Quick start</div><h2>Add a saved group</h2><p>Choose a series or quality group to add its files with suggested labels and order. Review the category and labels before publishing.</p></div></div>
-        <label class="post-field" for="postGroupSearch">Group name or number</label><div class="post-group-tools"><input id="postGroupSearch" class="post-input" type="search" autocomplete="off" placeholder="Search groups or enter #number"><button id="postGroupBrowse" class="post-group-open" type="button">Browse</button></div>
-        <span class="post-hint">Showing up to 25 groups; refine the search if needed. Category stays as chosen.</span>
+      <section class="post-section"><div class="post-section-heading"><span class="post-step">✦</span><div><div class="post-section-kicker">Quick start</div><h2>Add a saved group</h2><p>Import videos, labels and order from a group.</p></div></div>
+        <label class="post-field" for="postGroupSearch">Group name or number</label><div class="post-group-tools"><input id="postGroupSearch" class="post-input" type="search" autocomplete="off" placeholder="Name or #ID"><button id="postGroupBrowse" class="post-group-open" type="button">Browse</button></div>
+        <span class="post-hint">Up to 25 matches. Your category stays unchanged.</span>
         <div id="postGroupResults" class="post-search-results" hidden></div><div id="postGroupFeedback" class="post-hint post-group-feedback" role="status" aria-live="polite"></div>
       </section>
       <section class="post-section"><div class="post-section-heading"><span class="post-step">01</span><div><div class="post-section-kicker">The basics</div><h2>Post details</h2><p>Make this post easy to discover.</p></div></div><div class="post-fields">

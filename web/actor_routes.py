@@ -411,12 +411,12 @@ async def create_actor_page(req):
     notices = (f'<div class="err-box">{err}</div>' if err else '') + (f'<div class="success-box">{msg}</div>' if msg else '')
     content = ACTOR_FORM_CSS + f'''
     <main class="profile-studio">
-      <header class="profile-studio-head"><a class="profile-back back-pill-btn" href="/actors" onclick="return openBackNav(this,event)">← Back</a><div><div class="profile-studio-kicker">Profile studio</div><h1>Create a profile</h1><p>Make a home for an actor, app or website.</p></div></header>
+      <header class="profile-studio-head"><a class="profile-back back-pill-btn" href="/actors" onclick="return openBackNav(this,event)">← Back</a><div><div class="profile-studio-kicker">Profile studio</div><h1>Create a profile</h1></div></header>
       {notices}
       <form action="/api/create_actor" method="post" enctype="multipart/form-data" data-profile-form>
         <div class="err-box profile-form-error" role="alert" hidden></div>
-        <section class="profile-section"><div class="profile-section-head"><div class="profile-section-kicker">Profile image</div><h2>Choose a portrait or icon</h2><p>This image appears in the directory and at the top of the profile.</p></div>
-          <div class="profile-media"><div class="profile-photo"><img id="newProfilePreview" alt="Selected profile image" hidden><span aria-hidden="true">♙</span></div>
+        <section class="profile-section"><div class="profile-section-head"><div class="profile-section-kicker">Profile image</div><h2>Portrait or icon</h2><p>Shown in the directory and on this profile.</p></div>
+          <div class="profile-media"><div class="profile-photo"><img id="newProfilePreview" alt="Selected profile image" hidden><span aria-hidden="true">◎</span></div>
           <div class="profile-media-copy"><label class="profile-field">Profile photo <input id="newProfilePhoto" class="profile-file" type="file" name="photo" accept="image/*" required></label><div class="profile-help">Select an image from your device. A portrait works best.</div></div></div>
         </section>
         {actor_form_fields()}

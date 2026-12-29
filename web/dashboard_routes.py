@@ -857,14 +857,14 @@ function openGroupModal(o){
     var edit=o.mode==='edit';
     var h='<div class="edit-modal open" id="grpModal" role="dialog" aria-modal="true" aria-label="Group editor" onclick="if(event.target===this)closeGroupModal()"><div class="em-card gm-card">'+
         '<div class="gm-heading"><div><div class="gm-eyebrow">Library groups</div><div class="gm-title">'+(GM.episodeKey?'Edit episode · '+esc(GM.episodeKey):edit?'Edit group #'+esc(GM.num):'Create a group')+'</div>'+
-        '<div class="gm-sub"><span id="gmFileCount" aria-live="polite"></span> · '+(GM.episodeKey?'Changes apply to this episode only.':'Choose how this collection should appear.')+'</div></div>'+
+        '<div class="gm-sub"><span id="gmFileCount" aria-live="polite"></span> · '+(GM.episodeKey?'Changes apply to this episode only.':'Details and artwork')+'</div></div>'+
         '<button class="gm-close" aria-label="Close group editor" onclick="closeGroupModal()">&times;</button></div>';
-    h+='<div class="gm-label">GROUP NAME</div><input class="gm-input" id="gmName" value="'+esc(o.name||'')+'" placeholder="e.g. The Last Story">';
-    h+='<div class="gm-label">ACTORS <span style="font-weight:500">(Search the actor list by name or tag)</span></div>'+
+    h+='<div class="gm-label">Group name</div><input class="gm-input" id="gmName" value="'+esc(o.name||'')+'" placeholder="e.g. The Last Story">';
+    h+='<div class="gm-label">Actors</div>'+
        '<div class="gm-chips" id="gmActorChips">'+gmChipsHtml()+'</div>'+
        '<div class="gm-actor-wrap"><input class="gm-input" id="gmActorInput" autocomplete="off" placeholder="Type an actor name, Enter to add..." oninput="gmActorSuggestDebounced()" onkeydown="gmActorKey(event)" onblur="setTimeout(gmSuggestHide,180)">'+
        '<div class="gm-suggest" id="gmActorSuggest" hidden></div></div>'+
-       '<div class="gm-label">SEARCH TAGS / CAPTION <span style="font-weight:500">(Use these keywords to find the group in search)</span></div>'+
+       '<div class="gm-label">Search tags / caption</div>'+
        '<input class="gm-input" id="gmCaption" value="'+esc(GM.caption||'')+'" placeholder="romantic, 2019, dual audio...">';
     if(!edit){
         h+='<div class="gm-label">ADD TO AN EXISTING GROUP <span style="font-weight:500">(optional)</span></div>'+
@@ -872,13 +872,13 @@ function openGroupModal(o){
            '<div id="gmGroupList"></div><div id="gmPickStatus" class="gm-note" role="status" aria-live="polite"></div>'+
            '<div id="gmPickNote" class="gm-note gm-join-note" role="region" aria-label="Destination group details" style="display:none"></div>';
     }
-    if(!GM.episodeKey)h+='<div id="gmTypeSection"><div class="gm-label">GROUP TYPE</div><fieldset class="gm-type-grid" aria-label="Group type">'+
+    if(!GM.episodeKey)h+='<div id="gmTypeSection"><div class="gm-label">Group type</div><fieldset class="gm-type-grid" aria-label="Group type">'+
        '<label><input type="radio" name="gmType" value="quality"'+(GM.type==='quality'?' checked':'')+' onchange="gmChangeType(this.value)">'+
-       '<span class="gm-type-option"><strong>🎞️ Quality versions</strong><small>Same title in different resolutions or formats.</small></span></label>'+
+       '<span class="gm-type-option"><strong>🎞️ Quality versions</strong><small>One title, multiple formats.</small></span></label>'+
        '<label><input type="radio" name="gmType" value="series"'+(GM.type==='series'?' checked':'')+' onchange="gmChangeType(this.value)">'+
-       '<span class="gm-type-option"><strong>📺 Series / episodes</strong><small>Multiple episodes, even when filenames are identical.</small></span></label></fieldset>'+
-       '<div class="gm-note">Automatic groups can be quality versions or series. Change the type anytime.</div></div>';
-    h+='<div class="gm-label">COVER IMAGE</div><div class="gm-thumbs" id="gmThumbs"></div>'+
+       '<span class="gm-type-option"><strong>📺 Series / episodes</strong><small>Organize files by episode.</small></span></label></fieldset>'+
+       '</div>';
+    h+='<div class="gm-label">Cover image</div><div class="gm-thumbs" id="gmThumbs"></div>'+
        '<input type="file" id="gmFile" accept="image/*" style="display:none" onchange="gmLocalPreview(this)">'+
        '<div id="gmCropWrap" class="cropper-container-box" style="display:none;margin-top:10px"></div>';
     h+='<div class="gm-label" id="gmMembersLabel">FILES</div><div id="gmMemberHint" class="gm-note"></div><div id="gmMembers"></div>';

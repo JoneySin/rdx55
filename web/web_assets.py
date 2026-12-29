@@ -1305,6 +1305,68 @@ NAV_MENU = (
     ("profile", "/profile", "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM6 18.5q6-7 12 0", "Profile Settings"),
 )
 
+CSS += r'''
+/* Shared studio and library editor surfaces */
+main.post-studio,#editCombinedModal{--studio:#ef4056;--wash:#612139}
+main.profile-studio{--studio:#259f90;--wash:#10504e}
+#grpModal{--studio:#9770ef;--wash:#403176}
+main:is(.profile-studio,.post-studio) :is(.profile-studio-head,.post-studio-header),
+#editCombinedModal .file-editor-head,#grpModal .gm-heading{
+ background:radial-gradient(circle at 92% 120%,transparent 45px,#ffffff10 46px 47px,transparent 48px 65px,#ffffff0d 66px 67px,transparent 68px),linear-gradient(110deg,#171923 25%,var(--wash));
+ color:white;padding:18px 20px;align-items:center;gap:14px}
+main:is(.profile-studio,.post-studio) :is(.profile-studio-head,.post-studio-header){border-radius:18px;margin-bottom:14px}
+main:is(.profile-studio,.post-studio) header h1,#editCombinedModal .file-editor-head h2,#grpModal .gm-title{color:white;font-size:clamp(19px,3vw,25px);letter-spacing:-.035em;margin:4px 0;line-height:1.2}
+main:is(.profile-studio,.post-studio) header :is(.profile-studio-kicker,.post-kicker),#editCombinedModal .file-editor-kicker,#grpModal .gm-eyebrow{color:color-mix(in srgb,var(--studio) 45%,white);letter-spacing:.14em;font-size:10px}
+main:is(.profile-studio,.post-studio) header .back-pill-btn,#grpModal .gm-close,#editCombinedModal .file-editor .em-close{color:white!important;background:#ffffff17!important;border:1px solid #ffffff40!important;border-radius:12px;min-height:40px;min-width:40px;flex-shrink:0}
+#grpModal .gm-sub{color:#e7e2fa;margin-top:3px}
+#editCombinedModal .file-editor-head{padding-right:64px}
+#grpModal .gm-card{padding:0 18px!important;max-height:calc(100dvh - 24px);border-radius:20px;overflow:auto}
+#grpModal .gm-heading{margin:0 -18px 14px}
+#grpModal .gm-label{font-size:12px;color:var(--text);letter-spacing:0;margin:14px 0 6px}
+#grpModal .gm-label span{color:var(--muted)}
+#grpModal .gm-type-option{border-radius:13px;padding:11px}
+#grpModal .gm-type-grid label:last-child{--studio:#319bd6}
+#grpModal .gm-type-grid input:checked+.gm-type-option{border-color:var(--studio);box-shadow:inset 3px 0 var(--studio);background:color-mix(in srgb,var(--studio) 12%,var(--card))}
+#grpModal .gm-thumbs{gap:9px;max-height:245px}
+#grpModal .gm-th{border-radius:12px}
+#grpModal .gm-auto:not(.on){border-style:dashed}
+#grpModal .gm-row,#editCombinedModal .file-editor-footer{position:sticky;bottom:0;z-index:5;background:var(--card);padding:12px 16px;border-top:1px solid var(--border);box-shadow:0 -6px 20px #080a1009}
+#grpModal .gm-row{margin:16px -18px 0;gap:6px}
+#grpModal .gm-row button{font-weight:700;line-height:1.2;font-family:inherit;font-size:13px;padding:10px 6px;min-height:43px;border-radius:11px}
+#grpModal .gm-row #gmSave{background:#6942cd;color:white;flex:1.3}
+#grpModal .gm-row button:nth-child(2):not(#gmSave){background:#e9243915!important;color:var(--accent);border:1px solid #e9243945}
+#grpModal .gm-card,#editCombinedModal .file-editor{scroll-padding-bottom:94px}
+main:is(.post-studio,.profile-studio) :is(.post-section,.profile-section,.post-summary),#editCombinedModal .file-editor-section{background:var(--card);border-radius:16px;border:1px solid var(--border);padding:clamp(14px,2vw,21px);box-shadow:0 5px 16px #10142606}
+main.post-studio .post-section,main.profile-studio .profile-section{margin-bottom:13px}
+main.post-studio .post-section:first-child,main.profile-studio .profile-section:first-of-type{background:linear-gradient(120deg,color-mix(in srgb,var(--studio) 8%,transparent),transparent 75%),var(--card)}
+main.post-studio .post-section:first-child{--studio:#9363ef}
+main.post-studio .post-section:nth-child(3),#editCombinedModal .file-editor-section:nth-child(2){--studio:#1fb294}
+main.post-studio .post-section:nth-child(4),main.profile-studio .profile-section:nth-of-type(2),#editCombinedModal .file-editor-group{--studio:#438dea}
+main.post-studio .post-section:nth-child(5),main.profile-studio .profile-section:nth-of-type(3){--studio:#af73e4}
+main.profile-studio .profile-section-head{border-left:4px solid var(--studio);padding-left:12px;margin-bottom:14px}
+main.profile-studio .profile-photo,main.post-studio .post-cover-preview{background:color-mix(in srgb,var(--studio) 8%,var(--bg));border:1px dashed var(--studio);border-radius:14px}
+main.profile-studio .profile-section-kicker,main.post-studio .post-section-kicker{color:color-mix(in srgb,var(--studio) 58%,var(--text));letter-spacing:.1em}
+main.post-studio .post-step,#editCombinedModal .file-editor-number{background:color-mix(in srgb,var(--studio) 16%,var(--card));color:color-mix(in srgb,var(--studio) 50%,var(--text));width:34px;height:34px;border-radius:11px}
+main.post-studio .post-section-heading,#editCombinedModal .file-editor-section-head{margin-bottom:13px}
+main.post-studio #postGroupBrowse{background:#6942cd;color:white;border:none;border-radius:11px}
+main.profile-studio .profile-file::file-selector-button{background:#087769;color:white;border:none;border-radius:10px;padding:10px 12px}
+#editCombinedModal .file-editor-content{gap:12px;padding:14px;background:var(--bg)}
+#editCombinedModal .file-editor-field:last-child{margin-bottom:0}
+#editCombinedModal .file-editor-art{padding:8px;border-radius:12px}
+#editCombinedModal .file-editor-group{margin:0;padding:18px}
+:is(main.post-studio,main.profile-studio,#editCombinedModal,#grpModal) :is(.em-input,.gm-input,.post-input,.gm-episode-input){border-radius:11px;background:var(--bg);min-height:43px;max-width:100%;font-family:inherit}
+:is(main.post-studio,main.profile-studio,#editCombinedModal,#grpModal) :is(.em-input,.gm-input,.post-input,.gm-episode-input):focus{outline:0;border-color:var(--studio);box-shadow:0 0 0 3px color-mix(in srgb,var(--studio) 17%,transparent)}
+@media(max-width:600px){
+ main:is(.profile-studio,.post-studio){padding:14px 10px 40px}
+ main:is(.profile-studio,.post-studio) :is(.profile-studio-head,.post-studio-header){padding:15px 12px;gap:10px}
+ main:is(.profile-studio,.post-studio) header .back-pill-btn{padding:8px 10px;font-size:12px}
+ #editCombinedModal .file-editor-content{padding:10px}
+ #grpModal .gm-card{padding:0 13px!important}
+ #grpModal .gm-heading,#grpModal .gm-row{margin-inline:-13px;padding-inline:13px}
+ #grpModal .gm-row button{font-size:12px}
+}
+'''
+
 _HEAD_PRE = '<!DOCTYPE html><html><head>'
 _HEAD_POST = (
     '</title><meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -1358,7 +1420,7 @@ _ADMIN_MODALS = """
     <div class="edit-modal" id="editCombinedModal" role="dialog" aria-modal="true" aria-labelledby="fileEditorTitle" onclick="if(event.target===this)closeCombinedModal()">
         <div class="em-card file-editor">
             <button class="em-close" type="button" aria-label="Close file editor" onclick="closeCombinedModal()">&#10005;</button>
-            <header class="file-editor-head"><div class="file-editor-kicker">File library / Editor</div><h2 class="em-title" id="fileEditorTitle">Edit file</h2><p>Update the details and artwork for this file.</p></header>
+            <header class="file-editor-head"><div class="file-editor-kicker">File library / Editor</div><h2 class="em-title" id="fileEditorTitle">Edit file</h2></header>
             <div class="file-editor-content">
                 <section class="file-editor-section" aria-labelledby="fileDetailsTitle">
                     <div class="file-editor-section-head"><span class="file-editor-number">01</span><div><h3 id="fileDetailsTitle">File details</h3><p>Make this file easier to find and organize.</p></div></div>
