@@ -100,9 +100,9 @@ async def actors_directory_page(req):
         applyDirLayout(grid);
         var restore=input.value.trim()||currentCat!=='all'||dirOffset;
         if(!restore) {{
-            dirViews={{text:document.getElementById('dir_initial_text').innerHTML,
-                       poster:document.getElementById('dir_initial_poster').innerHTML}};
-            grid.innerHTML=dirViews[currentMode];
+            dirViews={{text:Array.from(document.getElementById('dir_initial_text').content.children),
+                       poster:Array.from(document.getElementById('dir_initial_poster').content.children)}};
+            grid.replaceChildren(...dirViews[currentMode]);
             if(!grid.childElementCount)grid.innerHTML='<div class="empty">📇 No profiles found.</div>';
             updatePgUI();
             animateLibrary(grid);
@@ -132,11 +132,16 @@ async def actors_directory_page(req):
     }}
 
     function pickDirCat(val, lbl, e) {{ e.stopPropagation(); currentCat = val; document.getElementById('dir_cat_lbl').innerText = lbl; closeAllDirCDD(); resetDir(); searchDirectory(); }}
+    function directoryCards(html) {{
+        const template=document.createElement('template');
+        template.innerHTML=html;
+        return Array.from(template.content.children);
+    }}
     function repaintDirectory() {{
         lastMode=currentMode;
-        if(!dirViews||!dirViews[currentMode])return;
+        if(!dirViews||!dirViews[currentMode].length)return;
         var grid=document.getElementById('dir_grid_container');
-        grid.innerHTML=dirViews[currentMode];
+        grid.replaceChildren(...dirViews[currentMode]);
         applyDirLayout(grid);
         animateLibrary(grid,null,true);
     }}
@@ -175,9 +180,10 @@ async def actors_directory_page(req):
             if (!res.ok) throw new Error("HTTP " + res.status);
             var data = await res.json();
             if (myReq !== dirReqId) return;
-            dirViews={{text:data.html,poster:data.html}};
-            if(data.alternate)dirViews[data.mode==='text'?'poster':'text']=data.alternate;
-            grid.innerHTML=dirViews[currentMode];
+            const cards=directoryCards(data.html);
+            dirViews={{text:cards,poster:cards}};
+            if(data.alternate)dirViews[data.mode==='text'?'poster':'text']=directoryCards(data.alternate);
+            grid.replaceChildren(...dirViews[currentMode]);
             applyDirLayout(grid);
             animateLibrary(grid);
             hasNext = data.has_next;

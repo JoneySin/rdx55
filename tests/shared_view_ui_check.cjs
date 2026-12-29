@@ -29,15 +29,25 @@ const assert=require('node:assert/strict');
  const beforeMode=postSearches;
  await page.locator('#post_view_lbl').click();await page.locator('#post_view_menu .cdd-item').filter({hasText:'Text'}).click();
  assert.equal(await page.evaluate(()=>localStorage.getItem('ff_view_mode')),'text');
+ assert.equal(await page.locator('#post_grid_container').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length),1);
+ for(const mode of ['poster','text']){
+   await page.evaluate(value=>{
+     localStorage.setItem('ff_view_mode',value);
+     window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));
+   },mode);
+   assert.equal(await page.locator('#post_grid_container.grid-text-mode').count(),mode==='text'?1:0);
+ }
  assert.equal(postSearches,beforeMode,'post view toggle must not refetch results');
  await page.goto(base+'/actors');await page.locator('.act-text-card').waitFor();
  assert.equal((await page.locator('#dir_mode_lbl').innerText()).trim(),'📄 Text');
  const beforeDirectory=modeCalls;
+ const original=await page.locator('.act-text-card').first().elementHandle();
  for(const mode of ['poster','text','poster','text']){
    await page.locator('#dir_mode_lbl').click();
    await page.locator('#dir_mode_menu [data-val='+mode+']').click();
    await page.locator(mode==='text'?'.act-text-card':'.act-card').first().waitFor();
  }
+ assert.ok(await original.evaluate(el=>el.isConnected),'reuse current actor cards');
  assert.equal(modeCalls,beforeDirectory);
  await page.goto(base+'/actor/65ab12345678901234567890');
  assert.ok((await page.locator('#cddModeLabelActor').innerText()).includes('Text'));

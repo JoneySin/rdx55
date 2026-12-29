@@ -151,10 +151,11 @@ _JS = """<script>
     });
   }
   function setMode(value,save){
-    if(mode!==value)animateModeSwitch(grid);
+    var changed=mode!==value;
     mode=(value==='text')?'text':'poster';
     grid.classList.toggle('mode-text',mode==='text');
     grid.classList.toggle('mode-poster',mode==='poster');
+    if(changed&&grid.childElementCount)animateLibrary(grid,null,true);
     modeLabel.textContent=mode==='text'?'📄 Text':'🖼️ Poster';
     modeBtn.setAttribute('aria-label','View mode filter: '+(mode==='text'?'Text':'Poster'));
     document.querySelectorAll('#rbModeMenu .cdd-item').forEach(function(i){

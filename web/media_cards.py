@@ -107,6 +107,13 @@ var MediaView = {
     },
     media: function(fallback) { return this.get(fallback) === 'text' ? 'none' : 'tg'; },
     subscribe: function(callback) {
+        // A page restored from the back/forward cache can miss storage events.
+        window.addEventListener('pageshow', function(e) {
+            if(!e.persisted)return;
+            let mode;
+            try { mode=localStorage.getItem('ff_view_mode'); } catch (_) { return; }
+            if(mode==='text'||mode==='poster')callback(mode);
+        });
         window.addEventListener('storage', function(e) {
             if (e.key === 'ff_view_mode' && (e.newValue === 'text' || e.newValue === 'poster')) callback(e.newValue);
         });
