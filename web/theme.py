@@ -98,6 +98,9 @@ WEB_SKIN = r'''
 .sb-label{flex:1;min-width:0}
 .sb-link::after{content:"+";font-size:22px;font-weight:300;color:var(--muted)}
 .sb-link:hover{color:var(--accent)}
+#sidebar:focus{outline:none}
+.sidebar .sb-link.active{background:var(--focus-ring);box-shadow:inset 4px 0 var(--accent);border-radius:10px;padding-inline:10px}
+.sidebar .sb-link:not(:focus-visible){outline:none}
 .sb-footer{display:flex;gap:10px;padding:20px;padding-bottom:max(20px,env(safe-area-inset-bottom));border-top:1px solid var(--border)}
 .sb-logout{display:block;flex:1;padding:12px;border:1px solid var(--accent);border-radius:10px;background:var(--accent);color:#fff;font-weight:700;text-align:center;text-decoration:none;transition:background-color .18s,border-color .18s}
 .sb-logout:hover{background:var(--accent-hover);border-color:var(--accent-hover)}

@@ -394,14 +394,14 @@ function appChoiceEvent(e){
 for(const type of ['mousedown','click','keydown'])document.addEventListener(type,appChoiceEvent,true);
 function toggleThemeFixed(){var l=document.documentElement.classList.toggle('light');localStorage.setItem('theme',l?'light':'dark');}
 var sidebarPreviousFocus=null,sidebarPreviousOverflow='';
-function openSidebar(){
+function openSidebar(fromSwipe=false){
     var sidebar=document.getElementById('sidebar'),button=document.getElementById('navEdge');
     if(!sidebar||!button||sidebar.classList.contains('open'))return;
     sidebarPreviousFocus=document.activeElement;sidebarPreviousOverflow=document.body.style.overflow;
     document.body.style.overflow='hidden';sidebar.inert=false;sidebar.setAttribute('aria-hidden','false');
     button.setAttribute('aria-expanded','true');button.setAttribute('aria-label','Close navigation menu');
     sidebar.classList.add('open');button.classList.add('open');
-    var firstLink=sidebar.querySelector('.sb-link');
+    var firstLink=fromSwipe?sidebar:sidebar.querySelector('.sb-link');
     if(firstLink)firstLink.focus({preventScroll:true});
 }
 function toggleSidebar(){
@@ -443,8 +443,8 @@ document.addEventListener('DOMContentLoaded',function(){
         shade.style.removeProperty('opacity');
         if(cancel||state.open!==drawer.classList.contains('open'))return;
         const travel=state.open?-state.dx:state.dx;
-        if(travel>=Math.min(86,state.width*.3)||(travel>32&&performance.now()-state.start<230)){
-            if(state.open)closeSidebar();else openSidebar();
+        if(travel>=Math.min(65,state.width*.24)||(travel>32&&performance.now()-state.start<230)){
+            if(state.open)closeSidebar();else openSidebar(true);
         }
     }
     document.addEventListener('touchstart',function(e){
@@ -452,8 +452,8 @@ document.addEventListener('DOMContentLoaded',function(){
         if(e.touches.length!==1||e.defaultPrevented)return;
         const t=e.touches[0],open=drawer.classList.contains('open');
         if(!open){
-            if(t.clientX>Math.min(innerWidth*.38,160)||document.body.style.overflow==='hidden')return;
-            if(e.target.closest('input,textarea,select,video,button:not(#navEdge),[contenteditable],dialog,[role=dialog],.inline-player-backdrop,.cdd-menu,.cropper-container'))return;
+            if(document.body.style.overflow==='hidden'||(innerWidth>768&&t.clientX>260))return;
+            if(e.target.closest('input,textarea,select,video,button:not(#navEdge,.grp-title,.group-poster-trigger,.file-poster-trigger,.text-file-trigger),[contenteditable],dialog,[role=dialog],.inline-player-backdrop,.cdd-menu,.cropper-container'))return;
             for(let el=e.target;el&&el!==document.body;el=el.parentElement){
                 if(el.scrollWidth>el.clientWidth&&/auto|scroll/.test(getComputedStyle(el).overflowX))return;
             }
@@ -466,7 +466,7 @@ document.addEventListener('DOMContentLoaded',function(){
         const t=e.touches[0],dx=t.clientX-pan.x,dy=t.clientY-pan.y;
         if(!pan.dragging){
             if(Math.max(Math.abs(dx),Math.abs(dy))<9)return;
-            if(Math.abs(dx)<Math.abs(dy)*1.4||(pan.open?dx>0:dx<0)){finish(true);return;}
+            if(Math.abs(dx)<Math.abs(dy)*1.2||(pan.open?dx>0:dx<0)){finish(true);return;}
             pan.dragging=true;drawer.classList.add('dragging');
         }
         e.preventDefault();
@@ -1384,7 +1384,7 @@ _ADMIN_MODALS = """
     </div>
     """
 
-_NAV_SHELL = ('<div class="sidebar" id="sidebar" aria-hidden="true" inert>'
+_NAV_SHELL = ('<div class="sidebar" id="sidebar" tabindex="-1" aria-hidden="true" inert>'
     '<nav class="sb-nav" aria-label="Main navigation">{links}</nav>'
     '<div class="sb-footer"><a href="/logout" class="sb-logout"><span aria-hidden="true">🚪</span> Sign Out</a></div></div>'
     '<div class="nav-shade" aria-hidden="true" onclick="closeSidebar()"></div>'
