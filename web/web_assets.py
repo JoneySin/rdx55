@@ -460,24 +460,34 @@ document.addEventListener('DOMContentLoaded',function(){
             }
         }
         document.addEventListener('touchmove',moveDrawer,{passive:false});
-        pan={open,x:t.clientX,y:t.clientY,start:performance.now(),width:drawer.offsetWidth,dragging:false};
+        pan={open,onShade:e.target===shade,x:t.clientX,y:t.clientY,start:performance.now(),width:drawer.offsetWidth,dragging:false};
     },{passive:true});
     function moveDrawer(e){
         if(!pan)return;
-        if(e.touches.length!==1||!e.cancelable){finish(true);return;}
-        const t=e.touches[0],dx=t.clientX-pan.x,dy=t.clientY-pan.y;
+        if(e.touches.length!==1){finish(true);return;}
+        // Some mobile browsers deliver non-cancelable moves after passive touchstart.
+        // We can still track the gesture without blocking native scrolling.
+        if(trackDrawer(e.touches[0])&&e.cancelable)e.preventDefault();
+    }
+    function trackDrawer(t){
+        const dx=t.clientX-pan.x,dy=t.clientY-pan.y;
         if(!pan.dragging){
-            if(Math.max(Math.abs(dx),Math.abs(dy))<9)return;
+            if(Math.max(Math.abs(dx),Math.abs(dy))<(pan.onShade?16:9))return;
             if(Math.abs(dx)<Math.abs(dy)*1.2||(pan.open?dx>0:dx<0)){finish(true);return;}
             pan.dragging=true;drawer.classList.add('dragging');
         }
-        e.preventDefault();
         pan.dx=dx;
         const progress=Math.min(1,Math.max(0,(pan.open?1:0)+dx/pan.width));
         drawer.style.transform='translateX('+((progress-1)*100)+'%)';
         shade.style.opacity=String(progress);
+        return true;
     }
-    document.addEventListener('touchend',()=>finish(false),{passive:true});
+    document.addEventListener('touchend',function(e){
+        if(!pan)return;
+        // A quick flick may have only one move before the final coordinate.
+        if(e.changedTouches.length)trackDrawer(e.changedTouches[0]);
+        finish(false);
+    },{passive:true});
     document.addEventListener('touchcancel',()=>finish(true),{passive:true});
     window.addEventListener('pagehide',()=>{finish(true);closeSidebar();});
 });

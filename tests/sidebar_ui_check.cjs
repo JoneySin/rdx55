@@ -113,6 +113,24 @@ const assert = require('node:assert/strict');
     await swipe(35,450,215,0);assert.equal(await opened(),'true');
     await swipe(250,450,-180,0);assert.equal(await opened(),'false');
     await page.locator('#navEdge').tap();
+    await swipe(250,600,-150,36);
+    assert.equal(await opened(),'false','diagonal swipe below drawer closes it');
+    for(const moves of [[],[[176,550]]]){
+      await page.locator('#navEdge').tap();
+      await page.evaluate(moves=>{
+        const shade=document.querySelector('.nav-shade');
+        function send(type,x,y){
+          const touch=new Touch({identifier:1,target:shade,clientX:x,clientY:y});
+          shade.dispatchEvent(new TouchEvent(type,{bubbles:true,cancelable:false,
+            touches:type==='touchend'?[]:[touch],changedTouches:[touch]}));
+        }
+        send('touchstart',250,540);
+        for(const pos of moves)send('touchmove',...pos);
+        send('touchend',61,577);
+      },moves);
+      assert.equal(await opened(),'false','fast or non-cancelable swipe closes drawer');
+    }
+    await page.locator('#navEdge').tap();
     await page.touchscreen.tap(370,220);assert.equal(await opened(),'false');
     await page.setViewportSize({width: 320, height: 360});
     await page.goto(base + '/dashboard', {waitUntil: 'domcontentloaded'});

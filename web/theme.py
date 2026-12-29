@@ -99,7 +99,8 @@ WEB_SKIN = r'''
 }
 .nav-edge.open::before{background:white}
 .sidebar.dragging,.sidebar.dragging+.nav-shade{visibility:visible;transition:none}
-.sidebar,.nav-shade{touch-action:pan-y pinch-zoom}
+.sidebar{touch-action:pan-y pinch-zoom}
+.nav-shade{touch-action:pinch-zoom;overscroll-behavior:none}
 .sidebar{border-radius:0 22px 22px 0;box-shadow:12px 0 48px #0002}
 .sb-brand{display:flex;align-items:center;gap:10px;padding:18px 23px 9px;font-size:18px}
 .sb-nav{flex:0 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:4px 14px}
