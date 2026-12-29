@@ -196,6 +196,7 @@ async def ensure_indexes():
     for catalog in (actors, posts):
         await ensure(catalog, [("created_at", -1), ("_id", -1)], "catalog_recent_idx")
     await ensure(actors, [("name", "text")], "actors_name_text", default_language="none")
+    await ensure(actors, "tags", "actors_tags_idx")
     for old in ("groups_members_idx", "groups_name_idx"):
         try:
             await db["Groups"].drop_index(old)
@@ -204,6 +205,8 @@ async def ensure_indexes():
     await ensure(groups, "file_ids", "qg_file_ids_idx")
     await ensure(groups, "auto_keys", "qg_autokeys_idx")
     await ensure(groups, "name", "qg_name_idx")
+    await ensure(groups, "actors", "qg_actors_idx")
+    await ensure(groups, "episode_meta.actors", "qg_ep_actors_idx")
     await ensure(groups, [("name", "text"), ("files.name", "text")], "qg_text_idx", default_language="none")
     await ensure(groups, [("updated_at", -1), ("_id", -1)], "qg_recent_idx")
     await ensure(groups, GROUP_LIBRARY_ORDER, "qg_library_order_idx")
@@ -767,13 +770,13 @@ async def propagate_file_edit(file_id, *, name=None, caption=None,
 ALLOWED_SHORT = {"hd", "4k", "3d", "8k", "5.1", "7.1", "kg", "rr", "uhd", "hevc", "x265", "x264"}
 
 def _build_regex(query: str):
-    query = query.strip()
+    query = " ".join(query.strip().split())
     if not query: return None
     q_lower = query.lower()
 
     if len(query) < 2 or (len(query) == 2 and q_lower not in ALLOWED_SHORT): return None
     if ' ' not in query: raw = r'(\b|[\.\+\-_])' + re.escape(query) + r'(\b|[\.\+\-_])'
-    else: raw = re.escape(query).replace(r'\ ', r'.*[\s\.\+\-_]')
+    else: raw = re.escape(query).replace(r'\ ', r'.*?[\s\.\+\-_]+')
 
     try: return re.compile(raw, flags=re.IGNORECASE)
     except Exception: return re.compile(re.escape(query), flags=re.IGNORECASE)
@@ -865,7 +868,14 @@ async def _search(col, raw_query: str, regex, offset: int, limit: int, lang=None
         docs = await cursor.to_list(length=limit)
         if docs:
             _tag_docs(docs, col_name)
-            count = 0 if bypass_count else (cached_total if cached_total is not None else await col.count_documents(flt))
+            if bypass_count:
+                count = 0
+            elif cached_total is not None:
+                count = cached_total
+            elif offset == 0 and len(docs) < limit:
+                count = len(docs)
+            else:
+                count = await col.count_documents(flt)
             return docs, count
         if offset and await col.find(flt, {"_id": 1}).limit(1).to_list(length=1):
             return [], 0
@@ -879,7 +889,14 @@ async def _search(col, raw_query: str, regex, offset: int, limit: int, lang=None
     docs = await cursor.to_list(length=limit)
     _tag_docs(docs, col_name)
 
-    count = 0 if bypass_count else ((cached_total if cached_total is not None else await col.count_documents(flt)) if docs else 0)
+    if bypass_count or not docs:
+        count = 0
+    elif cached_total is not None:
+        count = cached_total
+    elif offset == 0 and len(docs) < limit:
+        count = len(docs)
+    else:
+        count = await col.count_documents(flt)
     return docs, count
 
 async def get_search_results(query, max_results, offset=0, lang=None, collection_type="primary", bypass_count=False, cached_counts=None, counts_out=None, exclude_grouped=False, grouped_only=False):
@@ -2039,11 +2056,15 @@ GROUP_PROJECTION = {"name": 1, "num": 1, "file_ids": 1, "files": 1, "auto_create
 
 _GROUP_ID_QUERY = re.compile(r"^(?:\s*#\d+\s*[,;]?\s*)+$")
 
-_GROUP_TAG_CACHE = {}
+_GROUP_TAG_CACHE = LRU(500)
 _GROUP_TAG_CACHE_TTL = 300
+_GROUP_TAG_PENDING = {}
+_GROUP_TAG_EPOCH = 0
 
 
 def invalidate_group_tag_cache():
+    global _GROUP_TAG_EPOCH
+    _GROUP_TAG_EPOCH += 1
     _GROUP_TAG_CACHE.clear()
 
 
@@ -2051,72 +2072,92 @@ async def group_tag_gids(raw_query, regex=None, limit=400):
     raw = str(raw_query or "").strip()
     if not raw:
         return []
-    cache_key = raw.lower()
+    cache_key = (raw.lower(), limit)
     now = time.time()
     hit = _GROUP_TAG_CACHE.get(cache_key)
     if hit and hit[0] > now:
         return list(hit[1])
 
-    def _done(out):
-        if len(_GROUP_TAG_CACHE) > 500:
-            _GROUP_TAG_CACHE.clear()
-        _GROUP_TAG_CACHE[cache_key] = (now + _GROUP_TAG_CACHE_TTL, out)
-        return list(out)
+    task = _GROUP_TAG_PENDING.get(cache_key)
+    if task is None:
+        epoch = _GROUP_TAG_EPOCH
 
-    try:
-        if _GROUP_ID_QUERY.match(raw):
-            out, seen = [], set()
-            for num_s in re.findall(r"#(\d+)", raw):
-                try:
-                    n = int(num_s)
-                except ValueError:
-                    continue
-                d = await groups.find_one({"$or": [{"num": n}, {"_id": str(n)}]}, {"_id": 1})
-                gid = str((d or {}).get("_id") or "")
-                if gid and gid not in seen:
-                    seen.add(gid)
-                    out.append(gid)
-            return _done(out)
-        if regex is None:
-            regex = _build_regex(raw)
-        if not regex:
-            return []
-        out, seen = [], set()
-
-        def _add(doc):
-            gid = str(doc.get("_id") or "")
-            if gid and gid not in seen:
-                seen.add(gid)
-                out.append(gid)
-
-        async def direct_tags():
-            cur = groups.find({"$or": [{"caption": regex}, {"actors": regex}, {"episode_meta.caption": regex}, {"episode_meta.actors": regex}]}, {"_id": 1})
-            return await cur.to_list(length=limit)
-
-        async def actor_tags():
+        async def _compute():
             try:
-                acur = actors.find({"$or": [{"name": regex}, {"tags": regex}]}, {"name": 1})
-                names = [a.get("name") for a in await acur.to_list(length=200) if a.get("name")]
-                if names:
-                    ecur = groups.find({"$or": [{"actors": {"$in": names}}, {"episode_meta.actors": {"$in": names}}]}, {"_id": 1})
-                    return await ecur.to_list(length=limit)
-            except Exception as exc:
-                logger.debug(f"group_tag_gids actor expansion failed: {exc}")
-            return []
+                if _GROUP_ID_QUERY.match(raw):
+                    out, seen = [], set()
+                    for num_s in re.findall(r"#(\d+)", raw):
+                        try:
+                            n = int(num_s)
+                        except ValueError:
+                            continue
+                        d = await groups.find_one({"$or": [{"num": n}, {"_id": str(n)}]}, {"_id": 1})
+                        gid = str((d or {}).get("_id") or "")
+                        if gid and gid not in seen:
+                            seen.add(gid)
+                            out.append(gid)
+                    if epoch == _GROUP_TAG_EPOCH:
+                        _GROUP_TAG_CACHE[cache_key] = (time.time() + _GROUP_TAG_CACHE_TTL, out)
+                    return out
+                rx = _build_regex(raw) if regex is None else regex
+                if not rx:
+                    return []
+                out, seen = [], set()
 
-        # Independent direct-tag and actor lookups can run together. Preserve
-        # direct matches first and keep actor lookup failures non-fatal.
-        direct, expanded = await asyncio.gather(direct_tags(), actor_tags(), return_exceptions=True)
-        if isinstance(direct, BaseException):
-            raise direct
-        if isinstance(expanded, BaseException):
-            raise expanded
-        for d in direct + expanded:
-            _add(d)
-        return _done(out)
-    except Exception as e:
-        logger.warning(f"group_tag_gids failed: {e}")
-        return []
+                def _add(doc):
+                    gid = str(doc.get("_id") or "")
+                    if gid and gid not in seen:
+                        seen.add(gid)
+                        out.append(gid)
+
+                async def direct_tags():
+                    cur = groups.find({"$or": [{"caption": rx}, {"actors": rx}, {"episode_meta.caption": rx}, {"episode_meta.actors": rx}]}, {"_id": 1})
+                    return await cur.to_list(length=limit)
+
+                async def actor_tags():
+                    try:
+                        names = []
+                        strict = _strict_text_query(raw)
+                        if strict:
+                            try:
+                                tcur = actors.find({"$text": {"$search": strict}}, {"name": 1})
+                                names = [a.get("name") for a in await tcur.to_list(length=200) if a.get("name")]
+                            except Exception:
+                                names = []
+                        if not names:
+                            acur = actors.find({"$or": [{"name": rx}, {"tags": rx}]}, {"name": 1})
+                            names = [a.get("name") for a in await acur.to_list(length=200) if a.get("name")]
+                        if names:
+                            ecur = groups.find({"$or": [{"actors": {"$in": names}}, {"episode_meta.actors": {"$in": names}}]}, {"_id": 1})
+                            return await ecur.to_list(length=limit)
+                    except Exception as exc:
+                        logger.debug(f"group_tag_gids actor expansion failed: {exc}")
+                    return []
+
+                # Independent direct-tag and actor lookups can run together. Preserve
+                # direct matches first and keep actor lookup failures non-fatal.
+                direct, expanded = await asyncio.gather(direct_tags(), actor_tags(), return_exceptions=True)
+                if isinstance(direct, BaseException):
+                    raise direct
+                if isinstance(expanded, BaseException):
+                    raise expanded
+                for d in direct + expanded:
+                    _add(d)
+                if epoch == _GROUP_TAG_EPOCH:
+                    _GROUP_TAG_CACHE[cache_key] = (time.time() + _GROUP_TAG_CACHE_TTL, out)
+                return out
+            except Exception as e:
+                logger.warning(f"group_tag_gids failed: {e}")
+                return []
+            finally:
+                if _GROUP_TAG_PENDING.get(cache_key) is task:
+                    _GROUP_TAG_PENDING.pop(cache_key, None)
+
+        task = asyncio.create_task(_compute())
+        _GROUP_TAG_PENDING[cache_key] = task
+        task.add_done_callback(lambda done: None if done.cancelled() else done.exception())
+
+    return list(await asyncio.shield(task))
 
 
 async def group_tag_or_clause(raw_query, regex=None):

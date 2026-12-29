@@ -1264,6 +1264,7 @@ function searchFailure(message,offset){
     document.getElementById('pgInfo').textContent='Page '+curPage;
     nextOff='';
 }
+var _dashSearchCache=new Map(),_DASH_CACHE_TTL=25000;
 async function doSearch(o,allowEmpty,fresh){
     if(typeof closeGroupPreview==='function')closeGroupPreview(false);
     
@@ -1273,42 +1274,62 @@ async function doSearch(o,allowEmpty,fresh){
     clearTimeout(qLiveTimer);
     var url='/api/search?q='+encodeURIComponent(q)+'&offset='+encodeURIComponent(o)+'&col='+curCol+'&mode=tg&group=1&gf='+curGF+(fresh?'&fresh=1':'');
     if(!fresh&&activeSearch&&activeSearch.url===url)return;
+    if(fresh)_dashSearchCache.clear();
     curOff=o;if(o===0){curPage=1;offHist=[];pageGroups={};}
     if(q){sessionStorage.setItem('ff_dash_q',q);}else{sessionStorage.removeItem('ff_dash_q');}
 
     var myReq=++searchReqId;
-    document.getElementById('results').setAttribute('aria-busy','true');
     var resDiv=document.getElementById('results');
     var qWrap=document.getElementById('qWrap');
-    var loadTimer=setTimeout(function(){
-        if(myReq!==searchReqId)return;
-        if(qWrap)qWrap.classList.add('loading');
-    },150);
+    var cached=!fresh&&q?_dashSearchCache.get(url):null;
+    var useCache=cached&&Date.now()-cached.ts<_DASH_CACHE_TTL;
+    var controller=null,loadTimer=null;
+    if(useCache){
+        var oldPref=nextPagePrefetch;nextPagePrefetch=null;
+        if(oldPref&&oldPref.controller)oldPref.controller.abort();
+        if(activeSearch){activeSearch.abort();activeSearch=null;}
+        resDiv.setAttribute('aria-busy','false');
+        if(qWrap)qWrap.classList.remove('loading');
+    }else{
+        resDiv.setAttribute('aria-busy','true');
+        loadTimer=setTimeout(function(){
+            if(myReq!==searchReqId)return;
+            if(qWrap)qWrap.classList.add('loading');
+        },150);
+    }
 
     try{
-        var pref=nextPagePrefetch;nextPagePrefetch=null;
-        if(activeSearch)activeSearch.abort();
-        var reuse=!fresh&&pref&&pref.request&&pref.url===url&&Date.now()-pref.started<5000;
-        if(pref&&pref.controller&&!reuse)pref.controller.abort();
-        var controller=reuse?pref.controller:new AbortController();
-        controller.url=url;activeSearch=controller;
-        var fetchPage=function(){return fetch(url,{cache:'no-store',signal:controller.signal});};
-        var r=reuse?await pref.request.catch(function(err){
-            if(controller.signal.aborted)throw err;
-            return fetchPage();
-        }):await fetchPage();
-        if(myReq!==searchReqId)return;
         var d=null;
-        try{d=await r.json();}catch(parseErr){d=null;}
-        if(myReq!==searchReqId)return;
-        // A normal edit keeps its page. Only discard a cursor rejected by the server.
-        if(r.status===400&&/^g[12]_/.test(o)&&d&&/expired pagination cursor/i.test(d.error||'')){
-            showToast('Page expired. Showing the first page.','error');
-            return doSearch(0,true,true);
-        }
-        if(!r.ok||!d||d.error||!Array.isArray(d.results)){
-            searchFailure(d&&d.error||('Could not load files (HTTP '+r.status+').'),o);
-            return;
+        if(useCache){
+            d=cached.data;
+        }else{
+            var pref=nextPagePrefetch;nextPagePrefetch=null;
+            if(activeSearch)activeSearch.abort();
+            var reuse=!fresh&&pref&&pref.request&&pref.url===url&&Date.now()-pref.started<5000;
+            if(pref&&pref.controller&&!reuse)pref.controller.abort();
+            controller=reuse?pref.controller:new AbortController();
+            controller.url=url;activeSearch=controller;
+            var fetchPage=function(){return fetch(url,{cache:'no-store',signal:controller.signal});};
+            var r=reuse?await pref.request.catch(function(err){
+                if(controller.signal.aborted)throw err;
+                return fetchPage();
+            }):await fetchPage();
+            if(myReq!==searchReqId)return;
+            try{d=await r.json();}catch(parseErr){d=null;}
+            if(myReq!==searchReqId)return;
+            // A normal edit keeps its page. Only discard a cursor rejected by the server.
+            if(r.status===400&&/^g[12]_/.test(o)&&d&&/expired pagination cursor/i.test(d.error||'')){
+                showToast('Page expired. Showing the first page.','error');
+                return doSearch(0,true,true);
+            }
+            if(!r.ok||!d||d.error||!Array.isArray(d.results)){
+                searchFailure(d&&d.error||('Could not load files (HTTP '+r.status+').'),o);
+                return;
+            }
+            if(q){
+                _dashSearchCache.set(url,{ts:Date.now(),data:d});
+                if(_dashSearchCache.size>30)_dashSearchCache.delete(_dashSearchCache.keys().next().value);
+            }
         }
         // Selection stores its own file objects across pages. Discard old render data.
         FILE_DATA=Object.create(null);GROUP_DATA=Object.create(null);
@@ -1419,7 +1440,7 @@ document.addEventListener('DOMContentLoaded',function(){
                 doSearch(0,true);
                 return;
             }
-            qLiveTimer=setTimeout(function(){doSearch(0);},150);
+            qLiveTimer=setTimeout(function(){doSearch(0);},250);
         });
         q.addEventListener('keydown',function(e){if(e.key==='Enter'){clearTimeout(qLiveTimer);doSearch(0);}});
     }

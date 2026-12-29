@@ -7,12 +7,12 @@ from bson.objectid import ObjectId
 from pymongo.errors import DuplicateKeyError
 from utils import temp
 from info import MEDIA_STORAGE_CHANNEL
-from database.ia_filterdb import posts as posts_col
+from database.ia_filterdb import posts as posts_col, _strict_text_query
 from web.web_assets import build_page, get_auth, fast_json, DIRECTORY_CSS, DEFAULT_CATALOG_MODE
 from web.post_editor import build_post_editor, post_image_src
 from web.catalog_cards import render_catalog_card
 from web.search_api import catalog_image
-from web.catalog_search import CATALOG_PAGE_SIZE, catalog_page
+from web.catalog_search import CATALOG_PAGE_SIZE, catalog_page, parse_catalog_offset
 from web import search_api
 from web.grouping import group_type, order_series
 
@@ -677,22 +677,44 @@ async def api_posts_search(req):
     category = req.query.get("category", "All").strip()
 
     offset = req.query.get("offset", 0)
+    parsed_offset = parse_catalog_offset(offset)
 
-    query = {}
-    if q:
-        safe_q = re.escape(q)
-        query["$or"] = [{"title": {"$regex": safe_q, "$options": "i"}}, {"tags": {"$regex": safe_q, "$options": "i"}}]
-
+    base_query = {}
     if category == "__needs_details" and role == 'admin':
-        query["$and"] = [{"$or": [{"category": {"$in": ["", None, "Uncategorized"]}},
-                                  {"description": {"$in": ["", None]}}]}]
+        base_query["$and"] = [{"$or": [{"category": {"$in": ["", None, "Uncategorized"]}},
+                                       {"description": {"$in": ["", None]}}]}]
     elif category == "Uncategorized":
-        query["category"] = {"$in": ["", None, "Uncategorized"]}
+        base_query["category"] = {"$in": ["", None, "Uncategorized"]}
     elif category and category != "All":
-        query["category"] = category
+        base_query["category"] = category
 
+    docs, has_next = [], False
     try:
-        docs, has_next = await catalog_page(posts_col, query, offset)
+        if q:
+            strict = _strict_text_query(q)
+            if strict:
+                text_query = {**base_query, "$text": {"$search": strict}}
+                try:
+                    docs, has_next = await catalog_page(
+                        posts_col, text_query, parsed_offset,
+                        sort=[("score", {"$meta": "textScore"}), ("_id", -1)],
+                        projection={"title": 1, "category": 1, "cover_image": 1,
+                                    "score": {"$meta": "textScore"}},
+                    )
+                    if docs or (parsed_offset and await posts_col.find(text_query, {"_id": 1}).limit(1).to_list(length=1)):
+                        pass
+                    else:
+                        docs = None
+                except Exception:
+                    docs = None
+            else:
+                docs = None
+            if docs is None:
+                safe_q = re.escape(q)
+                regex_query = {**base_query, "$or": [{"title": {"$regex": safe_q, "$options": "i"}}, {"tags": {"$regex": safe_q, "$options": "i"}}]}
+                docs, has_next = await catalog_page(posts_col, regex_query, parsed_offset)
+        else:
+            docs, has_next = await catalog_page(posts_col, base_query, parsed_offset)
     except Exception:
         return web.json_response({"error": "Post search temporarily unavailable."}, status=503, dumps=fast_json)
 

@@ -1332,7 +1332,7 @@ async def _finalize(results_list, want_group, gf="all", mode=DEFAULT_MEDIA_MODE,
     return out
 
 
-_GH_CACHE = {}
+_GH_CACHE = LRU(300)
 _GH_TTL = 60
 
 
@@ -1361,8 +1361,6 @@ async def _group_hits(q):
     except Exception as e:
         logger.warning(f"group hits via member files failed: {e}")
     if epoch == _SEARCH_CACHE_EPOCH:
-        if len(_GH_CACHE) > 300:
-            _GH_CACHE.clear()
         _GH_CACHE[key] = (now + _GH_TTL, gs)
     return gs
 
@@ -1727,7 +1725,36 @@ async def _group_records_query(q, first=None, limit=0):
         if is_group_id_query(q):
             return {'_id': {'$in': await group_tag_gids(q)}}, projection, sorting
         regex = _build_regex(q)
-        tag_ids = await group_tag_gids(q, regex)
+        strict = _strict_text_query(q)
+        text_query = {'$text': {'$search': strict}} if strict else None
+
+        text_plan = (text_query, {**GROUP_PROJECTION, 'score': {'$meta': 'textScore'}},
+                     [('score', {'$meta': 'textScore'}), ('_id', -1)]) if text_query else None
+
+        async def check_text():
+            if not text_plan:
+                return None
+            try:
+                if first is None:
+                    return (await groups.find(text_query, {'_id': 1}).limit(1).to_list(length=1), False)
+                return await _group_records_page(q, 0, limit, text_plan)
+            except Exception as exc:
+                logger.warning(f'group text search unavailable: {exc}')
+                return None
+
+        # Run indexed $text query and tag lookup concurrently instead of serially.
+        text_res, tag_ids = await asyncio.gather(check_text(), group_tag_gids(q, regex))
+        if text_res and text_res[0]:
+            if not tag_ids:
+                if first is not None:
+                    first.append(text_res)
+                return text_plan
+            union = {'$or': [text_query, {'_id': {'$in': tag_ids}}]}
+            try:
+                if await matches((union, projection, sorting)):
+                    return union, projection, sorting
+            except Exception as exc:
+                logger.warning(f'group text+tag union unavailable, using regex: {exc}')
         clauses = []
         if regex:
             clauses.append({'$or': [{'name': regex}, {'files.name': regex},
@@ -1742,16 +1769,6 @@ async def _group_records_query(q, first=None, limit=0):
                 hit = True
             if hit:
                 return union, projection, sorting
-        strict = _strict_text_query(q)
-        text_query = {'$text': {'$search': strict}} if strict else None
-        if text_query:
-            try:
-                plan = (text_query, {**GROUP_PROJECTION, 'score': {'$meta': 'textScore'}},
-                        [('score', {'$meta': 'textScore'}), ('_id', -1)])
-                if await matches(plan):
-                    return plan
-            except Exception as exc:
-                logger.warning(f'group text search unavailable: {exc}')
         return None, projection, sorting
     return query, projection, sorting
 
@@ -1984,8 +2001,14 @@ async def api_search(req):
             if _PREFETCH_NEXT_PAGE and cached["next_offset"]:
                 asyncio.create_task(bg_prefetch_worker(tg_id, q, col, mode, cached["next_offset"], lim))
 
+            if "finalized" in cached:
+                finalized = list(cached["finalized"])
+            else:
+                finalized = await _finalize(cached["results"], want_group, gf, mode)
+                cached["finalized"] = finalized
+
             return web.json_response({
-                "results": await _finalize(cached["results"], want_group, gf, mode),
+                "results": finalized,
                 "total": off + len(cached["results"]) + (1 if cached["next_offset"] else 0),
                 "next_offset": cached["next_offset"],
                 "is_admin": role == "admin"
@@ -2008,16 +2031,18 @@ async def api_search(req):
         asyncio.create_task(bg_prefetch_worker(tg_id, q, col, mode, next_offset, lim))
 
     results_list = _build_results_list(all_m, mode)
+    finalized = await _finalize(results_list, want_group, gf, mode)
 
     if off == 0 and results_list and cache_epoch == _SEARCH_CACHE_EPOCH:
         TRENDING_CACHE[trend_key] = {
             "results": results_list,
+            "finalized": finalized,
             "next_offset": next_offset,
             "expiry": time.time() + TRENDING_CACHE_TTL
         }
 
     return fast_json_response({
-        "results": await _finalize(results_list, want_group, gf, mode),
+        "results": finalized,
         "total": off + len(results_list) + (1 if has_more else 0),
         "next_offset": next_offset,
         "is_admin": role == "admin",

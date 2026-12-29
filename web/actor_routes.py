@@ -4,12 +4,12 @@ from aiohttp import web
 from bson.objectid import ObjectId
 from utils import temp
 from info import MAX_WEB_RESULTS, MEDIA_STORAGE_CHANNEL
-from database.ia_filterdb import actors, delete_actor_profile, delete_gallery_image_by_index
+from database.ia_filterdb import actors, delete_actor_profile, delete_gallery_image_by_index, _strict_text_query
 from web.web_assets import build_page, get_auth, fast_json, DIRECTORY_CSS, DIRECTORY_FILTER_CSS, DEFAULT_CATALOG_MODE, DEFAULT_MEDIA_MODE, render_category_picker
 from web.search_api import catalog_image, actor_search_page, _invalidate_search_caches, _GroupCursorLimitError, _GroupCursorStorageError
 from web.dashboard_routes import SEARCH_PANEL_CSS, GROUP_CARD_CSS, GROUP_ENGINE_JS
 from web.catalog_cards import render_catalog_card
-from web.catalog_search import CATALOG_PAGE_SIZE, catalog_page
+from web.catalog_search import CATALOG_PAGE_SIZE, catalog_page, parse_catalog_offset
 
 actor_routes = web.RouteTableDef()
 
@@ -228,15 +228,38 @@ async def api_directory_search(req):
     cat = req.query.get("cat", "all")
     mode = req.query.get("mode", DEFAULT_CATALOG_MODE)
     offset = req.query.get("offset", 0)
+    parsed_offset = parse_catalog_offset(offset)
 
-    query = {}
-    if cat != "all": query["category"] = cat
-    if q:
-        safe_q = re.escape(q)
-        query["name"] = {"$regex": safe_q, "$options": "i"}
+    base_query = {}
+    if cat != "all": base_query["category"] = cat
 
+    docs, has_next = [], False
     try:
-        docs, has_next = await catalog_page(actors, query, offset)
+        if q:
+            strict = _strict_text_query(q)
+            if strict:
+                text_query = {**base_query, "$text": {"$search": strict}}
+                try:
+                    docs, has_next = await catalog_page(
+                        actors, text_query, parsed_offset,
+                        sort=[("score", {"$meta": "textScore"}), ("_id", -1)],
+                        projection={"name": 1, "category": 1, "photo_revision": 1,
+                                    "photo_updated_at": 1, "created_at": 1,
+                                    "score": {"$meta": "textScore"}},
+                    )
+                    if docs or (parsed_offset and await actors.find(text_query, {"_id": 1}).limit(1).to_list(length=1)):
+                        pass
+                    else:
+                        docs = None
+                except Exception:
+                    docs = None
+            else:
+                docs = None
+            if docs is None:
+                safe_q = re.escape(q)
+                docs, has_next = await catalog_page(actors, {**base_query, "name": {"$regex": safe_q, "$options": "i"}}, parsed_offset)
+        else:
+            docs, has_next = await catalog_page(actors, base_query, parsed_offset)
     except Exception:
         return web.json_response({"error": "Profile search temporarily unavailable."}, status=503, dumps=fast_json)
 
