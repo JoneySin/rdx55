@@ -20,7 +20,7 @@ from database.ia_filterdb import (
 from utils import get_size, get_duration_str
 from web.grouping import duration_seconds
 from web.web_assets import (
-    DIRECTORY_FILTER_CSS, DEFAULT_CATALOG_MODE,
+    DIRECTORY_FILTER_CSS, DEFAULT_CATALOG_MODE, section_title,
     build_page,
     fast_json,
     get_auth,
@@ -32,8 +32,6 @@ _CSS = """<style>
 .rb-page{max-width:1400px;margin:0 auto;padding:34px 4% 70px;color:var(--text)}
 .rb-page *{box-sizing:border-box}
 .rb-head{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;margin-bottom:22px}
-.rb-eyebrow{font-size:10px;font-weight:900;letter-spacing:1.5px;text-transform:uppercase;color:var(--accent);margin-bottom:7px}
-.rb-title{font-size:clamp(28px,4vw,40px);line-height:1.05;letter-spacing:-1.2px;margin:0 0 7px}
 .rb-sub{font-size:13px;line-height:1.55;color:var(--muted);max-width:680px;margin:0}
 .rb-headside{display:flex;align-items:center;gap:9px;flex-wrap:wrap;justify-content:flex-end}
 .rb-count{font-size:12px;font-weight:800;color:var(--muted);background:var(--bg3);border:1px solid var(--border);padding:8px 12px;border-radius:999px;white-space:nowrap}
@@ -462,10 +460,8 @@ def _page_body():
         DIRECTORY_FILTER_CSS
         + _CSS
         + '<main class="rb-page">'
-        '<header class="rb-head"><div><div class="rb-eyebrow">Admin workspace</div>'
-        '<h1 class="rb-title">Recycle Bin</h1>'
-        '<p class="rb-sub">Choose Delete to find active files and move them to the Recycle Bin. '
-        'Choose Recycle Bin to restore entries or delete them permanently.</p></div>'
+        '<header class="rb-head"><div>' + section_title("recycle") +
+        '<p class="rb-sub">Restore or permanently delete files here. Choose Delete to move active files to the bin.</p></div>'
         '<div class="rb-headside"><span class="rb-count" id="rbCount">Loading…</span>'
         '<a class="rb-back back-pill-btn" href="/dashboard" onclick="return openBackNav(this,event)">← Back</a></div></header>'
         '<div class="rb-toolbar"><input class="rb-search" id="rbSearch" type="search" '

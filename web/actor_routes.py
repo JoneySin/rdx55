@@ -5,11 +5,11 @@ from bson.objectid import ObjectId
 from utils import temp
 from info import MAX_WEB_RESULTS, MEDIA_STORAGE_CHANNEL
 from database.ia_filterdb import actors, delete_actor_profile, delete_gallery_image_by_index
-from web.web_assets import build_page, get_auth, fast_json, DIRECTORY_CSS, DIRECTORY_FILTER_CSS, DEFAULT_CATALOG_MODE, DEFAULT_MEDIA_MODE, render_category_picker
+from web.web_assets import build_page, get_auth, fast_json, DIRECTORY_FILTER_CSS, DEFAULT_CATALOG_MODE, DEFAULT_MEDIA_MODE, render_category_picker
 from web.search_api import catalog_image, actor_search_page, _invalidate_search_caches, _GroupCursorLimitError, _GroupCursorStorageError
-from web.dashboard_routes import SEARCH_PANEL_CSS, GROUP_CARD_CSS, GROUP_ENGINE_JS
-from web.catalog_cards import render_catalog_card
-from web.catalog_search import CATALOG_PAGE_SIZE, catalog_page
+from web.library_components import SEARCH_PANEL_CSS, GROUP_CARD_CSS, GROUP_ENGINE_JS
+from web.catalog_search import catalog_page
+from web.catalog_page import catalog_response, render_catalog
 
 actor_routes = web.RouteTableDef()
 
@@ -18,201 +18,7 @@ async def actors_directory_page(req):
     role, tg_id = await get_auth(req)
     if not role: return web.HTTPFound('/login')
 
-    all_actors, has_next_init = await catalog_page(actors, {})
-
-    admin_btn = '''<button onclick="window.location.href='/admin/create_actor'" style="background:var(--accent); color:#fff; border:none; padding:10px 15px; border-radius:8px; font-weight:800; cursor:pointer; font-size:13px; flex:1; min-width:130px; box-shadow:0 4px 15px rgba(229,9,20,0.3); transition:0.2s;">➕ Create Profile</button>''' if role == 'admin' else ""
-
-    search_ui = f'''
-    {DIRECTORY_CSS}
-
-    <div class="search-box">
-        <div class="s-row-1" id="dirSearchRow">
-            <input type="text" id="dir_q" class="s-input" placeholder="Search...">
-            <span class="s-spinner" id="dirSpinner"></span>
-        </div>
-        <div class="s-row-2">
-            <div class="cdd-wrap" onclick="toggleDirCDD('cat', event)">
-                <span id="dir_cat_lbl">All</span> <span class="cdd-arrow" aria-hidden="true">▼</span>
-                <div class="cdd-menu" id="dir_cat_menu">
-                    <div class="cdd-item" data-val="all" onclick="pickDirCat('all', 'All', event)">All</div>
-                    <div class="cdd-item" data-val="actor" onclick="pickDirCat('actor', '🎭 Actor', event)">🎭 Actor</div>
-                    <div class="cdd-item" data-val="app" onclick="pickDirCat('app', '📱 App', event)">📱 App</div>
-                    <div class="cdd-item" data-val="website" onclick="pickDirCat('website', '🌐 Website', event)">🌐 Website</div>
-                </div>
-            </div>
-            <div class="cdd-wrap" onclick="toggleDirCDD('mode', event)">
-                <span id="dir_mode_lbl"></span> <span class="cdd-arrow" aria-hidden="true">▼</span>
-                <div class="cdd-menu" id="dir_mode_menu">
-                    <div class="cdd-item" data-val="poster" onclick="pickDirMode('poster', '🖼️ Poster', event)">🖼️ Poster</div>
-                    <div class="cdd-item" data-val="text" onclick="pickDirMode('text', '📄 Text', event)">📄 Text</div>
-                </div>
-            </div>
-            {admin_btn}
-        </div>
-    </div>
-    '''
-
-    # Inert templates keep the unselected layout and its images out of the live grid.
-    templates = ''.join(
-        f'<template id="dir_initial_{mode}">'
-        + ''.join(render_catalog_card(actor, 'actor', mode) for actor in all_actors)
-        + '</template>'
-        for mode in ('poster', 'text')
-    )
-    initial_grid = f'<div id="dir_grid_container" class="dir-grid"></div>{templates}'
-
-    has_nxt_str = "true" if has_next_init else "false"
-
-    js_logic = f'''
-    <div class="pg-bar" id="dir_pg_box" style="display:none;">
-        <button class="pg-btn" id="dir_pBtn" onclick="prevDir()" disabled>Previous</button>
-        <span class="pg-info" id="dir_pgInfo">Page 1</span>
-        <button class="pg-btn" id="dir_nBtn" onclick="nextDir()">Next</button>
-    </div>
-
-    <script>
-    var dirOffset = 0; var dirLimit = {CATALOG_PAGE_SIZE}; var dirPage = 1;
-    var hasNext = {has_nxt_str};
-    var currentCat = 'all'; var currentMode = MediaView.get('{DEFAULT_CATALOG_MODE}');
-    var lastQ = "", lastCat = "all", lastMode = currentMode, lastOffset = 0;
-    var dirViews=null;
-    var dirReqId = 0, catalogController=null;
-    
-    function applyDirLayout(grid) {{
-        grid.style.display = currentMode === 'text' ? 'flex' : 'grid';
-        grid.style.flexDirection = currentMode === 'text' ? 'column' : '';
-        grid.style.gap = currentMode === 'text' ? '10px' : '';
-    }}
-
-    // The controls and templates above are already parsed.
-    (function initDirectory() {{
-        var grid=document.getElementById('dir_grid_container');
-        var input=document.getElementById('dir_q');
-        if(sessionStorage.getItem('ff_dir_state')) {{
-            input.value=sessionStorage.getItem('ff_dir_q')||'';
-            currentCat=sessionStorage.getItem('ff_dir_cat')||'all';
-            dirOffset=Number(sessionStorage.getItem('ff_dir_off'))||0;
-            dirPage=Number(sessionStorage.getItem('ff_dir_page'))||1;
-        }}
-        const catMap = {{'all':'All', 'actor':'🎭 Actor', 'app':'📱 App', 'website':'🌐 Website'}};
-        document.getElementById('dir_cat_lbl').textContent=catMap[currentCat]||'All';
-        document.getElementById('dir_mode_lbl').textContent=currentMode==='text'?'📄 Text':'🖼️ Poster';
-        applyDirLayout(grid);
-        var restore=input.value.trim()||currentCat!=='all'||dirOffset;
-        if(!restore) {{
-            dirViews={{text:Array.from(document.getElementById('dir_initial_text').content.children),
-                       poster:Array.from(document.getElementById('dir_initial_poster').content.children)}};
-            grid.replaceChildren(...dirViews[currentMode]);
-            if(!grid.childElementCount)grid.innerHTML='<div class="empty">📇 No profiles found.</div>';
-            updatePgUI();
-            animateLibrary(grid);
-        }}
-        document.getElementById('dir_initial_text').remove();
-        document.getElementById('dir_initial_poster').remove();
-        if(restore)searchDirectory(true);
-    }})();
-
-    MediaView.subscribe(function(value) {{
-        if(value===currentMode)return;
-        currentMode=value;document.getElementById('dir_mode_lbl').innerText=value==='text'?'📄 Text':'🖼️ Poster';
-        repaintDirectory();
-    }});
-
-    function closeAllDirCDD() {{ document.getElementById('dir_cat_menu').style.display='none'; document.getElementById('dir_mode_menu').style.display='none'; }}
-    document.addEventListener('click', closeAllDirCDD);
-
-    function toggleDirCDD(type, e) {{
-        e.stopPropagation();
-        var menu = document.getElementById('dir_' + type + '_menu');
-        const selected=type==='cat'?currentCat:currentMode;
-        menu.querySelectorAll('.cdd-item').forEach(item=>item.classList.toggle('selected',item.dataset.val===selected));
-        var isVis = menu.style.display === 'block';
-        closeAllDirCDD();
-        if (!isVis) menu.style.display = 'block';
-    }}
-
-    function pickDirCat(val, lbl, e) {{ e.stopPropagation(); currentCat = val; document.getElementById('dir_cat_lbl').innerText = lbl; closeAllDirCDD(); resetDir(); searchDirectory(); }}
-    function directoryCards(html) {{
-        const template=document.createElement('template');
-        template.innerHTML=html;
-        return Array.from(template.content.children);
-    }}
-    function repaintDirectory() {{
-        lastMode=currentMode;
-        if(!dirViews||!dirViews[currentMode].length)return;
-        var grid=document.getElementById('dir_grid_container');
-        grid.replaceChildren(...dirViews[currentMode]);
-        applyDirLayout(grid);
-        animateLibrary(grid,null,true);
-    }}
-    function pickDirMode(val, lbl, e) {{ e.stopPropagation(); if(val===currentMode){{closeAllDirCDD();return;}} currentMode = MediaView.set(val); document.getElementById('dir_mode_lbl').innerText = lbl; closeAllDirCDD(); repaintDirectory(); }}
-
-
-    async function searchDirectory(forceRestore = false) {{
-        var q = document.getElementById('dir_q').value.trim();
-        
-        if (!forceRestore && q === lastQ && currentCat === lastCat && currentMode === lastMode && dirOffset === lastOffset) {{ return; }}
-        
-        lastQ = q; lastCat = currentCat; lastMode = currentMode; lastOffset = dirOffset;
-        
-        sessionStorage.setItem('ff_dir_state', '1');
-        sessionStorage.setItem('ff_dir_q', q);
-        sessionStorage.setItem('ff_dir_cat', currentCat);
-        sessionStorage.setItem('ff_dir_mode', currentMode);
-        sessionStorage.setItem('ff_dir_off', dirOffset);
-        sessionStorage.setItem('ff_dir_page', dirPage);
-
-        var myReq = ++dirReqId;
-        var grid = document.getElementById('dir_grid_container');
-        var row = document.getElementById('dirSearchRow');
-        var loadTimer = setTimeout(function() {{
-            if (myReq !== dirReqId) return;
-            if (row) row.classList.add('loading');
-        }}, 150);
-        
-        try {{
-            if(catalogController)catalogController.abort();
-            catalogController=new AbortController();
-            var res = await fetch('/api/directory/search?q=' + encodeURIComponent(q) + '&cat=' + currentCat + '&views=both&mode=' + currentMode + '&offset=' + dirOffset,{{signal:catalogController.signal}});
-            if (myReq !== dirReqId) {{ clearTimeout(loadTimer); return; }}
-            clearTimeout(loadTimer);
-            if (row) row.classList.remove('loading');
-            if (!res.ok) throw new Error("HTTP " + res.status);
-            var data = await res.json();
-            if (myReq !== dirReqId) return;
-            const cards=directoryCards(data.html);
-            dirViews={{text:cards,poster:cards}};
-            if(data.alternate)dirViews[data.mode==='text'?'poster':'text']=directoryCards(data.alternate);
-            grid.replaceChildren(...dirViews[currentMode]);
-            applyDirLayout(grid);
-            animateLibrary(grid);
-            hasNext = data.has_next;
-            updatePgUI();
-        }} catch(e) {{ clearTimeout(loadTimer); if (myReq !== dirReqId) return; if (row) row.classList.remove('loading'); lastQ = null; dirViews=null; grid.innerHTML = '<div style="grid-column:1/-1; text-align:center; color:var(--accent); font-weight:bold;">Search Error! Please retry.</div>'; }}
-    }}
-    
-    function updatePgUI() {{
-        var box = document.getElementById('dir_pg_box');
-        if (dirOffset === 0 && !hasNext) {{ box.style.display = 'none'; }} else {{ box.style.display = 'flex'; }}
-        document.getElementById('dir_pBtn').disabled = (dirOffset === 0);
-        document.getElementById('dir_nBtn').disabled = !hasNext;
-        document.getElementById('dir_pgInfo').innerText = 'Page ' + dirPage;
-    }}
-    
-    function resetDir() {{ dirOffset = 0; dirPage = 1; }}
-    function nextDir() {{ if(hasNext) {{ dirOffset += dirLimit; dirPage++; searchDirectory(); window.scrollTo(0, 50); }} }}
-    function prevDir() {{ if(dirOffset > 0) {{ dirOffset = Math.max(0, dirOffset - dirLimit); dirPage--; searchDirectory(); window.scrollTo(0, 50); }} }}
-    document.getElementById('dir_q').addEventListener('keydown', function(e) {{ if(e.key === 'Enter') {{ clearTimeout(dirLiveTimer); resetDir(); searchDirectory(); }} }});
-    var dirLiveTimer;
-    document.getElementById('dir_q').addEventListener('input', function() {{
-        clearTimeout(dirLiveTimer);
-        dirLiveTimer = setTimeout(function() {{ resetDir(); searchDirectory(); }}, 350);
-    }});
-    </script>
-    '''
-
-    page_body = f'''<div class="main" style="padding-top:20px; max-width:1100px; margin:0 auto; padding-left:20px; padding-right:20px;">{search_ui}{initial_grid}{js_logic}</div>'''
-    return build_page("Directory Catalog - YourX", page_body, "", "actors", role)
+    return await render_catalog('actor', actors, role)
 
 @actor_routes.get('/api/directory/search')
 async def api_directory_search(req):
@@ -229,23 +35,9 @@ async def api_directory_search(req):
     if cat != "all": query["category"] = cat
     if q:
         safe_q = re.escape(q)
-        query["name"] = {"$regex": safe_q, "$options": "i"}
+        query["$or"] = [{field: {"$regex": safe_q, "$options": "i"}} for field in ("name", "tags")]
 
-    try:
-        docs, has_next = await catalog_page(actors, query, offset)
-    except Exception:
-        return web.json_response({"error": "Profile search temporarily unavailable."}, status=503, dumps=fast_json)
-
-    if not docs:
-        return web.json_response({"html": '<div style="grid-column:1/-1; color:var(--muted); text-align:center; padding:60px 20px;">📇 No profiles matching your filters found.</div>', "has_next": False}, dumps=fast_json)
-
-    html_out = ''.join(render_catalog_card(a, 'actor', mode) for a in docs)
-
-    payload = {"html": html_out, "has_next": has_next}
-    if req.query.get("views") == "both":
-        other = "poster" if mode == "text" else "text"
-        payload.update(mode=mode, alternate=''.join(render_catalog_card(a, 'actor', other) for a in docs))
-    return web.json_response(payload, dumps=fast_json)
+    return await catalog_response(catalog_page(actors, query, offset), 'actor', mode, req.query.get("views") == "both")
 
 
 def _clean_link(v):

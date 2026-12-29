@@ -20,13 +20,19 @@ def render_catalog_card(item, kind, mode='poster'):
         icon, path = '🎬', 'post'
     else:
         raise ValueError('Unknown catalogue card kind')
+    target = f'/{path}/{ident}'
+    link = f'''href="{target}" onclick="event.preventDefault();openCatalogCard(this,'{target}',event)"'''
+    badge = f'<div class="catalog-tag">{icon} {label}</div>'
+    name = f'<div class="act-name">{title}</div>'
     if kind == 'actor' and mode == 'text':
-        return f'''<div class="act-text-card" style="background:var(--card); border:1px solid var(--border); padding:15px; border-radius:8px; display:flex; justify-content:space-between; align-items:center; cursor:pointer; transition:0.2s;" onclick="openCatalogCard(this,'/actor/{ident}',event)" onmouseover="this.style.borderColor='var(--accent)'" onmouseout="this.style.borderColor='var(--border)'"><div class="act-name" style="font-weight:800; color:var(--text); font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:65%;">{title}</div><div style="background:var(--bg3); padding:4px 10px; border-radius:6px; font-size:11px; font-weight:800; color:var(--muted); white-space:nowrap; border:1px solid var(--border);">{icon} {label}</div></div>'''
-    return f'''<div class="act-card card-enter" onclick="openCatalogCard(this,'/{path}/{ident}',event)">
-        <div class="poster-wrap" style="position:relative; padding-top:135%; background:var(--bg3); overflow:hidden;">
-            <img src="{image}" class="act-poster" loading="lazy" decoding="async">
-            <div style="position:absolute; top:8px; left:8px; background:#d40813; color:#fff; font-size:10px; padding:4px 8px; border-radius:4px; font-weight:800; z-index:2; text-transform:uppercase; box-shadow:0 2px 10px rgba(0,0,0,0.5);">{icon} {label}</div>
-            <div class="catalog-poster-title" data-kind="{kind}"><div class="act-name">{title}</div></div>
+        return f'''<a class="act-text-card" {link}>
+            <span class="initial" aria-hidden="true">{html.escape(html.unescape(title)[:1].upper())}</span>
+            {name}{badge}</a>'''
+    return f'''<a class="act-card card-enter" {link}>
+        <div class="poster-wrap">
+            <img src="{image}" alt="" class="act-poster" loading="lazy" decoding="async">
+            {badge}
+            <div class="catalog-poster-title" data-kind="{kind}">{name}</div>
         </div>
-        <div class="card-body"><div class="act-name" style="font-size:14px; font-weight:800; color:var(--text); text-overflow:ellipsis; overflow:hidden; white-space:nowrap;">{title}</div><div style="font-size:11px; color:var(--muted); font-weight:700; margin-top:4px;">{label}</div></div>
-    </div>'''
+        <div class="card-body">{name}<div class="catalog-meta">{label}</div></div>
+    </a>'''

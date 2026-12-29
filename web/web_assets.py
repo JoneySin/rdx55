@@ -1,3 +1,6 @@
+from web.catalog_client import CATALOG_JS
+from web.library_components import GROUP_ENGINE_JS
+from web.studio import EDITOR_CSS, STUDIO_CSS
 from web.media_cards import MEDIA_CARD_JS
 from web.playlist_picker import PLAYLIST_PICKER
 from web.brand import BRAND_MARKUP, BRAND_CSS, FAVICON_LINKS
@@ -1318,109 +1321,8 @@ NAV_MENU = (
     ("profile", "/profile", "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM6 18.5q6-7 12 0", "Profile Settings"),
 )
 
-CSS += r'''
-/* Editor surfaces */
-:is(main.profile-studio,main.post-studio,#grpModal,#editCombinedModal){
- --ink:var(--text);--paper:var(--card);--rubine:#dc1736;
- --tint:color-mix(in srgb,var(--rubine) 8%,var(--paper));--hair:color-mix(in srgb,var(--ink) 12%,transparent);
- --field:color-mix(in srgb,var(--ink) 3%,var(--paper));--mark:color-mix(in srgb,#f82748 74%,var(--ink))}
-/* Keep primary actions red and distinguish sections by their icons. */
-main.post-studio .post-section:first-child .post-step,#grpModal .gm-symbol,#editCombinedModal .file-editor-group .file-editor-number,main.profile-studio .profile-section:last-of-type .profile-section-head>span{--hue:#9761ef}
-main.profile-studio .profile-photo,main.post-studio .post-section:nth-child(3) .post-step,#editCombinedModal .file-editor-section:nth-child(2) .file-editor-number{--hue:#11af95}
-main.profile-studio .profile-section-head>span,main.post-studio .post-section:nth-child(2) .post-step,#editCombinedModal .file-editor-section:first-child .file-editor-number{--hue:#3989ed}
-main.post-studio .post-section:nth-child(4) .post-step{--hue:#ef971d}
-:is(main.post-studio,main.profile-studio,#grpModal,#editCombinedModal) :is(.post-step,.profile-photo,.profile-section-head>span,.gm-symbol,.file-editor-number){
- --tint:color-mix(in srgb,var(--hue,var(--rubine)) 14%,var(--paper));
- --mark:color-mix(in srgb,var(--hue,#f82748) 64%,var(--ink))}
-#grpModal .gm-type-grid label:first-child{--mark:color-mix(in srgb,#3989ed 63%,var(--ink))}
-#grpModal .gm-type-grid label:last-child{--mark:color-mix(in srgb,#9761ef 66%,var(--ink))}
-#grpModal .gm-thumbs .gm-auto.on{--mark:color-mix(in srgb,#11af95 60%,var(--ink));--tint:color-mix(in srgb,#11af95 12%,var(--paper))}
-.editor-symbol{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round;flex:none}
-main:is(.post-studio,.profile-studio) :is(.post-studio-header,.profile-studio-head){display:flex;align-items:center;gap:13px;margin:0 0 18px}
-main:is(.post-studio,.profile-studio) header .back-pill-btn{display:grid;place-items:center;width:auto;min-width:74px;height:40px;font-size:13px;flex:none;border-radius:24px;background:var(--paper);border:1px solid var(--hair);padding:0;color:var(--ink)}
-main:is(.post-studio,.profile-studio) header h1,#grpModal .gm-title,#editCombinedModal #fileEditorTitle{font-size:clamp(23px,3vw,29px);line-height:1.18;margin:0;color:var(--ink);letter-spacing:-.045em;font-weight:800}
-main:is(.post-studio,.profile-studio) :is(.post-section,.profile-section,.post-summary){border-radius:20px;border:1px solid var(--hair);background:var(--paper);padding:clamp(16px,2vw,24px);box-shadow:0 3px 9px #13192305;margin-bottom:14px}
-main.post-studio .post-section-heading,main.profile-studio .profile-section-head,#editCombinedModal .file-editor-section-head{display:flex;align-items:center;gap:10px;margin:0 0 16px}
-main.post-studio .post-section-heading h2,main.profile-studio .profile-section-head h2,#editCombinedModal .file-editor-section-head h3{margin:0;font-size:17px;letter-spacing:-.025em;line-height:1.3}
-main.post-studio .post-step,main.profile-studio .profile-section-head>span,#editCombinedModal .file-editor-number,#grpModal .gm-symbol,#editCombinedModal .file-symbol{display:grid;place-items:center;flex:none;width:35px;height:35px;background:var(--tint);border-radius:12px;color:var(--mark);border:0}
-main.post-studio .post-section:first-child{background:var(--paper);border:1px solid color-mix(in srgb,var(--rubine) 19%,var(--hair))}
-main.post-studio .post-section:first-child .post-section-heading{margin-bottom:11px}
-main.post-studio #postGroupBrowse,#grpModal #gmSave,#editCombinedModal #emSaveBtn,main.profile-studio .em-save-btn{background:var(--rubine);color:#fff;border:0;border-radius:12px;font-weight:700;min-height:44px}
-main.post-studio .post-group-tools{gap:8px}
-main.profile-studio .profile-media{display:flex;gap:20px;align-items:center}
-main.profile-studio .profile-photo{position:relative;display:grid;place-items:center;border-radius:50%;width:88px;height:88px;background:var(--tint);color:var(--mark);border:3px solid var(--paper);box-shadow:0 0 0 1px var(--hair);cursor:pointer;overflow:visible}
-main.profile-studio .profile-photo img{border-radius:50%}
-.profile-photo span .editor-symbol{width:40px;height:40px;display:block;stroke-width:1.4}
-.profile-photo .photo-badge{position:absolute;right:-3px;bottom:0;background:var(--rubine);color:white;border-radius:50%;border:3px solid var(--paper);display:grid;place-items:center;width:33px;height:33px}
-.photo-badge .editor-symbol{width:16px;height:16px}
-main.profile-studio .profile-media-copy h2{margin:0 0 5px;font-size:17px}
-main.profile-studio .profile-media-copy .profile-help{margin:0;font-size:12px}
-.photo-choice{display:inline-flex;position:relative;align-items:center;justify-content:center;border-radius:10px;background:var(--field);color:var(--ink);border:1px solid var(--hair);padding:9px 14px;margin-top:10px;font-weight:700;font-size:13px;overflow:hidden}
-main.profile-studio #newProfilePhoto{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;margin:0}
-.photo-choice:focus-within{outline:2px solid var(--mark)}
-:is(main.post-studio,main.profile-studio,#editCombinedModal,#grpModal) :is(.post-field,.profile-field,.file-editor-field,.gm-label){font-size:13px;font-weight:700;color:var(--ink);letter-spacing:0}
-:is(main.post-studio,main.profile-studio,#editCombinedModal,#grpModal) :is(.post-input,.em-input,.gm-input,.gm-episode-input){font-family:inherit;font-size:14px;min-height:45px;border:1px solid var(--hair);border-radius:12px;background:var(--field);max-width:100%;color:var(--ink)}
-:is(main.post-studio,main.profile-studio,#editCombinedModal,#grpModal) :is(.post-input,.em-input,.gm-input,.gm-episode-input):focus{outline:0;border-color:var(--mark);box-shadow:0 0 0 3px var(--tint);background:var(--paper)}
-html:has(.edit-modal.open,#playlistPicker:not([hidden]),#rbConflict:not([hidden])),
-body:has(.edit-modal.open,#playlistPicker:not([hidden]),#rbConflict:not([hidden])){overflow:hidden}
-:is(#grpModal,#editCombinedModal,#actorEditModal,#mergeModal){overflow:hidden;overscroll-behavior:none;padding:10px}
-#mergeModal .merge-card{max-height:100%;overflow-y:auto;overscroll-behavior:contain}
-#actorEditModal .profile-modal-card,#editCombinedModal .file-editor{display:flex;flex-direction:column;overflow:hidden;max-height:100%;min-height:0;background:var(--paper,var(--card));border-radius:23px}
-#actorEditModal .profile-modal-card{padding:0!important}
-#actorEditModal .em-title{margin:0;padding:18px 56px 16px 18px;border-bottom:1px solid var(--border)}
-#actorEditModal .profile-edit-body{padding:14px}
-#actorEditModal .profile-edit-body,#editCombinedModal .file-editor-body{min-height:0;overflow-y:auto;overscroll-behavior:contain;scroll-padding-block:12px}
-#actorEditModal .em-title,#editCombinedModal .file-editor-head,#editCombinedModal .file-editor-footer{flex:none}
-#editCombinedModal .file-editor-footer{position:static}
-.rb-conflict-card,.delete-dialog-card,.playlist-picker-card{overscroll-behavior:contain}
-@media(max-height:480px){
- #editCombinedModal .file-editor .file-editor-head,#grpModal .gm-card .gm-heading{padding-block:5px}
- #editCombinedModal .file-editor .file-editor-footer,#grpModal .gm-card .gm-row{padding-block:5px}
- #editCombinedModal .file-editor .em-close{top:8px}
-}
-#grpModal .gm-card{display:flex;flex-direction:column;padding:0;background:var(--paper);border-radius:23px;overflow:hidden;max-height:100%;min-height:0}
-#grpModal .gm-body{min-height:0;overflow-y:auto;overscroll-behavior:none;padding:0 18px 16px;scroll-padding-block:12px}
-#grpModal .gm-heading,#grpModal .gm-row{flex:none}
-#grpModal .gm-heading>div{min-width:0}
-#grpModal .gm-title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
-#grpModal .gm-heading,#editCombinedModal .file-editor-head{display:flex;gap:12px;align-items:center;justify-content:flex-start;background:var(--paper);padding:18px;border-bottom:1px solid var(--hair)}
-#grpModal .gm-heading{margin:0}
-#grpModal .gm-symbol,#editCombinedModal .file-symbol{width:44px;height:44px;border-radius:15px}
-#grpModal .gm-title,#editCombinedModal #fileEditorTitle{font-size:21px;overflow-wrap:anywhere}
-#grpModal .gm-sub{margin:2px 0 0;font-size:12px}
-#grpModal .gm-close,#editCombinedModal .file-editor .em-close{margin-left:auto;background:var(--field);border-radius:50%;border:1px solid var(--hair);width:36px;height:36px;flex:none;color:var(--ink)}
-#editCombinedModal .file-editor-head{padding-right:59px}
-#grpModal .gm-label{margin:15px 0 7px}
-#grpModal .gm-type-grid{padding:4px;border-radius:14px;background:var(--bg3);gap:3px}
-#grpModal .gm-type-option{background:transparent;padding:10px 4px;border:0;text-align:center;display:grid;place-items:center}
-#grpModal .gm-type-option strong{font-size:12px;margin:0;font-weight:700}
-#grpModal .gm-type-grid input:checked+.gm-type-option{background:var(--paper);box-shadow:0 2px 7px #1417201a}
-#grpModal .gm-type-grid input:checked+.gm-type-option strong{color:var(--mark)}
-#grpModal .gm-thumbs{grid-template-columns:repeat(2,minmax(0,1fr))}
-#grpModal .gm-th{border-radius:12px}
-#grpModal .gm-auto{grid-row:1;aspect-ratio:auto;min-height:44px;font-size:13px;text-transform:none;gap:7px;border:1px solid var(--hair);background:var(--field);font-family:inherit}
-#grpModal .gm-th.on{border-color:var(--mark);box-shadow:inset 0 0 0 1px var(--mark)}
-#grpModal .gm-auto.on{color:var(--mark);background:var(--tint)}
-#editCombinedModal .file-editor-content{padding:18px;gap:20px}
-#editCombinedModal .file-editor-art{border:0;padding:0}
-#editCombinedModal .file-editor-art .em-upload-btn{border-radius:11px;color:var(--mark);background:var(--tint);border:1px dashed var(--mark)}
-#editCombinedModal .file-editor-group{padding:18px}
-#editCombinedModal .file-editor-field:last-child{margin-bottom:0}
-#grpModal .gm-row,#editCombinedModal .file-editor-footer{position:sticky;bottom:0;z-index:5;background:var(--paper);border-top:1px solid var(--hair);padding:12px 16px;gap:8px;box-shadow:0 -5px 16px #181a2406}
-#grpModal .gm-row{position:static;margin:0}
-#grpModal .gm-row button{font-family:inherit;font-size:13px;min-height:44px;padding:9px 5px;border-radius:12px;font-weight:700}
-#grpModal .gm-row #gmSave{flex:1.35}
-#grpModal .gm-row button:nth-child(2):not(#gmSave){background:var(--tint)!important;color:var(--mark)}
-@media(max-width:600px){
- main:is(.profile-studio,.post-studio){padding:18px 12px 44px}
- #editCombinedModal .file-editor-content{padding:16px}
- #editCombinedModal .file-editor-section+section{border-top:1px solid var(--hair);padding-top:16px}
- #grpModal .gm-body{padding-inline:14px}
- #grpModal .gm-heading,#grpModal .gm-row{padding:10px 12px;gap:6px}
- #grpModal .gm-row .gm-btn{min-width:0;padding-inline:3px}
- #grpModal .gm-row button{font-size:12px}
-}
-'''
+CSS += EDITOR_CSS + STUDIO_CSS
+JS += CATALOG_JS
 
 _HEAD_PRE = '<!DOCTYPE html><html><head>'
 _HEAD_POST = (
@@ -1442,6 +1344,7 @@ def _bundle(data, extension):
 
 
 _css_path, _css_body = _bundle(CSS + BRAND_CSS, "css")
+_group_path, _group_body = _bundle(GROUP_ENGINE_JS, "js")
 _js_path, _js_body = _bundle(MEDIA_CARD_JS + JS, "js")
 _cached_head = _HEAD_POST.replace(
     f'<style>{CSS}{BRAND_CSS}</style>', f'<link rel="stylesheet" href="{_css_path}">'
@@ -1459,16 +1362,17 @@ def install_assets(app):
             _external_assets.reset(token)
 
     async def serve(request):
-        body, mime = ((_css_body, "text/css") if request.path == _css_path
-                      else (_js_body, "application/javascript"))
+        body, mime = assets[request.path]
         response = web.Response(body=body, content_type=mime, charset="utf-8",
                                 headers={"Cache-Control": "public, max-age=31536000, immutable"})
         response.enable_compression()
         return response
 
     app.middlewares.append(asset_context)
-    app.router.add_get(_css_path, serve)
-    app.router.add_get(_js_path, serve)
+    assets = {_css_path: (_css_body, "text/css"), _js_path: (_js_body, "application/javascript"),
+              _group_path: (_group_body, "application/javascript")}
+    for path in assets:
+        app.router.add_get(path, serve)
 
 
 _ADMIN_MODALS = """
@@ -1507,6 +1411,16 @@ _ADMIN_MODALS = """
     </div>
     """
 
+def section_title(key, actions=""):
+    _, _, path, label = next(item for item in NAV_MENU if item[0] == key)
+    title = "Library" if key == "dash" else label
+    return (f'<div class="studio-head {key}"><h1>{_nav_icon(path)}{title}</h1>'
+            f'<div class="studio-actions">{actions}</div></div>')
+
+
+_THEME_CONTROL = ('<div class="topbar-right"><button class="theme-btn" onclick="toggleThemeFixed()">'
+                  + _nav_icon('M21 12a9 9 0 1 1-9-9 9 9 0 0 0 9 9Z') + ' Theme</button></div>')
+
 _NAV_SHELL = ('<div class="sidebar" id="sidebar" tabindex="-1" aria-hidden="true" inert>'
     '<div class="sb-brand" aria-hidden="true">' + BRAND_MARKUP + '</div>'
     '<nav class="sb-nav" aria-label="Main navigation">{links}</nav>'
@@ -1515,11 +1429,12 @@ _NAV_SHELL = ('<div class="sidebar" id="sidebar" tabindex="-1" aria-hidden="true
     '<button class="nav-edge" id="navEdge" type="button" aria-label="Open navigation menu" aria-controls="sidebar" aria-expanded="false" onclick="toggleSidebar()"></button>'
     '<div class="topbar">'
     '<a class="logo" href="/dashboard" aria-label="YourX home">' + BRAND_MARKUP + '</a>'
-    '<div class="topbar-right"><button class="theme-btn" onclick="toggleThemeFixed()"><span aria-hidden="true">🌗</span> Theme</button></div></div>')
+    '<nav class="studio-nav" aria-label="Quick links">{quick}</nav>'
+    + _THEME_CONTROL + '</div>')
 
 _NAV_AUTH = ('<div class="topbar" style="position:absolute; width:100%; box-shadow:none; background:transparent;">'
     '<a class="logo guest-brand" href="/" aria-label="YourX home">' + BRAND_MARKUP + '</a>'
-    '<div class="topbar-right"><button class="theme-btn" onclick="toggleThemeFixed()"><span aria-hidden="true">🌗</span> Theme</button></div></div>')
+    + _THEME_CONTROL + '</div>')
 
 
 def build_page(title, body, cls="", active_tab="", role=None, *, preload_image=""):
@@ -1529,7 +1444,11 @@ def build_page(title, body, cls="", active_tab="", role=None, *, preload_image="
             f'<a href="{href}" class="sb-link {"active" if active_tab == tab else ""}">{_nav_icon(icon)}<span class="sb-label">{label}</span></a>'
             for tab, href, icon, label in NAV_MENU
         )
-        nav = _NAV_SHELL.format(links=links)
+        quick = "".join(
+            f'<a href="{href}" aria-current="{"page" if tab == active_tab else "false"}">{_nav_icon(icon)}{label}</a>'
+            for tab, href, icon, label in NAV_MENU[:4]
+        )
+        nav = _NAV_SHELL.format(links=links, quick=quick)
     else:
         nav = _NAV_AUTH
 
@@ -1538,6 +1457,9 @@ def build_page(title, body, cls="", active_tab="", role=None, *, preload_image="
     player = PLAYER_UI if admin else ""
     picker = PLAYLIST_PICKER if admin else ''
     head = _cached_head if _external_assets.get() else _HEAD_POST
+    if _external_assets.get() and active_tab in ("dash", "actors"):
+        # Keep the editor in script order, but let browsers reuse it between pages.
+        body = body.replace(GROUP_ENGINE_JS, f'</script><script src="{_group_path}"></script><script>', 1)
     if preload_image:
         hint = f'<link rel="preload" as="image" fetchpriority="high" href="{html.escape(preload_image, quote=True)}">'
         head = head.replace("</title>", "</title>" + hint, 1)

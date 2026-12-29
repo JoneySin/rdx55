@@ -46,6 +46,17 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
         await self.client.close()
         for p in reversed(self.patches): p.stop()
 
+    async def test_cards_skip_heavy_fields_and_match_profile_tags(self):
+        await self.actors.insert_one({'name': 'Studio example', 'tags': ['alias42'],
+                                      'photo_revision': 7, 'gallery': ['private'], 'bio': 'long'})
+        rows, _ = await catalog_page(self.actors, {'tags': 'alias42'})
+        self.assertEqual(set(rows[0]), {'_id', 'name', 'photo_revision'})
+        response = await self.client.get('/api/directory/search?q=alias42&views=both&mode=text')
+        data = await response.json()
+        self.assertIn('Studio example', data['html'])
+        self.assertIn('act-text-card', data['html'])
+        self.assertIn('v=7', data['alternate'])
+
     async def test_page_boundaries_and_tie_break(self):
         first, has_next = await catalog_page(self.posts, {})
         second, more = await catalog_page(self.posts, {}, 20)

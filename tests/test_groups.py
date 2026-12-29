@@ -40,6 +40,7 @@ class GroupingUnitTests(unittest.TestCase):
     def test_ui_rules_master_pill_show_group_and_server_side_source_gate(self):
         root = Path(__file__).resolve().parents[1]
         dash = (root / 'web' / 'dashboard_routes.py').read_text()
+        dash += (root / 'web' / 'library_components.py').read_text()
         self.assertIn('source-pill master', dash)
         self.assertNotIn('mixed', dash)
         media = (root / 'web' / 'media_cards.py').read_text()

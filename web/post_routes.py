@@ -8,11 +8,11 @@ from pymongo.errors import DuplicateKeyError
 from utils import temp
 from info import MEDIA_STORAGE_CHANNEL
 from database.ia_filterdb import posts as posts_col
-from web.web_assets import build_page, get_auth, fast_json, DIRECTORY_CSS, DEFAULT_CATALOG_MODE
+from web.web_assets import build_page, get_auth, fast_json
 from web.post_editor import build_post_editor, post_image_src
-from web.catalog_cards import render_catalog_card
 from web.search_api import catalog_image
-from web.catalog_search import CATALOG_PAGE_SIZE, catalog_page
+from web.catalog_search import catalog_page
+from web.catalog_page import catalog_response, render_catalog
 from web import search_api
 from web.grouping import group_type, order_series
 
@@ -443,184 +443,7 @@ async def posts_directory_page(req):
     role, tg_id = await get_auth(req)
     if not role: return web.HTTPFound('/login')
 
-    all_posts, has_next_init = await catalog_page(posts_col, {})
-
-    admin_btn = '''<button onclick="window.location.href='/admin/create_post'" style="background:var(--accent); color:#fff; border:none; padding:10px 15px; border-radius:8px; font-weight:800; cursor:pointer; font-size:13px; flex:1; min-width:130px; box-shadow:0 4px 15px rgba(229,9,20,0.3); transition:0.2s;">➕ Create</button>''' if role == 'admin' else ""
-    if role == 'admin':
-        admin_btn += '<button onclick="window.location.href=\'/admin/bulk_posts\'" style="background:var(--bg3);color:var(--text);border:1px solid var(--border);padding:10px 15px;border-radius:8px;font-weight:800;cursor:pointer;font-size:13px;flex:1;min-width:130px;">⚡ Group posts</button>'
-
-
-    needs_details_option = ('<div class="cdd-item" data-val="__needs_details" onclick="pickPostCat(\'__needs_details\', \'Needs details\', event)">Needs details</div>'
-                            if role == 'admin' else '')
-    search_ui = f'''
-    {DIRECTORY_CSS}
-    
-    <div class="search-box">
-        <div class="s-row-1" id="postSearchRow">
-            <input type="text" id="post_q" class="s-input" placeholder="Search movies, series, posts...">
-            <span class="s-spinner" id="postSpinner"></span>
-        </div>
-        <div class="s-row-2">
-            <div class="cdd-wrap" onclick="togglePostCDD('view', event)">
-                <span id="post_view_lbl"></span> <span class="cdd-arrow" aria-hidden="true">▼</span>
-                <div class="cdd-menu" id="post_view_menu">
-                    <div class="cdd-item" data-val="poster" onclick="pickPostView('poster', '🖼️ Poster', event)">🖼️ Poster</div>
-                    <div class="cdd-item" data-val="text" onclick="pickPostView('text', '📄 Text', event)">📄 Text</div>
-                </div>
-            </div>
-            <div class="cdd-wrap" onclick="togglePostCDD('cat', event)">
-                <span id="post_cat_lbl">All</span> <span class="cdd-arrow" aria-hidden="true">▼</span>
-                <div class="cdd-menu" id="post_cat_menu">
-                    <div class="cdd-item" data-val="All" onclick="pickPostCat('All', 'All', event)">All</div>
-                    <div class="cdd-item" data-val="Movies" onclick="pickPostCat('Movies', '🎬 Movies', event)">🎬 Movies</div>
-                    <div class="cdd-item" data-val="Web Series" onclick="pickPostCat('Web Series', '📺 Web Series', event)">📺 Web Series</div>
-                    <div class="cdd-item" data-val="App Video" onclick="pickPostCat('App Video', '📱 App Video', event)">📱 App Video</div>
-                    <div class="cdd-item" data-val="Porn" onclick="pickPostCat('Porn', '🔞 Porn', event)">🔞 Porn</div>
-                    <div class="cdd-item" data-val="Uncategorized" onclick="pickPostCat('Uncategorized', 'Uncategorized', event)">Uncategorized</div>
-                    {needs_details_option}
-                </div>
-            </div>
-            {admin_btn}
-        </div>
-    </div>
-    '''
-
-    post_items = ''.join(render_catalog_card(p, 'post') for p in all_posts)
-
-    empty_grid = '<div style="grid-column:1/-1;text-align:center;padding:60px 20px;color:var(--muted);">No posts found.</div>'
-    initial_grid = '''<style>
-    #post_grid_container:not(.grid-text-mode){grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:16px}
-    #post_grid_container .poster-wrap{padding-top:0!important;aspect-ratio:16/9}
-    #post_grid_container .act-poster{object-position:center 32%}
-    #post_grid_container .catalog-poster-title{display:none}
-    #post_grid_container:not(.grid-text-mode) .card-body{display:block;padding:12px 14px}
-    #post_grid_container:not(.grid-text-mode) .card-body>div+div{display:none}
-    #post_grid_container.grid-text-mode{grid-template-columns:minmax(0,1fr);gap:10px}
-    #post_grid_container.grid-text-mode .card-body{min-width:0}
-    #post_grid_container .act-card{min-width:0;border-radius:14px}
-    #post_grid_container .poster-wrap>div:first-of-type{max-width:85%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-    </style>''' + f'<div id="post_grid_container" class="dir-grid"></div><template id="postInitial">{post_items or empty_grid}</template>'
-
-    has_nxt_str = "true" if has_next_init else "false"
-
-    js_logic = f'''
-    <div class="pg-bar" id="post_pg_box" style="display:none;">
-        <button class="pg-btn" id="post_pBtn" onclick="prevPost()" disabled>Previous</button>
-        <span class="pg-info" id="post_pgInfo">Page 1</span>
-        <button class="pg-btn" id="post_nBtn" onclick="nextPost()">Next</button>
-    </div>
-
-    <script>
-    var pOff = 0, pLim = {CATALOG_PAGE_SIZE}, pPage = 1;
-    var postReqId = 0, catalogController=null;
-    var pNext = {has_nxt_str};
-    var currentPCat = 'All'; var currentPView = MediaView.get('{DEFAULT_CATALOG_MODE}');
-    var lastPQ = "", lastPCat = "All", lastPView = currentPView, lastPOff = 0;
-
-    (function initPosts() {{
-        if(sessionStorage.getItem('ff_post_state')) {{
-            document.getElementById('post_q').value = sessionStorage.getItem('ff_post_q') || "";
-            currentPCat = sessionStorage.getItem('ff_post_cat') || "All";
-            pOff = parseInt(sessionStorage.getItem('ff_post_off') || "0");
-            pPage = parseInt(sessionStorage.getItem('ff_post_page') || "1");
-
-            const catMap = {{'All':'All', 'Movies':'🎬 Movies', 'Web Series':'📺 Web Series', 'App Video':'📱 App Video', 'Porn':'🔞 Porn', 'Uncategorized':'Uncategorized', '__needs_details':'Needs details'}};
-            document.getElementById('post_cat_lbl').innerText = catMap[currentPCat] || 'All';
-        }}
-        document.getElementById('post_view_lbl').textContent=currentPView==='text'?'📄 Text':'🖼️ Poster';
-        applyPostViewMode();
-        var initial=document.getElementById('postInitial');
-        if(!pOff && !document.getElementById('post_q').value && currentPCat==='All'){{
-            var grid=document.getElementById('post_grid_container');
-            grid.appendChild(initial.content);
-            updatePgUI();
-            animateLibrary(grid);
-        }}else searchPosts(true);
-        initial.remove();
-    }})();
-
-    MediaView.subscribe(function(value) {{
-        if(value===currentPView)return;
-        currentPView=value;document.getElementById('post_view_lbl').innerText=value==='text'?'📄 Text':'🖼️ Poster';
-        lastPView=currentPView;applyPostViewMode();
-    }});
-
-    function closeAllPostCDD() {{ document.getElementById('post_view_menu').style.display='none'; document.getElementById('post_cat_menu').style.display='none'; }}
-    document.addEventListener('click', closeAllPostCDD);
-
-    function togglePostCDD(type, e) {{
-        e.stopPropagation();
-        var menu = document.getElementById('post_' + type + '_menu');
-        const selected=type==='cat'?currentPCat:currentPView;
-        menu.querySelectorAll('.cdd-item').forEach(item=>item.classList.toggle('selected',item.dataset.val===selected));
-        var isVis = menu.style.display === 'block';
-        closeAllPostCDD();
-        if (!isVis) menu.style.display = 'block';
-    }}
-
-    function pickPostView(val, lbl, e) {{ e.stopPropagation(); currentPView = MediaView.set(val); lastPView = currentPView; document.getElementById('post_view_lbl').innerText = lbl; closeAllPostCDD(); applyPostViewMode(); }}
-    function pickPostCat(val, lbl, e) {{ e.stopPropagation(); currentPCat = val; document.getElementById('post_cat_lbl').innerText = lbl; closeAllPostCDD(); resetPost(); searchPosts(); }}
-
-    function applyPostViewMode() {{
-        var grid = document.getElementById('post_grid_container');
-        const text=currentPView==='text';
-        if(grid.classList.contains('grid-text-mode')===text)return;
-        grid.classList.toggle('grid-text-mode',text);
-        if(grid.childElementCount)animateLibrary(grid,null,true);
-    }}
-
-
-    async function searchPosts(forceRestore = false) {{
-        var q = document.getElementById('post_q').value.trim();
-
-        if (!forceRestore && q === lastPQ && currentPCat === lastPCat && currentPView === lastPView && pOff === lastPOff) {{ return; }}
-
-        lastPQ = q; lastPCat = currentPCat; lastPView = currentPView; lastPOff = pOff;
-
-        sessionStorage.setItem('ff_post_state', '1');
-        sessionStorage.setItem('ff_post_q', q);
-        sessionStorage.setItem('ff_post_cat', currentPCat);
-        sessionStorage.setItem('ff_post_view', currentPView);
-        sessionStorage.setItem('ff_post_off', pOff);
-        sessionStorage.setItem('ff_post_page', pPage);
-
-        var myReq = ++postReqId;
-        var grid = document.getElementById('post_grid_container');
-        var row = document.getElementById('postSearchRow');
-        var loadTimer = setTimeout(function() {{
-            if (myReq !== postReqId) return;
-            if (row) row.classList.add('loading');
-        }}, 150);
-        try {{
-            if(catalogController)catalogController.abort();
-            catalogController=new AbortController();
-            var res = await fetch(`/api/posts/search?q=${{encodeURIComponent(q)}}&offset=${{pOff}}&category=${{encodeURIComponent(currentPCat)}}`,{{signal:catalogController.signal}});
-            if (myReq !== postReqId) {{ clearTimeout(loadTimer); return; }}
-            clearTimeout(loadTimer);
-            if (row) row.classList.remove('loading');
-            if (!res.ok) throw new Error("HTTP " + res.status);
-            var data = await res.json();
-            if (myReq !== postReqId) return;
-            grid.innerHTML = data.html;
-            animateLibrary(grid);
-            pNext = data.has_next;
-            applyPostViewMode();
-            updatePgUI();
-        }} catch(e) {{ clearTimeout(loadTimer); if (myReq !== postReqId) return; if (row) row.classList.remove('loading'); lastPQ = null; grid.innerHTML = '<div style="grid-column:1/-1; text-align:center; color:var(--accent);">Error loading posts! Please retry.</div>'; }}
-    }}
-    function updatePgUI() {{ var box = document.getElementById('post_pg_box'); box.style.display = (pOff === 0 && !pNext) ? 'none' : 'flex'; document.getElementById('post_pBtn').disabled = (pOff === 0); document.getElementById('post_nBtn').disabled = !pNext; document.getElementById('post_pgInfo').innerText = 'Page ' + pPage; }}
-    function resetPost() {{ pOff = 0; pPage = 1; }}
-    function nextPost() {{ if(pNext) {{ pOff += pLim; pPage++; searchPosts(); window.scrollTo(0, 50); }} }}
-    function prevPost() {{ if(pOff > 0) {{ pOff = Math.max(0, pOff - pLim); pPage--; searchPosts(); window.scrollTo(0, 50); }} }}
-    document.getElementById('post_q').addEventListener('keydown', function(e) {{ if(e.key === 'Enter') {{ clearTimeout(postLiveTimer); resetPost(); searchPosts(); }} }});
-    var postLiveTimer;
-    document.getElementById('post_q').addEventListener('input', function() {{
-        clearTimeout(postLiveTimer);
-        postLiveTimer = setTimeout(function() {{ resetPost(); searchPosts(); }}, 350);
-    }});
-    </script>'''
-
-    return build_page("Posts Catalog", f'<div class="main" style="padding-top:20px; max-width:1100px; margin:0 auto; padding-left:20px; padding-right:20px;">{search_ui}{initial_grid}{js_logic}</div>', "", "posts", role)
+    return await render_catalog('post', posts_col, role)
 
 @post_routes.get('/api/posts/search')
 async def api_posts_search(req):
@@ -645,16 +468,8 @@ async def api_posts_search(req):
     elif category and category != "All":
         query["category"] = category
 
-    try:
-        docs, has_next = await catalog_page(posts_col, query, offset)
-    except Exception:
-        return web.json_response({"error": "Post search temporarily unavailable."}, status=503, dumps=fast_json)
+    return await catalog_response(catalog_page(posts_col, query, offset), 'post')
 
-    if not docs: return web.json_response({"html": '<div style="grid-column:1/-1; text-align:center; color:var(--muted); padding:40px;">No posts matching your search.</div>', "has_next": False}, dumps=fast_json)
-
-    html_out = ''.join(render_catalog_card(p, 'post') for p in docs)
-
-    return web.json_response({"html": html_out, "has_next": has_next}, dumps=fast_json)
 
 @post_routes.get('/post/{id}')
 async def single_post_display(req):

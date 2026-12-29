@@ -1,6 +1,6 @@
 """Playlist interface; files are added one at a time from the existing library."""
 
-from web.web_assets import DIRECTORY_CSS
+from web.web_assets import DIRECTORY_CSS, section_title
 
 
 def playlist_page_body(default_mode='tg'):
@@ -40,7 +40,7 @@ def playlist_page_body(default_mode='tg'):
 @media(prefers-reduced-motion:reduce){.pl-page *{transition:none!important}.pl-page .card-enter{opacity:1;animation:none!important}}
 </style>
 <main class="pl-page">
- <div class="pl-side-head"><h1>Playlists</h1>
+ <div class="pl-side-head">''' + section_title('playlists') + r'''
  <div class="search-box pl-search-panel"><div class="s-row-1 pl-list-search" id="plListSearchRow"><input id="plListSearch" class="s-input" type="search" placeholder="Search playlists…" maxlength="120" autocomplete="off" aria-label="Search playlists"><span class="s-spinner" aria-hidden="true"></span></div>
  <div class="s-row-2 pl-head-actions"><div class="cdd-wrap" id="plViewWrap"><button type="button" class="cdd-btn" id="plView" aria-label="View mode filter: Poster" aria-haspopup="true" aria-expanded="false" aria-controls="plViewMenu"><span id="plViewLabel"></span> <span class="cdd-arrow" aria-hidden="true">▼</span></button><div class="cdd-menu" id="plViewMenu"><button type="button" class="cdd-item" data-val="tg">🖼️ Poster</button><button type="button" class="cdd-item" data-val="none">📄 Text</button></div></div><button type="button" id="plCreateToggle" class="pl-btn primary" aria-expanded="false" aria-controls="plCreate">＋ New playlist</button></div></div></div>
  <form id="plCreate" class="pl-create" hidden><label for="plName">Playlist name</label><input id="plName" class="pl-input" maxlength="120" placeholder="Enter a name" required><p class="pl-hint">The name cannot be changed later.</p><div class="pl-create-actions"><button type="submit" id="plCreateSubmit" class="pl-btn primary">Create</button><button type="button" id="plCreateCancel" class="pl-btn">Cancel</button></div></form>
@@ -58,6 +58,7 @@ def playlist_page_body(default_mode='tg'):
 </main>
 <script>
 (function(){
+ const playlistIcon='<svg viewBox="0 0 24 24"><path d="M4 6h11M4 11h11M4 16h7"/><path d="m16 14 4 2.5-4 2.5z"/></svg>';
  const $=id=>document.getElementById(id), list=$('plList'), results=$('plResults'), search=$('plSearch');
  let current=null, items=[], listed=[], next=null, busy=false, expanded=false, viewMode=MediaView.media('__DEFAULT_MEDIA_MODE__'), searchToken=0, searchTimer=null, searchOffset='', searchQuery='', activePlayback=null, listToken=0, listTimer=null, listLoading=false;
  const seenPlaylists=new Set(), seenVideos=new Set();
@@ -75,9 +76,9 @@ def playlist_page_body(default_mode='tg'):
      let b=document.createElement('button');b.type='button';b.className='pl-choice';b.disabled=busy;b.setAttribute('aria-label',p.name+', '+p.count+(p.count===1?' video':' videos'));b.setAttribute('aria-expanded',active?'true':'false');b.setAttribute('aria-controls','plDetail');
      let cover=document.createElement('span');cover.className='pl-cover';
      let icon=document.createElement('span');icon.className='pl-choice-icon';icon.setAttribute('aria-hidden','true');
-     icon.innerHTML='<svg viewBox="0 0 24 24"><path d="M4 6h11M4 11h11M4 16h7"/><path d="m16 14 4 2.5-4 2.5z"/></svg>';cover.appendChild(icon);
+     icon.innerHTML=playlistIcon;cover.appendChild(icon);
      if(typeof p.cover==='string'&&p.cover.startsWith('/api/thumb?')){let img=document.createElement('img');img.alt='';img.loading='lazy';img.decoding='async';img.addEventListener('error',()=>img.remove());img.src=p.cover;cover.appendChild(img);}
-     let badge=document.createElement('span');badge.className='pl-cover-count';badge.setAttribute('aria-hidden','true');badge.innerHTML='<svg viewBox="0 0 24 24"><path d="M4 6h11M4 11h11M4 16h7"/><path d="m16 14 4 2.5-4 2.5z"/></svg>';let number=document.createElement('span');number.textContent=String(p.count);badge.appendChild(number);cover.appendChild(badge);
+     let badge=document.createElement('span');badge.className='pl-cover-count';badge.setAttribute('aria-hidden','true');badge.innerHTML=playlistIcon;let number=document.createElement('span');number.textContent=String(p.count);badge.appendChild(number);cover.appendChild(badge);
      let copy=document.createElement('span');copy.className='pl-choice-copy';let name=document.createElement('span');name.className='pl-choice-name';name.textContent=p.name;
      copy.appendChild(name);let textCount=document.createElement('span');textCount.className='pl-text-count';textCount.setAttribute('aria-hidden','true');textCount.textContent=String(p.count);
      b.append(cover,copy,textCount);b.addEventListener('click',()=>openPlaylist(p.id));entry.appendChild(b);list.appendChild(entry);
