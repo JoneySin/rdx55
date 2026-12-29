@@ -351,6 +351,13 @@ const assert = require('node:assert/strict');
  await page.locator('#gmSearch').clear();assert.equal(await page.locator('#gmSave').isEnabled(),true);
  await page.waitForTimeout(310);
  assert.deepEqual(emptyQueries,[]);
+ const pane=page.locator('#grpModal .gm-body');
+ const bounds=async()=>Promise.all(['.gm-heading','.gm-row'].map(sel=>page.locator('#grpModal '+sel).boundingBox()));
+ const fixed=await bounds();
+ await pane.evaluate(el=>{el.scrollTop=el.scrollHeight;});
+ assert.deepEqual(await bounds(),fixed);
+ assert.ok(await pane.evaluate(el=>el.querySelector('.gm-quality-input:last-of-type') &&
+   el.querySelector('#gmMembers').getBoundingClientRect().bottom<=el.getBoundingClientRect().bottom+1));
  const qualityField=page.locator('#gmMembers .gm-quality-input').first();
  const initialQuality=await page.locator('#gmThumbLabel0').textContent();
  await qualityField.fill('HD <Hindi>');

@@ -1348,10 +1348,16 @@ main.profile-studio #newProfilePhoto{position:absolute;inset:0;width:100%;height
 :is(main.post-studio,main.profile-studio,#editCombinedModal,#grpModal) :is(.post-field,.profile-field,.file-editor-field,.gm-label){font-size:13px;font-weight:700;color:var(--ink);letter-spacing:0}
 :is(main.post-studio,main.profile-studio,#editCombinedModal,#grpModal) :is(.post-input,.em-input,.gm-input,.gm-episode-input){font-family:inherit;font-size:14px;min-height:45px;border:1px solid var(--hair);border-radius:12px;background:var(--field);max-width:100%;color:var(--ink)}
 :is(main.post-studio,main.profile-studio,#editCombinedModal,#grpModal) :is(.post-input,.em-input,.gm-input,.gm-episode-input):focus{outline:0;border-color:var(--mark);box-shadow:0 0 0 3px var(--tint);background:var(--paper)}
-#editCombinedModal .file-editor,#grpModal .gm-card{background:var(--paper);border-radius:23px;scroll-padding-bottom:100px;overflow:auto;max-height:calc(100dvh - 24px)}
-#grpModal .gm-card{padding:0 18px!important}
+#editCombinedModal .file-editor{background:var(--paper);border-radius:23px;scroll-padding-bottom:100px;overflow:auto;max-height:calc(100dvh - 24px)}
+html:has(#grpModal.open),body:has(#grpModal.open){overflow:hidden}
+#grpModal{overflow:hidden;overscroll-behavior:none;padding:10px}
+#grpModal .gm-card{display:flex;flex-direction:column;padding:0;background:var(--paper);border-radius:23px;overflow:hidden;max-height:100%;min-height:0}
+#grpModal .gm-body{min-height:0;overflow-y:auto;overscroll-behavior:none;padding:0 18px 16px;scroll-padding-block:12px}
+#grpModal .gm-heading,#grpModal .gm-row{flex:none}
+#grpModal .gm-heading>div{min-width:0}
+#grpModal .gm-title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 #grpModal .gm-heading,#editCombinedModal .file-editor-head{display:flex;gap:12px;align-items:center;justify-content:flex-start;background:var(--paper);padding:18px;border-bottom:1px solid var(--hair)}
-#grpModal .gm-heading{margin:0 -18px 16px}
+#grpModal .gm-heading{margin:0}
 #grpModal .gm-symbol,#editCombinedModal .file-symbol{width:44px;height:44px;border-radius:15px}
 #grpModal .gm-title,#editCombinedModal #fileEditorTitle{font-size:21px;overflow-wrap:anywhere}
 #grpModal .gm-sub{margin:2px 0 0;font-size:12px}
@@ -1363,7 +1369,7 @@ main.profile-studio #newProfilePhoto{position:absolute;inset:0;width:100%;height
 #grpModal .gm-type-option strong{font-size:12px;margin:0;font-weight:700}
 #grpModal .gm-type-grid input:checked+.gm-type-option{background:var(--paper);box-shadow:0 2px 7px #1417201a}
 #grpModal .gm-type-grid input:checked+.gm-type-option strong{color:var(--mark)}
-#grpModal .gm-thumbs{grid-template-columns:repeat(2,minmax(0,1fr));max-height:260px}
+#grpModal .gm-thumbs{grid-template-columns:repeat(2,minmax(0,1fr))}
 #grpModal .gm-th{border-radius:12px}
 #grpModal .gm-auto{grid-row:1;aspect-ratio:auto;min-height:44px;font-size:13px;text-transform:none;gap:7px;border:1px solid var(--hair);background:var(--field);font-family:inherit}
 #grpModal .gm-th.on{border-color:var(--mark);box-shadow:inset 0 0 0 1px var(--mark)}
@@ -1374,7 +1380,7 @@ main.profile-studio #newProfilePhoto{position:absolute;inset:0;width:100%;height
 #editCombinedModal .file-editor-group{padding:18px}
 #editCombinedModal .file-editor-field:last-child{margin-bottom:0}
 #grpModal .gm-row,#editCombinedModal .file-editor-footer{position:sticky;bottom:0;z-index:5;background:var(--paper);border-top:1px solid var(--hair);padding:12px 16px;gap:8px;box-shadow:0 -5px 16px #181a2406}
-#grpModal .gm-row{margin:18px -18px 0}
+#grpModal .gm-row{position:static;margin:0}
 #grpModal .gm-row button{font-family:inherit;font-size:13px;min-height:44px;padding:9px 5px;border-radius:12px;font-weight:700}
 #grpModal .gm-row #gmSave{flex:1.35}
 #grpModal .gm-row button:nth-child(2):not(#gmSave){background:var(--tint)!important;color:var(--mark)}
@@ -1382,8 +1388,9 @@ main.profile-studio #newProfilePhoto{position:absolute;inset:0;width:100%;height
  main:is(.profile-studio,.post-studio){padding:18px 12px 44px}
  #editCombinedModal .file-editor-content{padding:16px}
  #editCombinedModal .file-editor-section+section{border-top:1px solid var(--hair);padding-top:16px}
- #grpModal .gm-card{padding:0 14px!important}
- #grpModal .gm-heading,#grpModal .gm-row{margin-inline:-14px;padding-inline:14px;gap:7px}
+ #grpModal .gm-body{padding-inline:14px}
+ #grpModal .gm-heading,#grpModal .gm-row{padding:10px 12px;gap:6px}
+ #grpModal .gm-row .gm-btn{min-width:0;padding-inline:3px}
  #grpModal .gm-row button{font-size:12px}
 }
 '''
