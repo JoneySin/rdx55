@@ -638,7 +638,8 @@ async def actor_profile_display(req):
     profile_edit_modal = f'''
     <div class="edit-modal" id="actorEditModal" role="dialog" aria-modal="true" aria-labelledby="actorEditTitle" onclick="if(event.target===this)closeActorEditModal()">
       <div class="em-card profile-modal-card"><button class="em-close" type="button" aria-label="Close" onclick="closeActorEditModal()">&#10005;</button>
-        <div class="profile-studio-kicker">Profile studio</div><h2 class="em-title" id="actorEditTitle">Edit profile</h2><p class="profile-help">Update the details below. Your photo can be changed here too.</p>
+        <h2 class="em-title" id="actorEditTitle">Edit profile</h2>
+        <div class="profile-edit-body">
         <div class="profile-section"><div class="profile-media"><div class="profile-photo"><img loading="lazy" id="actorEditPreview" src="/api/actor/photo?id={actor_id}&amp;v={html.escape(str(photo_v), quote=True)}" alt="Current profile photo"></div>
           <div class="profile-media-copy"><label class="profile-field">Profile photo<input class="profile-file" type="file" accept="image/*" onchange="updateActorAvatar('{actor_id}',this)"></label><div class="profile-help">The photo is updated immediately when selected.</div></div></div></div>
         <form action="/api/actor/update_profile" method="post" data-profile-form><input type="hidden" name="actor_id" value="{actor_id}">
@@ -646,6 +647,7 @@ async def actor_profile_display(req):
           {actor_form_fields(actor_name, category, actor.get("bio", ""), ", ".join(tags_list), links)}
           <div class="profile-form-actions"><button class="profile-cancel" type="button" onclick="closeActorEditModal()">Cancel</button><button class="em-save-btn" type="submit">Save changes</button></div>
         </form>
+        </div>
       </div>
     </div>''' if role == 'admin' else ""
 
@@ -860,7 +862,7 @@ function switchActorTab(ev,tId){{
     var name=(ev&&ev.currentTarget&&ev.currentTarget.dataset&&ev.currentTarget.dataset.tab)||tId;
     activateActorTab(name);
 }}
-function openActorEditModal(){{document.getElementById('actorEditModal').classList.add('open');}}
+function openActorEditModal(){{document.getElementById('actorEditModal').classList.add('open');document.querySelector('#actorEditModal .profile-edit-body').scrollTop=0;}}
 function closeActorEditModal(){{var m=document.getElementById('actorEditModal'),f=m&&m.querySelector('form[data-profile-form]');if(f&&f.dataset.saving==='true'){{showToast('Please wait for the save to finish.');return;}}if(m)m.classList.remove('open');}}
 function resetActorSearchPage(){{actCurPage=1;actOffset=0;actOffHist=[];actPageGroups={{}};}}
 async function triggerActorSearchAjax(fresh){{

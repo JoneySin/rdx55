@@ -437,6 +437,7 @@ document.addEventListener('DOMContentLoaded',function(){
     let pan=null;
     function finish(cancel){
         const state=pan;pan=null;
+        document.removeEventListener('touchmove',moveDrawer);
         if(!state||!state.dragging)return;
         drawer.classList.remove('dragging');
         drawer.style.removeProperty('transform');
@@ -458,9 +459,10 @@ document.addEventListener('DOMContentLoaded',function(){
                 if(el.scrollWidth>el.clientWidth&&/auto|scroll/.test(getComputedStyle(el).overflowX))return;
             }
         }
+        document.addEventListener('touchmove',moveDrawer,{passive:false});
         pan={open,x:t.clientX,y:t.clientY,start:performance.now(),width:drawer.offsetWidth,dragging:false};
     },{passive:true});
-    document.addEventListener('touchmove',function(e){
+    function moveDrawer(e){
         if(!pan)return;
         if(e.touches.length!==1||!e.cancelable){finish(true);return;}
         const t=e.touches[0],dx=t.clientX-pan.x,dy=t.clientY-pan.y;
@@ -474,7 +476,7 @@ document.addEventListener('DOMContentLoaded',function(){
         const progress=Math.min(1,Math.max(0,(pan.open?1:0)+dx/pan.width));
         drawer.style.transform='translateX('+((progress-1)*100)+'%)';
         shade.style.opacity=String(progress);
-    },{passive:false});
+    }
     document.addEventListener('touchend',()=>finish(false),{passive:true});
     document.addEventListener('touchcancel',()=>finish(true),{passive:true});
     window.addEventListener('pagehide',()=>{finish(true);closeSidebar();});
@@ -853,6 +855,7 @@ function editFile(fid, col, encName, encCaption){
     if(document.getElementById('emAddCaption'))document.getElementById('emAddCaption').value=currentCaption;
     setFileEditPreview(fid,col);
     document.getElementById('editCombinedModal').classList.add('open');
+    document.querySelector('#editCombinedModal .file-editor-body').scrollTop=0;
     document.getElementById('emQuality').value='';
     document.getElementById('emGroupId').value='';
     fileEditorGroup='';fileGroupChanged();loadFileEditorDetails();
@@ -1348,9 +1351,23 @@ main.profile-studio #newProfilePhoto{position:absolute;inset:0;width:100%;height
 :is(main.post-studio,main.profile-studio,#editCombinedModal,#grpModal) :is(.post-field,.profile-field,.file-editor-field,.gm-label){font-size:13px;font-weight:700;color:var(--ink);letter-spacing:0}
 :is(main.post-studio,main.profile-studio,#editCombinedModal,#grpModal) :is(.post-input,.em-input,.gm-input,.gm-episode-input){font-family:inherit;font-size:14px;min-height:45px;border:1px solid var(--hair);border-radius:12px;background:var(--field);max-width:100%;color:var(--ink)}
 :is(main.post-studio,main.profile-studio,#editCombinedModal,#grpModal) :is(.post-input,.em-input,.gm-input,.gm-episode-input):focus{outline:0;border-color:var(--mark);box-shadow:0 0 0 3px var(--tint);background:var(--paper)}
-#editCombinedModal .file-editor{background:var(--paper);border-radius:23px;scroll-padding-bottom:100px;overflow:auto;max-height:calc(100dvh - 24px)}
-html:has(#grpModal.open),body:has(#grpModal.open){overflow:hidden}
-#grpModal{overflow:hidden;overscroll-behavior:none;padding:10px}
+html:has(.edit-modal.open,#playlistPicker:not([hidden]),#rbConflict:not([hidden])),
+body:has(.edit-modal.open,#playlistPicker:not([hidden]),#rbConflict:not([hidden])){overflow:hidden}
+:is(#grpModal,#editCombinedModal,#actorEditModal,#mergeModal){overflow:hidden;overscroll-behavior:none;padding:10px}
+#mergeModal .merge-card{max-height:100%;overflow-y:auto;overscroll-behavior:contain}
+#actorEditModal .profile-modal-card,#editCombinedModal .file-editor{display:flex;flex-direction:column;overflow:hidden;max-height:100%;min-height:0;background:var(--paper,var(--card));border-radius:23px}
+#actorEditModal .profile-modal-card{padding:0!important}
+#actorEditModal .em-title{margin:0;padding:18px 56px 16px 18px;border-bottom:1px solid var(--border)}
+#actorEditModal .profile-edit-body{padding:14px}
+#actorEditModal .profile-edit-body,#editCombinedModal .file-editor-body{min-height:0;overflow-y:auto;overscroll-behavior:contain;scroll-padding-block:12px}
+#actorEditModal .em-title,#editCombinedModal .file-editor-head,#editCombinedModal .file-editor-footer{flex:none}
+#editCombinedModal .file-editor-footer{position:static}
+.rb-conflict-card,.delete-dialog-card,.playlist-picker-card{overscroll-behavior:contain}
+@media(max-height:480px){
+ #editCombinedModal .file-editor .file-editor-head,#grpModal .gm-card .gm-heading{padding-block:5px}
+ #editCombinedModal .file-editor .file-editor-footer,#grpModal .gm-card .gm-row{padding-block:5px}
+ #editCombinedModal .file-editor .em-close{top:8px}
+}
 #grpModal .gm-card{display:flex;flex-direction:column;padding:0;background:var(--paper);border-radius:23px;overflow:hidden;max-height:100%;min-height:0}
 #grpModal .gm-body{min-height:0;overflow-y:auto;overscroll-behavior:none;padding:0 18px 16px;scroll-padding-block:12px}
 #grpModal .gm-heading,#grpModal .gm-row{flex:none}
@@ -1449,6 +1466,7 @@ _ADMIN_MODALS = """
         <div class="em-card file-editor">
             <button class="em-close" type="button" aria-label="Close file editor" onclick="closeCombinedModal()">&#10005;</button>
             <header class="file-editor-head"><span class="file-symbol"><svg class="editor-symbol" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h18v14H3zM10 9l5 3-5 3z"/></svg></span><h2 class="em-title" id="fileEditorTitle">Edit file</h2></header>
+            <div class="file-editor-body">
             <div class="file-editor-content">
                 <section class="file-editor-section" aria-labelledby="fileDetailsTitle">
                     <div class="file-editor-section-head"><span class="file-editor-number"><svg class="editor-symbol" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20l1-5L17 3l4 4L9 19zM14 6l4 4"/></svg></span><div><h3 id="fileDetailsTitle">File details</h3></div></div>
@@ -1473,6 +1491,7 @@ _ADMIN_MODALS = """
                 <p class="file-editor-help">The move is saved separately. Save other file edits using Save Changes.</p>
                 <p class="file-editor-load" id="emEditorStatus" role="status" aria-live="polite"></p><button class="file-editor-retry" id="emEditorRetry" type="button" onclick="loadFileEditorDetails()" hidden>Retry loading file details</button>
             </section>
+            </div>
             <footer class="file-editor-footer"><button class="file-editor-cancel" type="button" onclick="closeCombinedModal()">Cancel</button><button class="em-save-btn" id="emSaveBtn" type="button" onclick="saveAllChanges()" disabled>Save Changes</button></footer>
         </div>
     </div>
