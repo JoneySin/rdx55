@@ -34,7 +34,7 @@ class BrandFaviconTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_public_icons_have_valid_formats_and_sizes(self):
         for name, size in [('brand-icon-32.png', 32), ('brand-icon-192.png', 192)]:
-            response = await self.client.get('/' + name + '?v=2')
+            response = await self.client.get('/' + name + '?v=3')
             self.assertEqual(response.status, 200)
             self.assertEqual(response.content_type, 'image/png')
             self.assertIn('public', response.headers['Cache-Control'])
@@ -47,7 +47,7 @@ class BrandFaviconTests(unittest.IsolatedAsyncioTestCase):
         icon = await response.read()
         self.assertEqual(icon[:4], b'\x00\x00\x01\x00')
         self.assertGreaterEqual(struct.unpack('<H', icon[4:6])[0], 3)
-        head = await self.client.head('/brand-icon-32.png?v=2')
+        head = await self.client.head('/brand-icon-32.png?v=3')
         self.assertEqual(head.status, 200)
         self.assertEqual(await head.read(), b'')
 
@@ -67,6 +67,6 @@ class BrandFaviconTests(unittest.IsolatedAsyncioTestCase):
         for html in (landing, mini, watch, dashboard, guest):
             self.assertIn(FAVICON_LINKS, html)
             self.assertNotIn('__FAVICON_LINKS__', html)
-            self.assertIn('href="/favicon.ico?v=2"', html)
-            self.assertIn('href="/brand-icon-32.png?v=2"', html)
-            self.assertIn('href="/brand-icon-192.png?v=2"', html)
+            self.assertIn('href="/favicon.ico?v=3"', html)
+            self.assertIn('href="/brand-icon-32.png?v=3"', html)
+            self.assertIn('href="/brand-icon-192.png?v=3"', html)

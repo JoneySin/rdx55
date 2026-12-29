@@ -1443,7 +1443,7 @@ class EditorPlayerTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('href="/stats"', user)
         self.assertNotIn('id="sidebar"', user)
         self.assertNotIn('id="inlinePlayer"', user)
-        self.assertIn('aria-label="DeleteFlix home"', admin)
+        self.assertIn('aria-label="RdxTv home"', admin)
 
     def test_shared_page_title_is_escaped_and_player_only_for_authenticated_users(self):
         admin = build_page('<script>bad</script>', '', role='admin').text

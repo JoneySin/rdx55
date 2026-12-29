@@ -21,10 +21,10 @@ _STATS_CSS = """<style>
 .stats-page :is(button,.stats-refresh){display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:42px;padding:9px 14px;font-family:inherit;font-size:13px;font-weight:700;border:1px solid var(--border);border-radius:12px;text-decoration:none;background:var(--card);color:var(--text);cursor:pointer;flex-shrink:0}
 .stats-page :is(button,a):hover{border-color:var(--accent)}
 .stats-page :focus-visible{outline:3px solid var(--blue);outline-offset:2px}
-.overview-panel{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:24px;padding:clamp(18px,3vw,32px);border-radius:22px;background:radial-gradient(ellipse at top left,color-mix(in srgb,var(--brand) 26%,transparent),transparent 65%),#191714;color:white;border:1px solid #ffffff18;box-shadow:0 10px 26px #10152618}
+.overview-panel{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:24px;padding:clamp(18px,3vw,32px);border-radius:22px;background:radial-gradient(ellipse at top left,color-mix(in srgb,var(--brand) 26%,transparent),transparent 65%),#101016;color:white;border:1px solid #ffffff18;box-shadow:0 10px 26px #10152618}
 .overview-label{font-size:14px;font-weight:700}
 .overview-value{font-size:clamp(36px,6vw,58px);letter-spacing:-.05em;font-weight:800;line-height:1.2;overflow-wrap:anywhere}
-.overview-note{color:#ded5cc;font-size:13px;margin-top:5px}
+.overview-note{color:#dddde6;font-size:13px;margin-top:5px}
 .overview-side{display:flex;align-items:center;gap:clamp(16px,3vw,32px)}
 .distribution-ring{--diameter:clamp(94px,12vw,142px);width:var(--diameter);height:var(--diameter);border-radius:50%;display:grid;place-items:center;flex:none;background:conic-gradient(var(--green) var(--p),var(--blue) var(--p) var(--pc),var(--gold) var(--pc))}
 .distribution-ring.empty{background:#444652}
@@ -305,4 +305,4 @@ async def stats(req):
   </section>
   <p class="stats-footnote">File and thumbnail counts may be cached for up to a minute. Group counts include legacy records.</p>
 </main>{_STATS_JS}'''
-    return build_page("Stats - DeleteFlix", body, "", "stats", role)
+    return build_page("Stats - RdxTv", body, "", "stats", role)

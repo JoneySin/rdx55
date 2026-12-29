@@ -1,58 +1,60 @@
-"""DeleteFlix artwork for the web, watch pages and Telegram."""
+"""RdxTv artwork for the web, watch pages and Telegram."""
 FAVICON_LINKS = (
-    '<link rel="icon" href="/favicon.ico?v=2" sizes="any">'
-    '<link rel="icon" href="/brand-icon-32.png?v=2" type="image/png" sizes="32x32">'
-    '<link rel="icon" href="/brand-icon-192.png?v=2" type="image/png" sizes="192x192">'
-    '<link rel="apple-touch-icon" href="/brand-icon-192.png?v=2" sizes="192x192">'
+    '<link rel="icon" href="/favicon.ico?v=3" sizes="any">'
+    '<link rel="icon" href="/brand-icon-32.png?v=3" type="image/png" sizes="32x32">'
+    '<link rel="icon" href="/brand-icon-192.png?v=3" type="image/png" sizes="192x192">'
+    '<link rel="apple-touch-icon" href="/brand-icon-192.png?v=3" sizes="192x192">'
 )
 
-# Keep the tag and film perforations identical at header and favicon sizes.
-MARK = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 150 100" focusable="false">
-<path fill="#ff7000" d="M55 0H134Q150 0 150 16V84Q150 100 134 100H53Q44 100 37 93L4 59Q-4 51 4 42L39 7Q46 0 55 0"/>
-<g class="brand-symbol" fill="#101010">
-<path d="M57 28Q57 21 63 25L98 46Q103 49 98 53L63 74Q57 77 57 71Z"/>
-<rect x="115" y="16" width="21" height="24" rx="5"/>
-<rect x="115" y="55" width="21" height="24" rx="5"/>
-</g></svg>"""
+# Shared vector artwork. The television also serves as the square browser icon.
+MARK = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 106" focusable="false">
+<g class="brand-symbol" fill="#ef101b">
+ <path d="M81 33 53 7l32 23L102 5 87 33Z"/>
+ <circle cx="53" cy="7" r="5"/><circle cx="102" cy="5" r="5"/>
+ <path d="M30 91 26 55Q24 35 46 31L108 24Q137 20 133 51L131 67 119 72 121 48Q122 31 105 34L58 41Q43 44 43 59L42 91Z"/>
+ <path d="M76 99 130 77Q130 98 110 99Z"/>
+ <path d="M23 69C-45 114 55 119 134 72Q187 38 134 36C193 50 -24 131 23 69Z"/>
+</g>
+<path fill="currentColor" d="M30 90 26 55Q24 35 46 31L84 27Q31 34 33 57Z"/>
+<path fill="#090a10" d="M42 90 43 59Q43 44 58 41L105 34Q122 31 121 48L119 65Q87 84 42 90Z"/>
+<path fill="white" d="M69 49Q69 45 73 47L95 60Q99 62 95 65L73 78Q69 80 69 76Z"/>
+<g fill="white"><circle cx="51" cy="5" r="1.7"/><circle cx="100" cy="3.5" r="1.7"/></g>
+</svg>"""
 
-# Rounded lettering without a font download. Reuse the repeated letter outlines.
-_E = '<path fill-rule="evenodd" d="M63 68Q63 77 54 77H24Q27 86 44 82C60 76 65 92 51 98C25 109 0 95 0 68C0 25 63 15 63 68ZM23 62H41C41 48 24 48 23 62Z"/>'
-_L = '<rect y="3" width="25" height="98" rx="12.5"/>'
-_WORD = f"""<svg aria-hidden="true" viewBox="0 0 600 104" fill="currentColor">
-<path fill-rule="evenodd" d="M0 20Q0 8 13 8H36C99 8 99 100 36 100H13Q0 100 0 88ZM27 31V77H35C62 77 62 31 35 31Z"/>
-<g transform="translate(85)">{_E}</g><g transform="translate(155)">{_L}</g>
-<g transform="translate(187)">{_E}</g>
-<path d="M261 27C261 8 286 8 286 27V30H294C308 30 308 50 294 50H286V72Q286 81 295 79C310 76 312 96 297 100Q261 107 261 73V50C247 50 247 30 261 30Z"/>
-<g transform="translate(310)">{_E}</g>
-<path d="M379 21Q379 8 393 8H430C447 8 447 31 430 31H406V46H425C441 46 441 68 425 68H406V88C406 106 379 106 379 88Z"/>
-<g transform="translate(451)">{_L}</g>
-<rect x="486" y="29" width="26" height="72" rx="13"/><circle cx="499" cy="10.5" r="10.5" fill="#ff7000"/>
-<path d="M533 42L586 89M585 42L533 89" fill="none" stroke="currentColor" stroke-width="24" stroke-linecap="round"/>
+_WORD = """<svg aria-hidden="true" viewBox="0 0 392 102" fill="currentColor">
+<g transform="translate(19 27) skewX(-15)">
+ <path d="M0 72V2H53Q79 2 79 24Q79 44 55 46L81 72H56L26 41V33H48Q60 33 60 24Q60 16 48 16H19V72Z"/>
+ <path fill-rule="evenodd" d="M132 0H150V48Q150 73 125 73H106Q81 73 81 47Q81 18 111 18Q125 18 132 23ZM132 36Q127 32 113 32Q100 32 100 47Q100 59 112 59H121Q132 59 132 47Z"/>
+ <path d="M152 18H174L188 35 202 18H224L198 45 224 72H201L187 56 173 72H150L176 45Z"/>
+ <path fill="#ed0b15" d="M210 2H282V16H256V72H236V16H210ZM273 19H294L311 55 325 19H346L320 72H299Z"/>
+</g>
+<path d="M350 4Q381 2 388 32M351 15Q371 14 376 34M352 26Q362 25 364 36" stroke="#f20d17" fill="none" stroke-width="7" stroke-linecap="round"/>
 </svg>"""
 
 BRAND_MARKUP = (
     f'<span class="brand-mark" aria-hidden="true">{MARK}</span>'
-    f'<span class="brand-copy"><span class="brand-word"><span>DeleteFlix</span>{_WORD}</span>'
-    '<span class="brand-sub">ALL FILES HERE</span></span>'
+    f'<span class="brand-copy"><span class="brand-word"><span>RdxTv</span>{_WORD}</span>'
+    '<span class="brand-sub">LIVE TV <b>•</b> MOVIES <b>•</b> WEB SERIES</span></span>'
 )
 
 BRAND_CSS = """
-:is(.logo,.sb-brand):has(.brand-copy){gap:5px;display:inline-flex;align-items:center}
-.brand-mark{display:block;flex:none;width:45px;height:30px}
+:is(.logo,.sb-brand):has(.brand-copy){gap:1px;display:inline-flex;align-items:center}
+.brand-mark{display:block;flex:none;width:51px;height:34px;color:#fff}
 .brand-mark svg,.brand-copy svg{display:block;width:100%;height:100%}
-.brand-copy{display:flex;flex:none;flex-direction:column;align-items:flex-start;gap:3px;line-height:1}
-.brand-word{color:#fff;display:block;width:108px;height:19px;position:relative;letter-spacing:0;text-transform:none;text-shadow:none}
+.brand-copy{display:flex;flex:none;flex-direction:column;align-items:flex-start;gap:2px;line-height:1}
+.brand-word{color:#fff;display:block;width:115px;height:30px;position:relative;letter-spacing:0;text-transform:none;text-shadow:none}
 .brand-word span{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
-.brand-sub{color:#c4c4c4;font:italic 900 9px/1 Arial,sans-serif;letter-spacing:2.2px;white-space:nowrap;text-transform:uppercase}
-.light .brand-word{color:#080808}
-.light .brand-sub{color:#444}
+.brand-sub{color:#eeeef2;font:italic 700 7px/1 Arial,sans-serif;letter-spacing:.55px;white-space:nowrap;text-transform:uppercase}
+.brand-sub b{color:#f01824}
+.light .brand-word,.light .brand-mark{color:#101018}
+.light .brand-sub{color:#34343c}
 @media(max-width:400px){
  .topbar{gap:6px;padding:0 10px}
  .topbar .theme-btn{padding:6px 7px;white-space:nowrap}
 }
 @media(max-width:359px){
- .brand-mark{width:39px;height:26px}
- .brand-word{width:92px;height:16px}
- .brand-sub{font-size:8px;letter-spacing:1.75px}
+ .brand-mark{width:42px;height:28px}
+ .brand-word{width:103px;height:27px}
+ .brand-sub{font-size:6.5px;letter-spacing:.35px}
 }
 """

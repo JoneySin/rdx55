@@ -83,4 +83,4 @@ async def render_catalog(kind, collection, role):
       </div>
     </main>
     <script>mountCatalog('{prefix}', '{DEFAULT_CATALOG_MODE}', {CATALOG_PAGE_SIZE}, {str(bool(more)).lower()})</script>'''
-    return build_page(title + ' · DeleteFlix', body, '', title.lower(), role)
+    return build_page(title + ' · RdxTv', body, '', title.lower(), role)
