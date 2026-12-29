@@ -1311,6 +1311,17 @@ CSS += r'''
  --ink:var(--text);--paper:var(--card);--rubine:#dc1736;
  --tint:color-mix(in srgb,var(--rubine) 8%,var(--paper));--hair:color-mix(in srgb,var(--ink) 12%,transparent);
  --field:color-mix(in srgb,var(--ink) 3%,var(--paper));--mark:color-mix(in srgb,#f82748 74%,var(--ink))}
+/* Keep primary actions red and distinguish sections by their icons. */
+main.post-studio .post-section:first-child .post-step,#grpModal .gm-symbol,#editCombinedModal .file-editor-group .file-editor-number,main.profile-studio .profile-section:last-of-type .profile-section-head>span{--hue:#9761ef}
+main.profile-studio .profile-photo,main.post-studio .post-section:nth-child(3) .post-step,#editCombinedModal .file-editor-section:nth-child(2) .file-editor-number{--hue:#11af95}
+main.profile-studio .profile-section-head>span,main.post-studio .post-section:nth-child(2) .post-step,#editCombinedModal .file-editor-section:first-child .file-editor-number{--hue:#3989ed}
+main.post-studio .post-section:nth-child(4) .post-step{--hue:#ef971d}
+:is(main.post-studio,main.profile-studio,#grpModal,#editCombinedModal) :is(.post-step,.profile-photo,.profile-section-head>span,.gm-symbol,.file-editor-number){
+ --tint:color-mix(in srgb,var(--hue,var(--rubine)) 14%,var(--paper));
+ --mark:color-mix(in srgb,var(--hue,#f82748) 64%,var(--ink))}
+#grpModal .gm-type-grid label:first-child{--mark:color-mix(in srgb,#3989ed 63%,var(--ink))}
+#grpModal .gm-type-grid label:last-child{--mark:color-mix(in srgb,#9761ef 66%,var(--ink))}
+#grpModal .gm-thumbs .gm-auto.on{--mark:color-mix(in srgb,#11af95 60%,var(--ink));--tint:color-mix(in srgb,#11af95 12%,var(--paper))}
 .editor-symbol{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round;flex:none}
 main:is(.post-studio,.profile-studio) :is(.post-studio-header,.profile-studio-head){display:flex;align-items:center;gap:13px;margin:0 0 18px}
 main:is(.post-studio,.profile-studio) header .back-pill-btn{display:grid;place-items:center;width:auto;min-width:74px;height:40px;font-size:13px;flex:none;border-radius:24px;background:var(--paper);border:1px solid var(--hair);padding:0;color:var(--ink)}

@@ -893,7 +893,7 @@ function openGroupModal(o){
         nameInput.maxLength=Math.max(80,GM.defaultTitle.length);
     }
     gmRenderThumbs();gmRenderMembers();
-    if(!edit)gmSearchGroups('');
+    if(!edit)gmSyncSaveButton();
 }
 function gmChangeType(type){
     if(type==='series'&&!GM.seriesOrdered){
@@ -1022,10 +1022,12 @@ function gmSearchGroups(q){
     GM.pick=null;GM.pickTarget=null;GM.pickConfirmed=false;
     var section=document.getElementById('gmTypeSection'),note=document.getElementById('gmPickNote'),list=document.getElementById('gmGroupList');
     if(section)section.style.display='';if(note){note.style.display='none';note.innerHTML='';}
-    if(list)list.innerHTML='<div class="gm-note">Searching groups...</div>';
-    gmPickStatus(q.trim()?'Select a destination below, or clear the search to create a new group.':'');
+    q=q.trim();
+    if(list)list.innerHTML=q?'<div class="gm-note">Searching groups...</div>':'';
+    gmPickStatus(q?'Select a destination below, or clear the search to create a new group.':'');
     gmRenderMembers();gmSyncSaveButton();
     var request=++gmSearchRequest;
+    if(!q)return;
     gmSearchTimer=setTimeout(async function(){
         try{
             var r=await fetch('/api/group/list?q='+encodeURIComponent(q||''),{cache:'no-store'}),d=await r.json(),h='';
@@ -1040,7 +1042,7 @@ function gmSearchGroups(q){
             var el=document.getElementById('gmGroupList');if(el)el.innerHTML='';
             gmPickStatus(e.message||'Could not search groups.',true);
         }
-    },q?250:0);
+    },250);
 }
 function gmPickGroup(el){
     var id=el.getAttribute('data-gid'),same=(GM.pick===id);
