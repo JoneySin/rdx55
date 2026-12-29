@@ -45,9 +45,11 @@ async def telegram_media(req):
 _LAUNCH = """<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Admin sign in</title>
-<style>body{background:#090a0d;color:white;text-align:center;margin:30vh auto;font:16px system-ui}
-a{color:white;background:#c50914;padding:12px 20px;border-radius:9px;text-decoration:none}</style>
-</head><body><p id="status">Checking admin access…</p><a href="/login">Admin sign in</a>
+<style>body{background:radial-gradient(ellipse 80% 50% at 80% 10%,rgba(229,9,20,.16),transparent 52%),#0b0c10;color:#f5f6fa;margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;box-sizing:border-box;font:500 15px/1.5 'DM Sans',system-ui,-apple-system,sans-serif}
+.box{width:min(360px,100%);background:#141519;border:1px solid #272a36;border-radius:20px;padding:28px 24px;text-align:center;box-shadow:0 24px 64px rgba(0,0,0,.4)}
+p{margin:0 0 18px;color:#9ea3b4}
+a{display:inline-flex;align-items:center;justify-content:center;color:#fff;background:#e50914;padding:11px 22px;border-radius:11px;text-decoration:none;font-weight:750;font-size:14px}</style>
+</head><body><div class="box"><p id="status">Checking admin access…</p><a href="/login">Admin sign in</a></div>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script>
 (async()=>{

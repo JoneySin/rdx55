@@ -17,27 +17,28 @@ __TELEGRAM_SCRIPT__
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700;900&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <style>
 :root{{
---bg:#0a0a0c;--bg2:#111116;--bg3:#1d1d26;--card:#14141f;--border:#262636;--text:#ffffff;--muted:#a0a0b0;--accent:#e50914;
---nav1:rgba(10,10,12,.95);--nav2:rgba(10,10,12,.4);
+--bg:#0b0c10;--bg2:#12141a;--bg3:#1a1d26;--card:#141519;--border:#272a36;--text:#f5f6fa;--muted:#9ea3b4;--accent:#e50914;
+--nav1:rgba(11,12,16,.92);--nav2:rgba(11,12,16,.5);
 }}
 html.light{{
---bg:#f4f5f7;--bg2:#ffffff;--bg3:#eef0f4;--card:#ffffff;--border:#d2d5df;--text:#0a0a0c;--muted:#62627a;--accent:#e50914;
---nav1:rgba(255,255,255,.95);--nav2:rgba(255,255,255,.4);
+--bg:#f4f5f8;--bg2:#ffffff;--bg3:#eef0f5;--card:#ffffff;--border:#dcdfe8;--text:#12151f;--muted:#5c6476;--accent:#e50914;
+--nav1:rgba(255,255,255,.94);--nav2:rgba(255,255,255,.45);
 }}
 *{{margin:0;padding:0;box-sizing:border-box;}}
-body{{background:var(--bg);font-family:'DM Sans',sans-serif;color:var(--text);min-height:100vh;transition:background .2s,color .2s;}}
-.navbar{{width:100%;padding:16px 4%;display:flex;align-items:center;justify-content:space-between;position:fixed;top:0;z-index:999;background:linear-gradient(to bottom,var(--nav1),var(--nav2),transparent);backdrop-filter:blur(6px);transition:background .3s;}}
-.logo{{font-size:24px;font-weight:900;letter-spacing:1px;color:var(--accent);display:flex;align-items:center;gap:8px;text-decoration:none;transition:.3s;}}
-.logo:hover{{transform:scale(1.02);}}
-.theme-btn{{background:var(--card);border:1px solid var(--border);color:var(--text);padding:8px 16px;border-radius:10px;font-family:'DM Sans',sans-serif;font-weight:800;font-size:13px;cursor:pointer;transition:.2s;}}
-.theme-btn:hover{{border-color:var(--accent);color:var(--accent);}}
-.hero-container{{width:100%;max-width:722px;margin:auto;padding:86px 16px 40px;}}
-#toast{{visibility:hidden;min-width:200px;background:var(--accent);color:#fff;text-align:center;border-radius:10px;padding:12px 18px;position:fixed;right:20px;bottom:20px;z-index:9999;font-size:13px;font-weight:800;box-shadow:0 10px 30px rgba(0,0,0,.45);}}
-#toast.show{{visibility:visible;animation:fi .35s,fo .35s 2.4s;}}
+body{{background:radial-gradient(ellipse 80% 45% at 50% 0%,rgba(229,9,20,.10),transparent 55%),var(--bg);font-family:'DM Sans',system-ui,-apple-system,sans-serif;color:var(--text);min-height:100vh;transition:background-color .2s,color .2s;-webkit-font-smoothing:antialiased;}}
+html.light body{{background:radial-gradient(ellipse 80% 45% at 50% 0%,rgba(229,9,20,.05),transparent 55%),var(--bg);}}
+.navbar{{width:100%;height:64px;padding:0 clamp(14px,4vw,40px);display:flex;align-items:center;justify-content:space-between;position:fixed;top:0;z-index:999;background:var(--nav1);border-bottom:1px solid var(--border);backdrop-filter:blur(16px) saturate(140%);-webkit-backdrop-filter:blur(16px) saturate(140%);transition:background-color .2s;}}
+.logo{{font-size:20px;font-weight:900;letter-spacing:.5px;color:var(--accent);display:flex;align-items:center;gap:8px;text-decoration:none;transition:.2s;}}
+.logo:hover{{opacity:.92;}}
+.theme-btn{{background:var(--bg3);border:1px solid var(--border);color:var(--text);padding:7px 14px;border-radius:10px;font-family:inherit;font-weight:700;font-size:12.5px;cursor:pointer;transition:background-color .16s,border-color .16s;}}
+.theme-btn:hover{{border-color:var(--muted);background:var(--card);}}
+.hero-container{{width:100%;max-width:744px;margin:auto;padding:86px 16px 44px;}}
+#toast{{visibility:hidden;min-width:200px;background:var(--bg2);color:var(--text);border:1px solid var(--border);border-left:4px solid var(--accent);text-align:center;border-radius:12px;padding:12px 18px;position:fixed;right:20px;bottom:20px;z-index:9999;font-size:13px;font-weight:700;box-shadow:0 16px 40px rgba(0,0,0,.42);}}
+#toast.show{{visibility:visible;animation:fi .3s,fo .3s 2.4s;}}
 @keyframes fi{{from{{opacity:0;transform:translateY(12px);}}to{{opacity:1;transform:translateY(0);}}}}
 @keyframes fo{{from{{opacity:1;transform:translateY(0);}}to{{opacity:0;transform:translateY(12px);}}}}
-@media(max-width:768px){{.logo{{font-size:20px;}}}}
-@media(max-width:500px){{.hero-container{{padding:76px 10px 30px;}}}}
+@media(max-width:768px){{.logo{{font-size:18px;}}}}
+@media(max-width:500px){{.hero-container{{padding:78px 10px 30px;}}}}
 __THEME_TOKENS__
 __BRAND_CSS__
 __PLAYER_CSS__

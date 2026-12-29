@@ -11,20 +11,20 @@ logger = logging.getLogger(__name__)
 profile_routes = web.RouteTableDef()
 
 _PROFILE_CSS = """<style>
-.prof-status{background:var(--bg3);padding:15px;border-radius:6px;margin-bottom:22px;transition:background .2s}
-.prof-tab-bar{display:flex;gap:4px;background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:4px;margin-bottom:20px;transition:background .2s,border-color .2s}
-.prof-tab{flex:1;padding:8px 0;border-radius:5px;border:none;cursor:pointer;font-size:13px;font-weight:600;font-family:inherit;background:transparent;color:var(--muted);transition:all .15s}
-.prof-tab.active{background:var(--bg4);color:var(--text)}
+.prof-status{background:var(--bg3);border:1px solid var(--border);padding:16px 18px;border-radius:14px;margin-bottom:22px;transition:background-color .2s}
+.prof-tab-bar{display:flex;gap:4px;background:var(--bg3);border:1px solid var(--border);border-radius:12px;padding:4px;margin-bottom:22px;transition:background-color .2s,border-color .2s}
+.prof-tab{flex:1;padding:9px 12px;border-radius:9px;border:none;cursor:pointer;font-size:13px;font-weight:750;font-family:inherit;background:transparent;color:var(--muted);transition:background-color .15s,color .15s,box-shadow .15s}
+.prof-tab.active{background:var(--card);color:var(--text);box-shadow:0 2px 8px rgba(0,0,0,.14)}
 .prof-panel{display:none}.prof-panel.active{display:block}
 .prof-field{margin-bottom:18px}
-.prof-input{width:100%;background:var(--bg3);border:1px solid var(--border);border-radius:6px;padding:10px 14px;font-size:14px;color:var(--text);font-family:inherit;outline:none;box-sizing:border-box;transition:border-color .15s,background .2s}
-.prof-input:focus{border-color:var(--accent)} .prof-input::placeholder{color:var(--muted)} .prof-input:disabled{opacity:.55;cursor:default}
+.prof-input{width:100%;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:11px 14px;font-size:14px;color:var(--text);font-family:inherit;outline:none;box-sizing:border-box;transition:border-color .15s,box-shadow .15s,background-color .2s}
+.prof-input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--focus-ring)} .prof-input::placeholder{color:var(--muted)} .prof-input:disabled{opacity:.55;cursor:default;background:var(--bg3)}
 .prof-input.pass-input{padding-right:44px} .pass-wrap{position:relative}
 .pass-toggle{position:absolute;right:12px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:var(--muted);padding:0;display:flex;align-items:center}
-.str-row{display:flex;gap:4px;margin-top:8px} .str-bar{flex:1;height:3px;border-radius:2px;background:var(--bg4);transition:background .2s}
-.info-row{display:flex;align-items:center;gap:12px;background:var(--bg3);border:1px solid var(--border);border-radius:6px;padding:12px 14px;transition:background .2s,border-color .2s}
-.info-row-lbl{font-size:11px;color:var(--muted);margin-bottom:2px} .info-row-val{font-size:13px;font-weight:600;color:var(--text)}
-.prof-divider{border:none;border-top:1px solid var(--border);margin:18px 0} .prof-save-row{display:flex;justify-content:flex-end;margin-top:22px}
+.str-row{display:flex;gap:4px;margin-top:8px} .str-bar{flex:1;height:3px;border-radius:99px;background:var(--bg4);transition:background-color .2s}
+.info-row{display:flex;align-items:center;gap:12px;background:var(--bg3);border:1px solid var(--border);border-radius:12px;padding:13px 15px;transition:background-color .2s,border-color .2s}
+.info-row-lbl{font-size:11px;color:var(--muted);margin-bottom:2px} .info-row-val{font-size:13.5px;font-weight:700;color:var(--text)}
+.prof-divider{border:none;border-top:1px solid var(--border);margin:20px 0} .prof-save-row{display:flex;justify-content:flex-end;margin-top:22px}
 </style>"""
 
 _SVG_EYE_HIDE = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>'

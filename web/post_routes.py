@@ -487,9 +487,9 @@ async def posts_directory_page(req):
 
     all_posts, has_next_init = await catalog_page(posts_col, {})
 
-    admin_btn = '''<button onclick="window.location.href='/admin/create_post'" style="background:var(--accent); color:#fff; border:none; padding:10px 15px; border-radius:8px; font-weight:800; cursor:pointer; font-size:13px; flex:1; min-width:130px; box-shadow:0 4px 15px rgba(229,9,20,0.3); transition:0.2s;">➕ Create</button>''' if role == 'admin' else ""
+    admin_btn = '''<button onclick="window.location.href='/admin/create_post'" style="background:var(--accent); color:#fff; border:none; padding:10px 16px; border-radius:10px; font-weight:750; font-family:inherit; cursor:pointer; font-size:13px; flex:1; min-width:130px; box-shadow:0 4px 14px rgba(229,9,20,0.26); transition:background-color .16s;">➕ Create</button>''' if role == 'admin' else ""
     if role == 'admin':
-        admin_btn += '<button onclick="window.location.href=\'/admin/bulk_posts\'" style="background:var(--bg3);color:var(--text);border:1px solid var(--border);padding:10px 15px;border-radius:8px;font-weight:800;cursor:pointer;font-size:13px;flex:1;min-width:130px;">⚡ Group posts</button>'
+        admin_btn += '<button onclick="window.location.href=\'/admin/bulk_posts\'" style="background:var(--bg3);color:var(--text);border:1px solid var(--border);padding:10px 16px;border-radius:10px;font-weight:750;font-family:inherit;cursor:pointer;font-size:13px;flex:1;min-width:130px;transition:border-color .16s;">⚡ Group posts</button>'
 
 
     needs_details_option = ('<div class="cdd-item" data-val="__needs_details" onclick="pickPostCat(\'__needs_details\', \'Needs details\', event)">Needs details</div>'
@@ -785,37 +785,38 @@ async def single_post_display(req):
     )
     page_body = f'''
     <style>
-    .post-page{{max-width:1100px;margin:auto;padding:8px clamp(12px,3vw,24px) 60px;color:var(--text);overflow-wrap:anywhere}}
-    .post-tools{{display:flex;align-items:center;gap:8px;margin:0 0 8px}}
-    .post-tools :is(a,button){{display:grid;place-items:center;width:44px;height:44px;background:transparent;color:var(--text);border:none;border-radius:50%;cursor:pointer;touch-action:manipulation}}
+    .post-page{{max-width:1120px;margin:auto;padding:14px clamp(14px,3.5vw,28px) 64px;color:var(--text);overflow-wrap:anywhere}}
+    .post-tools{{display:flex;align-items:center;gap:8px;margin:0 0 12px}}
+    .post-tools :is(a,button){{display:grid;place-items:center;width:42px;height:42px;background:var(--bg2);color:var(--text);border:1px solid var(--border);border-radius:12px;cursor:pointer;touch-action:manipulation;transition:border-color .15s,background-color .15s,color .15s}}
     .post-tools a:first-child{{margin-right:auto}}
-    .post-tools svg{{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}}
-    .post-tools a:first-child svg{{width:25px;height:25px}}
+    .post-tools svg{{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}}
+    .post-tools a:first-child svg{{width:22px;height:22px}}
     .post-tools button{{color:var(--accent)}}
-    .post-tools :is(a,button):is(:hover,:focus-visible,:active){{background:var(--bg3)}}
+    .post-tools :is(a,button):is(:hover,:focus-visible,:active){{background:var(--bg3);border-color:var(--accent)}}
     .post-tools button:disabled{{opacity:.45;cursor:wait}}
-    .post-hero{{position:relative;overflow:hidden;border-radius:18px;background:var(--card);box-shadow:0 5px 20px #0001;outline:1px solid var(--border)}}
+    .post-hero{{position:relative;overflow:hidden;border-radius:20px;background:var(--card);box-shadow:var(--surface-shadow);border:1px solid var(--border)}}
     .post-art{{width:100%;aspect-ratio:16/9;position:relative;overflow:hidden;background:var(--bg3) center/cover}}
     .post-art:has(.portrait):before{{content:"";position:absolute;inset:-24px;background:inherit;filter:blur(18px) brightness(.62)}}
     .post-art img{{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}}
     .post-art img.portrait{{object-fit:contain}}
-    .post-info{{min-width:0;align-self:center;padding:clamp(16px,3vw,30px)}}
-    .post-category{{font-size:11px;letter-spacing:.09em;text-transform:uppercase;font-weight:800;display:inline-flex;align-items:center;gap:7px;margin-bottom:7px}}
-    .post-category:before,.post-page h2:before{{content:"";display:block;flex:none;background:var(--accent);border-radius:4px;width:4px;height:1em}}
-    .post-info h1{{font-size:clamp(23px,3vw,36px);line-height:1.15;letter-spacing:-.035em;text-wrap:balance;margin:0}}
-    .post-tags{{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}}
-    .post-tags span{{border-radius:20px;background:var(--bg3);padding:5px 10px;font-size:12px;max-width:100%}}
-    .post-info p{{margin-top:12px;white-space:pre-line;font-size:15px;line-height:1.6;color:var(--muted)}}
+    .post-info{{min-width:0;align-self:center;padding:clamp(18px,3.2vw,32px)}}
+    .post-category{{font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;font-weight:800;display:inline-flex;align-items:center;gap:7px;margin-bottom:8px;color:var(--accent)}}
+    .post-category:before,.post-page h2:before{{content:"";display:block;flex:none;background:var(--accent);border-radius:99px;width:4px;height:1em}}
+    .post-info h1{{font-size:clamp(24px,3.2vw,36px);font-weight:900;line-height:1.14;letter-spacing:-.035em;text-wrap:balance;margin:0}}
+    .post-tags{{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}}
+    .post-tags span{{border-radius:999px;background:var(--bg3);border:1px solid var(--border);color:var(--muted);padding:4px 11px;font-size:11.5px;font-weight:700;max-width:100%}}
+    .post-info p{{margin-top:14px;white-space:pre-line;font-size:14.5px;line-height:1.65;color:var(--muted)}}
     .post-info :is(p,.post-tags):empty{{display:none}}
-    .post-page section{{margin-top:22px}}
-    .post-page h2{{display:flex;align-items:center;gap:9px;font-size:18px;line-height:1.35;margin:0 0 12px}}
-    .post-actions,.post-shots{{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,135px),1fr))}}
-    .post-actions .ep-btn{{font:inherit;font-weight:700;font-size:14px;min-height:44px;cursor:pointer;background:var(--bg2);color:var(--text);border-radius:10px;border:1px solid var(--border);padding:11px 14px;text-decoration:none;overflow-wrap:anywhere}}
-    .post-actions .ep-btn:before{{content:"";display:inline-block;border-left:9px solid currentColor;border-block:6px solid transparent;margin-right:8px;vertical-align:-1px}}
-    .post-actions .ep-btn:first-child,.post-actions .ep-btn:hover{{background:#cf0713;color:white;border-color:#cf0713}}
+    .post-page section{{margin-top:26px}}
+    .post-page h2{{display:flex;align-items:center;gap:9px;font-size:18px;font-weight:850;letter-spacing:-.02em;line-height:1.35;margin:0 0 12px}}
+    .post-actions,.post-shots{{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr))}}
+    .post-actions .ep-btn{{display:inline-flex;align-items:center;justify-content:center;font:inherit;font-weight:750;font-size:14px;min-height:46px;cursor:pointer;background:var(--card);color:var(--text);border-radius:12px;border:1px solid var(--border);padding:11px 16px;text-decoration:none;overflow-wrap:anywhere;box-shadow:var(--surface-shadow);transition:background-color .15s,border-color .15s,color .15s}}
+    .post-actions .ep-btn:before{{content:"";display:inline-block;border-left:9px solid currentColor;border-block:5.5px solid transparent;margin-right:9px}}
+    .post-actions .ep-btn:first-child,.post-actions .ep-btn:hover{{background:var(--accent);color:#fff;border-color:var(--accent)}}
+    .post-actions .ep-btn:first-child:hover{{background:var(--accent-hover);border-color:var(--accent-hover)}}
     .post-actions .ep-btn:only-child{{max-width:360px}}
     .post-shots{{grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr))}}
-    .post-shots img{{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:12px}}
+    .post-shots img{{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:14px;border:1px solid var(--border)}}
     @media(min-width:820px){{.post-hero:has(.post-art:not([hidden])){{display:grid;grid-template-columns:58% 1fr;align-items:center}}}}
     </style>
     <main class="post-page">
