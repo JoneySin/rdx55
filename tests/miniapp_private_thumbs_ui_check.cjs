@@ -35,15 +35,21 @@ const {JSDOM}=require('jsdom');
 
 // Dashboard poster retries must restore the original card after a successful load.
 {
- const dom=new JSDOM('<img id="img-poster-a" src="/api/thumb?file_id=a">',{url:'https://app.example/',runScripts:'outside-only'});
- const w=dom.window,img=w.document.querySelector('img');
+ const card='<div class="file-card" data-fid="a"><div class="poster-box"><img src="/api/thumb?file_id=a&col=cloud"></div></div>';
+ const dom=new JSDOM(card+card,{url:'https://app.example/',runScripts:'outside-only'});
+ const w=dom.window,[other,img]=w.document.querySelectorAll('img');
  const assets=fs.readFileSync(path.join(__dirname,'../web/web_assets.py'),'utf8');
  w.setTimeout=fn=>fn();
- w.eval(assets.slice(assets.indexOf('var _thumbRetries'),assets.indexOf('function openSavedResult')));
- w.handleThumbError('a');
+ w.eval(assets.slice(assets.indexOf('function handleThumbError'),assets.indexOf('function openSavedResult')));
+ w.handleThumbError(img);
+ assert.equal(other.style.opacity,'');
+ assert.equal(new w.URL(img.src).searchParams.get('col'),'cloud');
  assert.equal(img.style.opacity,'0');
  img.dispatchEvent(new w.Event('load'));
  assert.equal(img.style.opacity,'1');
- assert.equal(w._thumbRetries.a,undefined);
+ assert.equal(img._thumbRetries,0);
+ for(let i=0;i<9;i++)w.handleThumbError(img);
+ assert.equal(img.parentElement.querySelectorAll('.thumb-error').length,1);
+ assert.equal(other.parentElement.querySelector('.thumb-error'),null);
  w.close();
 }

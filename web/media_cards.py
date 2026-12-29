@@ -164,8 +164,8 @@ function renderMediaFile(f, mode, opts) {
     }
     if(playlist) actions += '<div class="admin-row">'+playlist+'</div>';
     var visual = text ? '<div class="fc-text-info">'+badges+showGroupBtn+'</div>'+(opts.admin?'<div class="text-admin-row">'+actions+'</div>':'') :
-        '<div class="poster-box" id="poster-box-'+fid+'"><img src="'+mediaEscape(f.tg_thumb || '')+'" id="img-poster-'+fid+'" class="fc-poster" onerror="handleThumbError(this.closest(\'.file-card\').dataset.fid)" loading="lazy" decoding="async"><div class="poster-top">'+badges+'</div>'+trigger+showGroupBtn+((opts.admin||playlist)?'<div class="poster-admin">'+actions+'</div>':'')+'</div>';
+        '<div class="poster-box"><img src="'+mediaEscape(f.tg_thumb || '')+'" class="fc-poster" onerror="handleThumbError(this)" loading="lazy" decoding="async"><div class="poster-top">'+badges+'</div>'+trigger+showGroupBtn+((opts.admin||playlist)?'<div class="poster-admin">'+actions+'</div>':'')+'</div>';
     var control = opts.admin && text ? ' role="button" tabindex="0" aria-label="Show file editing options" aria-expanded="false" onclick="textFileClick(this,event)" onkeydown="textFileKey(this,event)"' : '';
-    return '<div class="file-card'+(opts.selected?' sel':'')+(control?' text-file-trigger':'')+'" data-fid="'+fid+'"'+control+'>'+visual+'<div class="fc-body"><button type="button" class="fc-name" id="name-title-'+fid+'" onclick="'+opts.play+'">'+name+'</button></div></div>';
+    return '<div class="file-card'+(opts.selected?' sel':'')+(control?' text-file-trigger':'')+'" data-fid="'+fid+'"'+control+'>'+visual+'<div class="fc-body"><button type="button" class="fc-name" onclick="'+opts.play+'">'+name+'</button></div></div>';
 }
 '''

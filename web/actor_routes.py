@@ -884,6 +884,7 @@ async function triggerActorSearchAjax(fresh){{
         var d=null;try{{d=await r.json();}}catch(_){{d=null;}}
         if(myReq!==actMovieReqId)return;
         if(!r.ok||(d&&d.error))throw new Error((d&&d.error)||('HTTP '+r.status));
+        resetMediaPage(grid);
         actVideosLoaded=true;
         if(typeof d.is_admin==='boolean')isAdminView=d.is_admin;
         pMode=actMode;
@@ -909,6 +910,7 @@ async function triggerActorSearchAjax(fresh){{
         document.getElementById('actor_pgInfo').textContent='Page '+actCurPage;
     }}catch(e){{
         clearTimeout(loadTimer);if(myReq!==actMovieReqId)return;if(wrap)wrap.classList.remove('loading');
+        resetMediaPage(grid);
         actVideosLoaded=false;
         grid.innerHTML='<div class="empty"><p>Could not load linked videos. Please retry.</p></div>';
     }}finally{{if(actRequest===request)actRequest=null;}}

@@ -312,20 +312,20 @@ function subgroupRows(group){
     return Array.from(rows.values());
 }
 // Subgroups share the parent's files and never get a separate saved group ID.
-function subgroupHtml(parent,row){
+function subgroupHtml(parent,row,name){
     var episode=parent.group_type==='series',items=row.items,key=row.key;
     if(episode&&!items[0].episode_detected_label)return cardHtml(items[0],true,!!parent.read_only_group);
-    items.sort(function(a,b){return (b.quality_height||0)-(a.quality_height||0);});
+    if(episode)items.sort(function(a,b){return (b.quality_height||0)-(a.quality_height||0);});
     var counts=new Map();
-    items.forEach(function(v){
-        var label=episode?qlabel(v):key;
+    if(!episode)counts.set(key,items.length);
+    else items.forEach(function(v){
+        var label=qlabel(v);
         counts.set(label,(counts.get(label)||0)+1);
     });
     var meta=episode&&parent.episode_meta&&parent.episode_meta[key]||{};
     var member=meta.thumb_fid&&items.find(function(v){return v.file_id===meta.thumb_fid;});
     var cover=member||items.find(function(v){return v.tg_thumb;});
     var thumb=meta.custom_thumb?'/api/group/thumb?gid='+encodeURIComponent(parent.gid)+'&episode='+encodeURIComponent(key)+'&v='+encodeURIComponent(meta.revision):cover&&cover.tg_thumb;
-    var name=unesc(parent.title);
     var defaultTitle=(episode?name+' '+key:key+' '+name).trim();
     var codeOnly=/^(?:S[0-9]{1,2})?E?[0-9]{1,3}$/i.test(row.label);
     var title=row.custom&&(!codeOnly||gmEpisodeCode(row.label)!==key)?row.label:defaultTitle;
@@ -342,11 +342,18 @@ function subgroupHtml(parent,row){
 }
 function groupContents(g,rows){
     if(rows&&rows.length&&((isAdminView&&g.gid&&!g.read_only_group)||rows.some(function(row){return row.items.length>1;}))){
-        return rows.map(function(row){return subgroupHtml(g,row);}).join('');
+        var name=unesc(g.title);
+        return rows.map(function(row){return subgroupHtml(g,row,name);}).join('');
     }
     return g.variants.map(function(v){return cardHtml(v,true,!!g.read_only_group);}).join('');
 }
 // Keep only this page. The search response includes thumbnail URLs even in text view.
+function resetMediaPage(grid){
+    if(typeof closeGroupPreview==='function')closeGroupPreview(false);
+    grid._modeRows=null;
+    FILE_DATA=Object.create(null);
+    GROUP_DATA=Object.create(null);
+}
 function paintMediaRows(grid,rows,switching=false){
     grid._modeRows=rows;
     grid.className='res-grid mode-'+pMode+(selMode?' sel-mode':'');
@@ -357,11 +364,12 @@ function paintMediaRows(grid,rows,switching=false){
 function repaintMediaRows(id){
     const grid=document.getElementById(id);
     if(!grid?._modeRows||!grid.querySelector(':scope > .file-card,:scope > .grp-card'))return;
+    if(typeof closeGroupPreview==='function')closeGroupPreview(false);
     paintMediaRows(grid,grid._modeRows,true);
 }
 function groupHtml(g){
     GROUP_DATA[g.key]=g;
-    if(!g.read_only_group)g.variants.forEach(function(v){FILE_DATA[v.file_id]=v;});
+    if(!g.subgroup&&!g.read_only_group)g.variants.forEach(function(v){FILE_DATA[v.file_id]=v;});
     var nested=!!g.subgroup,rows=subgroupRows(g);
     var canManage=isAdminView&&!g.read_only_group&&!nested;
     var open=openGroups[g.key]?' open':'';
@@ -569,7 +577,7 @@ function toggleSel(card){
 }
 function quickGroup(fid){
     toggleSelMode(true);
-    var c=document.querySelector('.file-card[data-fid="'+fid+'"]');
+    var c=document.querySelector('.file-card[data-fid="'+CSS.escape(fid)+'"]');
     if(c&&!SEL[fid])toggleSel(c);
 }
 document.addEventListener('click',function(e){
@@ -1254,6 +1262,7 @@ document.querySelectorAll('.cdd-menu').forEach(function(m){
 """.replace("__DEFAULT_MEDIA_MODE__", DEFAULT_MEDIA_MODE)) + GROUP_ENGINE_JS + ("""
 function searchFailure(message,offset){
     var grid=document.getElementById('results');
+    resetMediaPage(grid);
     var panel=document.createElement('div');panel.className='empty';panel.setAttribute('role','alert');
     var copy=document.createElement('p');copy.textContent=message;
     var retry=document.createElement('button');retry.type='button';retry.className='pg-btn';
@@ -1314,7 +1323,7 @@ async function doSearch(o,allowEmpty,fresh){
             return;
         }
         // Selection stores its own file objects across pages. Discard old render data.
-        FILE_DATA=Object.create(null);GROUP_DATA=Object.create(null);
+        resetMediaPage(resDiv);
         isAdminView=!!d.is_admin;
         if(!d.results||!d.results.length){
             nextOff=d.next_offset;pageGroups[o]=[];

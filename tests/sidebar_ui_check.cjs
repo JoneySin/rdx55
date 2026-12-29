@@ -26,6 +26,10 @@ const assert = require('node:assert/strict');
       assert.equal(await button.getAttribute('aria-label'), 'Open navigation menu');
       assert.equal(await menu.getAttribute('aria-hidden'), 'true');
       assert.equal(await menu.evaluate(el => el.inert), true);
+      // Observe the actual transition even if the test runner pauses mid-click.
+      await menu.evaluate(el => el.addEventListener('transitionrun', event => {
+        if(event.target===el && event.propertyName==='transform')el.dataset.slideStarted='yes';
+      }));
       await button.click();
       assert.equal(await button.getAttribute('aria-expanded'), 'true');
       assert.equal(await button.getAttribute('aria-label'), 'Close navigation menu');
@@ -33,7 +37,7 @@ const assert = require('node:assert/strict');
       assert.equal(await menu.evaluate(el => el.inert), false);
       assert.equal(await page.evaluate(() => document.activeElement.getAttribute('href')), '/dashboard');
       assert.equal(await page.evaluate(() => document.body.style.overflow), 'hidden');
-      assert.equal(await menu.evaluate(el => el.getAnimations().some(a => a.transitionProperty === 'transform')), true, 'menu opens with slide-in animation');
+      await page.waitForSelector('#sidebar[data-slide-started=yes]', {timeout:3000});
       await page.waitForTimeout(700);
       const rect = await menu.boundingBox();
       assert.ok(Math.abs(rect.x) < 1 && Math.abs(rect.y) < 1, 'menu starts at top');

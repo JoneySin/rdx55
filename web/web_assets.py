@@ -516,44 +516,39 @@ function targetPreviewHtml(g){
 var activeFid = '', activeCol = '', cropperInstance = null, fileSaveInProgress = false, fileImageReading = false;
 var fileEditorSeq=0,fileEditorLoaded=false,fileGroupReady=false,fileEditorGroup='',fileEditorTarget=null,fileGroupSeq=0,fileGroupAbort=null;
 
-var _thumbRetries = {};
-function handleThumbError(fileId) {
-    var img = document.getElementById('img-poster-' + fileId);
-    var tries = _thumbRetries[fileId] || 0;
-    
-    
-    
-    if (img && tries < 8) {
-        _thumbRetries[fileId] = tries + 1;
-        var oldErr = document.getElementById('thumb-err-' + fileId);
-        if (oldErr) oldErr.remove();
-        img.style.opacity = '0';
-        var col = 'primary';
-        try { col = new URL(img.src, window.location.origin).searchParams.get('col') || 'primary'; } catch (e) {}
-        setTimeout(function () {
-            var current = document.getElementById('img-poster-' + fileId);
-            if (current === img) {
-                current.onload = function () {
-                    current.style.opacity = '1';
-                    delete _thumbRetries[fileId];
-                };
-                current.src = freshThumbUrl(fileId, col);
-            }
-        }, Math.min(15000, 2000 + tries * 2000));
+// A preview and the main grid can display the same file at once.
+function handleThumbError(img) {
+    var card=img.closest('.file-card'), box=img.closest('.poster-box');
+    if(!card||!box||img._retryPending)return;
+    var tries=img._thumbRetries||0;
+    img.style.opacity='0';
+    if(tries>=8){
+        if(!box.querySelector('.thumb-error')){
+            var error=document.createElement('div');
+            error.className='thumb-error';
+            error.style.cssText='position:absolute;inset:0;display:grid;place-items:center;background:#1f1f1f;font-size:11px;color:var(--muted)';
+            error.textContent='Thumbnail failed to load';
+            box.appendChild(error);
+        }
         return;
     }
-    if (img) { img.style.opacity = '0'; }
-    var errBox = document.getElementById('thumb-err-' + fileId);
-    if (!errBox) {
-        var box = document.getElementById('poster-box-' + fileId);
-        if (box) {
-            var div = document.createElement('div');
-            div.id = 'thumb-err-' + fileId;
-            div.className = 'thumb-error';
-            div.innerHTML = '<div style=\"position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; background:#1f1f1f; padding:10px;\"><span style=\"font-size:11px; color:var(--muted); text-align:center;\">Thumbnail failed to load</span></div>';
-            box.appendChild(div);
-        }
-    }
+    var col='primary';
+    try{col=new URL(img.src,location.origin).searchParams.get('col')||col;}catch(_){}
+    img._thumbRetries=tries+1;
+    img._retryPending=true;
+    img.onload=function(){
+        img.style.opacity='1';
+        img._thumbRetries=0;
+        img._retryPending=false;
+        img.onload=null;
+        var error=box.querySelector('.thumb-error');
+        if(error)error.remove();
+    };
+    setTimeout(function(){
+        if(!img.isConnected||!img._retryPending)return;
+        img._retryPending=false;
+        img.src=freshThumbUrl(card.dataset.fid,col);
+    },Math.min(15000,2000+tries*2000));
 }
 
 function freshThumbUrl(fileId, col) {
@@ -1125,6 +1120,10 @@ function beginCatalogZoom(card,url){
     try{sessionStorage.setItem('catalogZoom',JSON.stringify({path:url,time:Date.now()}));}catch(_){}
 }
 function finishCatalogZoom(transition){
+    // Skipped cross-document animations reject ready, even on normal navigation.
+    if(transition)transition.ready.catch(function(error){
+        if(error.name!=='AbortError')console.warn('Catalog transition unavailable',error);
+    });
     var start;
     try{
         start=JSON.parse(sessionStorage.getItem('catalogZoom'));

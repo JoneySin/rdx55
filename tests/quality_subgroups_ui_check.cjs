@@ -54,5 +54,13 @@ assert.equal(ep.textContent,'All The Best E01');
 ep.click();
 assert.equal(grid.querySelectorAll('.quality-row').length,0);
 assert.equal(grid.querySelectorAll('.file-card').length,12);
+// A page change releases old cards, but cross-page selections stay usable.
+w.SEL.saved={file_id:'saved'};
+grid._modeRows=[group];
+w.resetMediaPage(grid);
+assert.equal(grid._modeRows,null);
+assert.equal(Object.keys(w.GROUP_DATA).length,0);
+assert.equal(Object.keys(w.FILE_DATA).length,0);
+assert.equal(w.SEL.saved.file_id,'saved');
 w.close();
 console.log('Quality subgroups passed');
