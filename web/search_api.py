@@ -836,11 +836,16 @@ def group_results(results, manual=None, blocked=None):
         gid = str(mg["_id"]) if mg else ""
         num = (mg.get("num") or gid) if mg else ""
         gtype = group_type(mg) if mg else plan["kind"]
+        quality_labels = _quality_labels(mg)
         variants = []
         for it in items:
             override = str(it.get("quality_override") or "")
             detected = it.get("detected_res") or (it.get("res") if not override else "")
             lab, height = _quality_description(override, detected, it.get("name"))
+            custom = quality_labels.get(it["file_id"])
+            if custom:
+                it = dict(it, quality_custom_label=custom, quality_default=lab, res=custom)
+                lab = custom
             variants.append((height, dict(it, ql=lab, quality_height=height, gid=gid, group_num=num, group_type=gtype)))
         if gtype == "series":
             vlist = order_series([d for _, d in variants], mg)
@@ -2623,7 +2628,7 @@ async def _group_cleanup(pull_ids=None, strict=False, dissolve_ids=()):
                 affected.add(str(group["_id"]))
             await groups.update_many({"file_ids": {"$in": pull_ids}}, {"$pull": {
                 "file_ids": {"$in": pull_ids}, "files": {"id": {"$in": pull_ids}},
-                "episode_order": {"$in": pull_ids}, "episode_labels": {"id": {"$in": pull_ids}}}})
+                "episode_order": {"$in": pull_ids}, "episode_labels": {"id": {"$in": pull_ids}}, "quality_labels": {"id": {"$in": pull_ids}}}})
             await groups.update_many({"thumb_fid": {"$in": pull_ids}},
                                      {"$set": {"thumb_fid": "", "thumb_col": ""}})
         for gid in affected:
@@ -2715,6 +2720,35 @@ async def _admin_json(req):
         return data, None
     except Exception:
         return None, web.json_response({"error": "Invalid request body!"}, status=400, dumps=fast_json)
+
+
+def _quality_labels(group):
+    return {entry["id"]: entry["label"] for entry in (group or {}).get("quality_labels") or []
+            if isinstance(entry, dict) and entry.get("id") and entry.get("label")}
+
+
+def _quality_updates(data, members, group=None):
+    # Patch only submitted files so a single episode edit preserves other episodes.
+    if "quality_labels" not in data:
+        return {}
+    entries = data["quality_labels"]
+    if not isinstance(entries, list):
+        raise ValueError("Quality labels must be a list.")
+    allowed, seen = set(members), set()
+    labels = _quality_labels(group)
+    for entry in entries:
+        fid = entry.get("id") if isinstance(entry, dict) else None
+        if not isinstance(fid, str) or fid not in allowed or fid in seen:
+            raise ValueError("Choose distinct files from this group.")
+        seen.add(fid)
+        label = entry.get("label")
+        if not isinstance(label, str) or len(label.strip()) > 32:
+            raise ValueError("Quality labels must be at most 32 characters.")
+        if label.strip():
+            labels[fid] = label.strip()
+        else:
+            labels.pop(fid, None)
+    return {"quality_labels": [{"id": fid, "label": label} for fid, label in labels.items()]}
 
 
 def _episode_updates(data, members):
@@ -3045,6 +3079,7 @@ def _group_preview_signature(group):
         "episode_keys": pairs("files", "episode_key"),
         "episode_order": [str(fid) for fid in (group.get("episode_order") or [])],
         "episode_labels": pairs("episode_labels", "label"),
+        "quality_labels": pairs("quality_labels", "label"),
         "thumb_url": str(group.get("thumb_url") or ""),
         "thumb_fid": str(group.get("thumb_fid") or ""),
         "thumb_col": str(group.get("thumb_col") or ""),
@@ -3074,7 +3109,7 @@ def _check_group_preview(data, group):
 def _preview_write_filter(group, require_preview):
     flt = {"_id": group["_id"]}
     if require_preview:
-        for key in ("num", "name", "group_type", "instance_id", "file_ids", "files", "episode_order", "episode_labels", "episode_meta",
+        for key in ("num", "name", "group_type", "instance_id", "file_ids", "files", "episode_order", "episode_labels", "quality_labels", "episode_meta",
                     "thumb_url", "thumb_fid", "thumb_col", "thumb_revision", "created_at"):
             flt[key] = {"$eq": group[key]} if key in group else {"$exists": False}
     return flt
@@ -3141,11 +3176,12 @@ async def api_group_preview(req):
 
         labels = {item.get("id"): str(item.get("label") or "") for item in (g.get("episode_labels") or [])
                   if isinstance(item, dict) and item.get("id")}
+        quality_labels = _quality_labels(g)
         preview_members = []
         for fid in sample:
             doc, source = docs.get(fid, ({}, ""))
             name = str(doc.get("file_name") or "")
-            label = labels.get(fid, "") if group_type(g) == "series" else _quality_description(doc.get("quality_override"), doc_resolution_text(doc), name)[0]
+            label = labels.get(fid, "") if group_type(g) == "series" else quality_labels.get(fid) or _quality_description(doc.get("quality_override"), doc_resolution_text(doc), name)[0]
             preview_members.append({"name": name or "File unavailable", "label": label,
                                     "source": source, "available": bool(doc)})
 
@@ -3260,6 +3296,8 @@ async def api_group_save(req):
         auto_keys = sorted(set().union(*(_file_auto_keys(name) for _, name in items)))
         try:
             episode_data = _episode_updates(data, file_ids) if not target else {}
+            if not target:
+                episode_data.update(_quality_updates(data, file_ids))
         except ValueError as exc:
             return web.json_response({"error": str(exc)}, status=400, dumps=fast_json)
         now = int(time.time())
@@ -3323,7 +3361,7 @@ async def api_group_save(req):
         affected = [str(group["_id"]) async for group in groups.find(other, {"_id": 1})]
         await groups.update_many(other, {
             "$pull": {"file_ids": {"$in": file_ids}, "files": {"id": {"$in": file_ids}},
-                      "episode_order": {"$in": file_ids}, "episode_labels": {"id": {"$in": file_ids}}},
+                      "episode_order": {"$in": file_ids}, "episode_labels": {"id": {"$in": file_ids}}, "quality_labels": {"id": {"$in": file_ids}}},
             "$addToSet": {"excluded": {"$each": file_ids}}, "$set": {"updated_at": now}})
         await groups.update_many({"_id": {"$ne": gid}, "thumb_fid": {"$in": file_ids}},
                                  {"$set": {"thumb_fid": "", "thumb_col": ""}})
@@ -3361,6 +3399,7 @@ async def api_group_update(req):
             labels.extend({"id": fid, "label": change.get("label")} for fid in ids)
             try:
                 fields = _episode_updates({"episode_labels": labels}, g["file_ids"])
+                fields.update(_quality_updates(change, ids, g))
             except ValueError as exc:
                 return web.json_response({"error": str(exc)}, status=400)
             fields["files"] = assign_episode_labels(
@@ -3397,6 +3436,7 @@ async def api_group_update(req):
                 upd["scanned_at"] = 0
         try:
             upd.update(_episode_updates(data, g.get("file_ids") or []))
+            upd.update(_quality_updates(data, g.get("file_ids") or [], g))
             if upd.get("group_type", group_type(g)) == "series" and "episode_labels" in upd:
                 upd["files"] = assign_episode_labels(g, upd["episode_labels"])
         except ValueError as exc:
@@ -3476,7 +3516,7 @@ async def api_group_remove_file(req):
         if fid not in (g.get("file_ids") or []):
             return web.json_response({"error": "File is not in this group."}, status=400, dumps=fast_json)
         upd = {"$pull": {"file_ids": fid, "files": {"id": fid},
-                         "episode_order": fid, "episode_labels": {"id": fid}},
+                         "episode_order": fid, "episode_labels": {"id": fid}, "quality_labels": {"id": fid}},
                "$addToSet": {"excluded": fid},
                "$set": {"updated_at": int(time.time())}}
         if g.get("thumb_fid") == fid:
@@ -3543,6 +3583,8 @@ async def api_group_merge(req):
         if src.get("excluded"):
             add["excluded"] = {"$each": src["excluded"]}
         updates = {"updated_at": int(time.time()), "scanned_at": 0}
+        if src.get("quality_labels"):
+            updates.update(_quality_updates({"quality_labels": src["quality_labels"]}, src["file_ids"], tgt))
         if group_type(tgt) == "series":
             if tgt.get("episode_order") or src.get("episode_order"):
                 def complete_order(group):

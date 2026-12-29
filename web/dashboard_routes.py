@@ -205,11 +205,11 @@ body.light .episode-row,html.light .episode-row{--ep:#006c61;--ep-bg:#dcf7f1}
 .gm-th{position:relative;border:2px solid var(--border);border-radius:8px;overflow:hidden;cursor:pointer;background:var(--bg3);aspect-ratio:16/9}
 .gm-th img{width:100%;height:100%;object-fit:cover;display:block}
 .gm-th.on{border-color:#22c55e}
-.gm-th em{position:absolute;left:0;right:0;bottom:0;font-style:normal;font-size:10px;font-weight:800;color:#7dd3fc;background:rgba(0,0,0,.75);padding:2px 5px}
+.gm-th em{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;position:absolute;left:0;right:0;bottom:0;font-style:normal;font-size:10px;font-weight:800;color:#7dd3fc;background:rgba(0,0,0,.75);padding:2px 5px}
 .gm-auto{display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;color:var(--muted)}
 #gmMembers{max-height:270px;overflow-y:auto;overscroll-behavior:contain}
 .gm-mem{display:flex;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid var(--border);font-size:12px;color:var(--text)}
-.gm-mem b{color:#7dd3fc;font-size:10px;min-width:28px;text-align:center}
+.gm-mem b{max-width:60px;overflow-wrap:anywhere;color:#7dd3fc;font-size:10px;min-width:28px;text-align:center}
 .gm-mem-main{flex:1;min-width:0}
 .gm-mem-name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .gm-episode-input{width:100%;max-width:220px;margin-top:6px;background:var(--bg);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:6px 8px;font:inherit;outline:none}
@@ -912,9 +912,9 @@ function gmRenderThumbs(){
     }
     h+='<button type="button" class="gm-th gm-auto'+(tm==='newupload'?' on':'')+'" onclick="document.getElementById(\\'gmFile\\').click()"><svg class="editor-symbol" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 16V3M6 9l6-6 6 6M3 15v6h18v-6"/></svg>Upload</button>';
     GM.files.forEach(function(f,i){
-        var label=GM.type==='series'?(f.episode_custom_label||f.episode_detected_label||('File '+(i+1))):qlabel(f);
+        var label=GM.type==='series'?(f.episode_custom_label||f.episode_detected_label||('File '+(i+1))):gmQualityLabel(f);
         h+='<div class="gm-th'+(tm==='member'&&GM.thumbFid===f.file_id?' on':'')+'" onclick="gmPickThumb(\\'member\\',\\''+f.file_id+'\\')">'+
-           '<img src="'+gmThumbUrl(f)+'" loading="lazy"><em>'+esc(label)+'</em></div>';
+           '<img src="'+gmThumbUrl(f)+'" loading="lazy"><em id="gmThumbLabel'+i+'">'+esc(label)+'</em></div>';
     });
     var el=document.getElementById('gmThumbs');if(el)el.innerHTML=h;
 }
@@ -968,17 +968,28 @@ function gmRenderMembers(){
     gmUpdateCount();
     var series=GM.type==='series'&&!GM.pick,h='';
     var label=document.getElementById('gmMembersLabel'),hint=document.getElementById('gmMemberHint');
-    if(label)label.textContent=series?'SERIES FILES & EPISODE ORDER':'FILES';
-    if(hint)hint.textContent=series?'Use the same number for every quality (E01, Episode 1 or Part 1). Use S01E01 for seasons. Clear a label to use the filename.':'Choose a cover above or remove files from this group.';
+    if(label)label.textContent=series?'SERIES FILES & EPISODE ORDER':GM.pick?'FILES':'FILES & QUALITY LABELS';
+    if(hint)hint.textContent=series?'Use the same number for every quality (E01, Episode 1 or Part 1). Use S01E01 for seasons. Clear a label to use the filename.':GM.pick?'Review the files to add.':'Set a label for each thumbnail. Leave blank to use the original quality.';
     GM.files.forEach(function(f,i){
         var input=series?'<input class="gm-episode-input" maxlength="80" aria-label="Episode label for file '+(i+1)+'" placeholder="'+esc(f.episode_hint||f.episode_detected_label||'e.g. S01E01 or Episode 1')+'" value="'+esc(f.episode_custom_label||'')+'" oninput="gmSetEpisodeLabel('+i+',this.value)">':'';
+        if(!series&&!GM.pick)input='<input class="gm-episode-input gm-quality-input" maxlength="32" aria-label="Quality label for file '+(i+1)+'" placeholder="'+esc(gmDefaultQuality(f))+'" value="'+esc(f.quality_custom_label||'')+'" oninput="gmSetQualityLabel('+i+',this.value)">';
         var arrows=series?'<button type="button" aria-label="Move file up" onclick="gmMoveMember('+i+',-1)"'+(i===0?' disabled':'')+'>&uarr;</button>'+
                           '<button type="button" aria-label="Move file down" onclick="gmMoveMember('+i+',1)"'+(i===GM.files.length-1?' disabled':'')+'>&darr;</button>':'';
-        h+='<div class="gm-mem"><b>'+esc(series?String(i+1).padStart(2,'0'):qlabel(f))+'</b><div class="gm-mem-main">'+
+        h+='<div class="gm-mem"><b>'+esc(series?String(i+1).padStart(2,'0'):gmDefaultQuality(f))+'</b><div class="gm-mem-main">'+
            '<span class="gm-mem-name" title="'+esc(f.name||'')+'">'+esc(f.name||'Unknown file')+'</span>'+input+'</div>'+
            '<div class="gm-mem-actions">'+arrows+'<button type="button" class="gm-remove" aria-label="Remove file" onclick="gmRemoveMember('+i+')">&times;</button></div></div>';
     });
     var el=document.getElementById('gmMembers');if(el)el.innerHTML=h;
+}
+function gmDefaultQuality(f){return f.quality_default||qlabel(f);}
+function gmQualityLabel(f){return (f.quality_custom_label||'').trim()||gmDefaultQuality(f);}
+function gmSetQualityLabel(i,value){
+    var f=GM.files[i];if(!f)return;
+    f.quality_default=gmDefaultQuality(f);
+    f.quality_custom_label=value;
+    f.qualityEdited=true;
+    var badge=document.getElementById('gmThumbLabel'+i);
+    if(badge)badge.textContent=gmQualityLabel(f);
 }
 function gmSetEpisodeLabel(i,value){if(GM.files[i]){GM.files[i].episode_custom_label=value;gmUpdateCount();}}
 function gmMoveMember(i,direction){
@@ -1095,6 +1106,9 @@ async function saveGroupModal(){
         episode_order:GM.files.map(function(f){return f.file_id;}),
         episode_labels:GM.files.filter(function(f){return (f.episode_custom_label||'').trim();}).map(function(f){return {id:f.file_id,label:f.episode_custom_label.trim()};})
     }:{};
+    if(GM.type==='quality'&&!joining){
+        episodes.quality_labels=GM.files.filter(f=>f.qualityEdited).map(f=>({id:f.file_id,label:f.quality_custom_label.trim()}));
+    }
     gmSaveInProgress=true;gmSetBusy(true);btn.textContent='Saving...';
     var savedAny=false,gid=GM.gid,num=GM.num,tm=GM.thumbMode,blob=null;
     try{
@@ -1122,7 +1136,7 @@ async function saveGroupModal(){
             upd.thumb_file_id='';
         }
         if(GM.episodeKey){
-            var change={key:GM.episodeKey,label:name===GM.defaultTitle?'':name,actors:upd.actors,caption:upd.caption};
+            var change={quality_labels:episodes.quality_labels||[],key:GM.episodeKey,label:name===GM.defaultTitle?'':name,actors:upd.actors,caption:upd.caption};
             if(tm==='auto'||tm==='member')change.thumb_file_id=upd.thumb_file_id;
             upd={group_id:gid,rename_episode:change};
         }

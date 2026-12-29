@@ -856,6 +856,32 @@ class GroupingIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(await self.cols['primary'].find_one({'_id': 'a'}))
         self.assertIsNotNone(await self.cols['cloud'].find_one({'_id': 'b'}))
 
+    async def test_quality_labels_are_group_scoped_and_clearable(self):
+        await self.insert_files(doc("a", "Film 720p.mp4"), doc("b", "Film 1080p.mp4"))
+        status, result = await self.post("/api/group/save", {
+            "name": "Film", "group_type": "quality", "items": [{"id": "a"}, {"id": "b"}],
+            "quality_labels": [{"id": "a", "label": " Hindi HD "}]})
+        self.assertEqual(status, 200, result)
+        gid = result["group_id"]
+
+        async def variants():
+            group = await self.groups.find_one({"_id": gid})
+            card = (await api._group_cards([group], "tg"))[0]
+            return {v["file_id"]: v for v in card["variants"]}
+
+        async def edit(fid, label):
+            return (await self.post("/api/group/update", {
+                "group_id": gid, "quality_labels": [{"id": fid, "label": label}]}))[0]
+
+        self.assertEqual((await variants())["a"]["res"], "Hindi HD")
+        self.assertEqual(await edit("missing", "HD"), 400)
+        self.assertEqual(await edit("a", "X"*33), 400)
+        self.assertEqual(await edit("b", "Full HD"), 200)
+        self.assertEqual(await edit("a", ""), 200)
+        rows = await variants()
+        self.assertEqual(rows["a"]["ql"], "720p")
+        self.assertEqual(rows["b"]["ql"], "Full HD")
+
     async def test_series_create_edit_order_labels_and_auto_join(self):
         docs = [doc("a", "Same Name Episode 1.mkv", duration=1500),
                 doc("b", "Same Name Episode 2.mkv", "cloud", duration=2500)]
