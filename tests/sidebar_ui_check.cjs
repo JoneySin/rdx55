@@ -1,4 +1,4 @@
-// Browser integration check for the shared top-down navigation menu.
+// Browser integration check for the shared slide-in navigation menu.
 // Start tests/group_ui_fixture.py first; set CHROMIUM_PATH and NODE_PATH as needed.
 const {chromium} = require('playwright-core');
 const assert = require('node:assert/strict');
@@ -9,7 +9,7 @@ const assert = require('node:assert/strict');
   if (process.env.CHROMIUM_PATH) options.executablePath = process.env.CHROMIUM_PATH;
   const browser = await chromium.launch(options);
   try {
-    const page = await browser.newPage();
+    const page = await browser.newPage({hasTouch:true});
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/*', route => route.request().url().startsWith(base + '/') ? route.continue() : route.abort());
@@ -21,7 +21,7 @@ const assert = require('node:assert/strict');
     for (const [path, width] of [['/dashboard', 320], ['/playlists', 390], ['/posts', 1200]]) {
       await page.setViewportSize({width, height: 700});
       await page.goto(base + path, {waitUntil: 'domcontentloaded'});
-      const menu = page.locator('#sidebar'), button = page.locator('#hamBtn');
+      const menu = page.locator('#sidebar'), button = page.locator('#navEdge');
       assert.equal(await button.getAttribute('aria-expanded'), 'false');
       assert.equal(await button.getAttribute('aria-label'), 'Open navigation menu');
       assert.equal(await menu.getAttribute('aria-hidden'), 'true');
@@ -33,11 +33,11 @@ const assert = require('node:assert/strict');
       assert.equal(await menu.evaluate(el => el.inert), false);
       assert.equal(await page.evaluate(() => document.activeElement.getAttribute('href')), '/dashboard');
       assert.equal(await page.evaluate(() => document.body.style.overflow), 'hidden');
-      assert.equal(await menu.evaluate(el => el.getAnimations().some(a => a.transitionProperty === 'clip-path')), true, 'menu opens with top-down animation');
+      assert.equal(await menu.evaluate(el => el.getAnimations().some(a => a.transitionProperty === 'transform')), true, 'menu opens with slide-in animation');
       await page.waitForTimeout(700);
       const rect = await menu.boundingBox();
-      assert.ok(Math.abs(rect.x) < 1 && Math.abs(rect.y - 68) < 1, 'menu starts below topbar');
-      assert.ok(Math.abs(rect.width - width) < 1, 'menu fills viewport width');
+      assert.ok(Math.abs(rect.x) < 1 && Math.abs(rect.y) < 1, 'menu starts at top');
+      assert.ok(Math.abs(rect.width - Math.min(width*.84,340)) < 1, 'menu leaves backdrop accessible');
       assert.equal(await page.locator('.sb-link').count(), expected.length);
       const logout = page.locator('.sb-logout');
       assert.equal(await logout.getAttribute('href'), '/logout');
@@ -62,29 +62,47 @@ const assert = require('node:assert/strict');
         assert.equal(await item.locator('.sb-label').textContent(), label);
       }
       await page.keyboard.press('Shift+Tab');
-      assert.equal(await page.evaluate(() => document.activeElement.id), 'hamBtn', 'backward from first link goes to toggle');
+      assert.equal(await page.evaluate(() => document.activeElement.id), 'navEdge', 'backward from first link goes to toggle');
       await page.keyboard.press('Tab');
       assert.equal(await page.evaluate(() => document.activeElement.getAttribute('href')), '/dashboard', 'forward from toggle goes to first link');
       await page.keyboard.press('Tab');
       assert.equal(await page.evaluate(() => document.activeElement.getAttribute('href')), '/posts', 'forward through links');
       await page.locator('.sb-logout').focus();
       await page.keyboard.press('Tab');
-      assert.equal(await page.evaluate(() => document.activeElement.id), 'hamBtn', 'focus wraps forward');
+      assert.equal(await page.evaluate(() => document.activeElement.id), 'navEdge', 'focus wraps forward');
       await page.keyboard.press('Shift+Tab');
       assert.equal(await page.evaluate(() => document.activeElement.className), 'sb-logout', 'focus wraps backward');
       await page.keyboard.press('Escape');
       assert.equal(await button.getAttribute('aria-expanded'), 'false');
       assert.equal(await menu.getAttribute('aria-hidden'), 'true');
       assert.equal(await menu.evaluate(el => el.inert), true);
-      assert.equal(await page.evaluate(() => document.activeElement.id), 'hamBtn', 'focus returns to toggle');
+      assert.equal(await page.evaluate(() => document.activeElement.id), 'navEdge', 'focus returns to toggle');
       assert.equal(await page.evaluate(() => document.body.style.overflow), '');
       await button.click();
       await button.click();
       assert.equal(await button.getAttribute('aria-expanded'), 'false', 'toggle closes menu');
     }
+    await page.setViewportSize({width:390,height:780});
+    await page.goto(base+'/dashboard');
+    assert.equal(await page.locator('#hamBtn').count(),0);
+    const cdp=await page.context().newCDPSession(page);
+    async function swipe(x,y,dx,dy){
+      for(let i=0;i<=8;i++){
+        await cdp.send('Input.dispatchTouchEvent',{type:i?'touchMove':'touchStart',touchPoints:[{x:x+dx*i/8,y:y+dy*i/8}]});
+      }
+      await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      await page.waitForTimeout(320);
+    }
+    const opened=()=>page.locator('#navEdge').getAttribute('aria-expanded');
+    await swipe(35,450,6,-120);assert.equal(await opened(),'false');
+    await swipe(35,450,22,0);assert.equal(await opened(),'false');
+    await swipe(35,450,215,0);assert.equal(await opened(),'true');
+    await swipe(250,450,-180,0);assert.equal(await opened(),'false');
+    await page.locator('#navEdge').tap();
+    await page.touchscreen.tap(370,220);assert.equal(await opened(),'false');
     await page.setViewportSize({width: 320, height: 360});
     await page.goto(base + '/dashboard', {waitUntil: 'domcontentloaded'});
-    await page.locator('#hamBtn').click();
+    await page.locator('#navEdge').click();
     await page.waitForTimeout(700);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     assert.equal(await page.locator('.sb-nav').evaluate(el => el.scrollHeight > el.clientHeight), true, 'short viewport scrolls navigation');
@@ -94,11 +112,11 @@ const assert = require('node:assert/strict');
     await page.waitForURL(base + '/posts');
     await page.emulateMedia({reducedMotion: 'reduce'});
     await page.goto(base + '/dashboard', {waitUntil: 'domcontentloaded'});
-    await page.locator('#hamBtn').click();
+    await page.locator('#navEdge').click();
     assert.equal(await page.locator('#sidebar').evaluate(el => getComputedStyle(el).transitionDuration), '0s');
     assert.equal(await page.locator('.sb-link').first().evaluate(el => getComputedStyle(el).opacity), '1');
     assert.deepEqual(errors, []);
-    console.log('Top-down menu: animation, emoji, keyboard, mobile/desktop and reduced motion passed');
+    console.log('Slide-in menu: animation, emoji, keyboard, mobile/desktop and reduced motion passed');
   } finally {
     await browser.close();
   }

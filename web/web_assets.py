@@ -395,7 +395,7 @@ for(const type of ['mousedown','click','keydown'])document.addEventListener(type
 function toggleThemeFixed(){var l=document.documentElement.classList.toggle('light');localStorage.setItem('theme',l?'light':'dark');}
 var sidebarPreviousFocus=null,sidebarPreviousOverflow='';
 function openSidebar(){
-    var sidebar=document.getElementById('sidebar'),button=document.getElementById('hamBtn');
+    var sidebar=document.getElementById('sidebar'),button=document.getElementById('navEdge');
     if(!sidebar||!button||sidebar.classList.contains('open'))return;
     sidebarPreviousFocus=document.activeElement;sidebarPreviousOverflow=document.body.style.overflow;
     document.body.style.overflow='hidden';sidebar.inert=false;sidebar.setAttribute('aria-hidden','false');
@@ -409,7 +409,7 @@ function toggleSidebar(){
     if(sidebar)sidebar.classList.contains('open')?closeSidebar():openSidebar();
 }
 function closeSidebar(){
-    var sidebar=document.getElementById('sidebar'),button=document.getElementById('hamBtn');
+    var sidebar=document.getElementById('sidebar'),button=document.getElementById('navEdge');
     if(!sidebar||!button||!sidebar.classList.contains('open'))return;
     sidebar.classList.remove('open');button.classList.remove('open');
     button.setAttribute('aria-expanded','false');button.setAttribute('aria-label','Open navigation menu');
@@ -422,12 +422,62 @@ document.addEventListener('keydown',function(event){
     if(!sidebar||!sidebar.classList.contains('open'))return;
     if(event.key==='Escape'){event.preventDefault();closeSidebar();return;}
     if(event.key!=='Tab')return;
-    var button=document.getElementById('hamBtn');
+    var button=document.getElementById('navEdge');
     var items=(button?[button]:[]).concat(Array.from(sidebar.querySelectorAll('a[href]')));
     if(!items.length){event.preventDefault();return;}
     var index=items.indexOf(document.activeElement);
     var next=index<0?(event.shiftKey?items.length-1:0):(index+(event.shiftKey?-1:1)+items.length)%items.length;
     event.preventDefault();items[next].focus();
+});
+
+document.addEventListener('DOMContentLoaded',function(){
+    const drawer=document.getElementById('sidebar');
+    if(!drawer)return;
+    const shade=drawer.nextElementSibling;
+    let pan=null;
+    function finish(cancel){
+        const state=pan;pan=null;
+        if(!state||!state.dragging)return;
+        drawer.classList.remove('dragging');
+        drawer.style.removeProperty('transform');
+        shade.style.removeProperty('opacity');
+        if(cancel||state.open!==drawer.classList.contains('open'))return;
+        const travel=state.open?-state.dx:state.dx;
+        if(travel>=Math.min(86,state.width*.3)||(travel>32&&performance.now()-state.start<230)){
+            if(state.open)closeSidebar();else openSidebar();
+        }
+    }
+    document.addEventListener('touchstart',function(e){
+        if(pan)finish(true);
+        if(e.touches.length!==1||e.defaultPrevented)return;
+        const t=e.touches[0],open=drawer.classList.contains('open');
+        if(!open){
+            if(t.clientX>Math.min(innerWidth*.38,160)||document.body.style.overflow==='hidden')return;
+            if(e.target.closest('input,textarea,select,video,button:not(#navEdge),[contenteditable],dialog,[role=dialog],.inline-player-backdrop,.cdd-menu,.cropper-container'))return;
+            for(let el=e.target;el&&el!==document.body;el=el.parentElement){
+                if(el.scrollWidth>el.clientWidth&&/auto|scroll/.test(getComputedStyle(el).overflowX))return;
+            }
+        }
+        pan={open,x:t.clientX,y:t.clientY,start:performance.now(),width:drawer.offsetWidth,dragging:false};
+    },{passive:true});
+    document.addEventListener('touchmove',function(e){
+        if(!pan)return;
+        if(e.touches.length!==1||!e.cancelable){finish(true);return;}
+        const t=e.touches[0],dx=t.clientX-pan.x,dy=t.clientY-pan.y;
+        if(!pan.dragging){
+            if(Math.max(Math.abs(dx),Math.abs(dy))<9)return;
+            if(Math.abs(dx)<Math.abs(dy)*1.4||(pan.open?dx>0:dx<0)){finish(true);return;}
+            pan.dragging=true;drawer.classList.add('dragging');
+        }
+        e.preventDefault();
+        pan.dx=dx;
+        const progress=Math.min(1,Math.max(0,(pan.open?1:0)+dx/pan.width));
+        drawer.style.transform='translateX('+((progress-1)*100)+'%)';
+        shade.style.opacity=String(progress);
+    },{passive:false});
+    document.addEventListener('touchend',()=>finish(false),{passive:true});
+    document.addEventListener('touchcancel',()=>finish(true),{passive:true});
+    window.addEventListener('pagehide',()=>{finish(true);closeSidebar();});
 });
 
 async function fetchGroupPreview(id,signal){
@@ -1337,8 +1387,9 @@ _ADMIN_MODALS = """
 _NAV_SHELL = ('<div class="sidebar" id="sidebar" aria-hidden="true" inert>'
     '<nav class="sb-nav" aria-label="Main navigation">{links}</nav>'
     '<div class="sb-footer"><a href="/logout" class="sb-logout"><span aria-hidden="true">🚪</span> Sign Out</a></div></div>'
-    '<div class="topbar"><button class="ham-btn" id="hamBtn" type="button" aria-label="Open navigation menu" aria-controls="sidebar" aria-expanded="false" onclick="toggleSidebar()">'
-    '<span class="ham-line"></span><span class="ham-line"></span><span class="ham-line"></span></button>'
+    '<div class="nav-shade" aria-hidden="true" onclick="closeSidebar()"></div>'
+    '<button class="nav-edge" id="navEdge" type="button" aria-label="Open navigation menu" aria-controls="sidebar" aria-expanded="false" onclick="toggleSidebar()"></button>'
+    '<div class="topbar">'
     '<a class="logo" href="/dashboard" aria-label="YourX home">' + BRAND_MARKUP + '</a>'
     '<div class="topbar-right"><button class="theme-btn" onclick="toggleThemeFixed()"><span aria-hidden="true">🌗</span> Theme</button></div></div>')
 

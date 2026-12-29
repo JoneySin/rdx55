@@ -77,7 +77,7 @@ async function checkBrand(logo){
  assert.notEqual(dark.wordColor,light.wordColor,'word adapts to theme');
  assert.notEqual(dark.subColor,light.subColor,'subtitle adapts to theme');
  await page.setViewportSize({width:320,height:800});
- await page.locator('#hamBtn').click();
+ await page.locator('#navEdge').click();
  for(const [href,icon,name] of [['/dashboard','🏠','Home'],['/posts','📰','Posts'],['/playlists','🎬','Playlists'],['/actors','🎭','Actors'],['/stats','📊','Database Stats'],['/admin/recycle','🗑️','Recycle Bin'],['/profile','⚙️','Profile Settings']]){
    const link=page.locator(`.sb-link[href="${href}"]`);
    assert.equal(await link.locator('.sb-icon').textContent(),icon);
@@ -87,10 +87,10 @@ async function checkBrand(logo){
  }
  assert.ok((await page.locator('.sb-link[href="/dashboard"]').getAttribute('class')).includes('active'));
  assert.ok((await page.locator('.sb-logout').innerText()).includes('🚪'));
- await page.locator('#hamBtn').click();
- assert.equal(await page.locator('#hamBtn').getAttribute('aria-expanded'),'false');
+ await page.locator('#navEdge').click();
+ assert.equal(await page.locator('#navEdge').getAttribute('aria-expanded'),'false');
  await page.goto(base+'/posts');await checkBrand(page.locator('.topbar .logo'));
- await page.goto(base+'/fixture/user-dashboard');assert.equal(await page.locator('#hamBtn').count(),0);assert.equal(await page.locator('.sb-link[href="/stats"]').count(),0);
+ await page.goto(base+'/fixture/user-dashboard');assert.equal(await page.locator('#navEdge').count(),0);assert.equal(await page.locator('.sb-link[href="/stats"]').count(),0);
  await page.goto(base+'/miniapp');await checkIcons(page);assert.equal(await page.title(),'YourX');assert.equal(await page.locator('.tb .logo').getAttribute('aria-label'),'YourX');await checkBrand(page.locator('.tb .logo'));
  await page.goto(base+'/fixture/guest');await checkIcons(page);await checkBrand(page.locator('.guest-brand'));
  const guest=await page.locator('.guest-brand .brand-copy').boundingBox(),guestTheme=await page.locator('.topbar .theme-btn:not(.sel-fab)').boundingBox();

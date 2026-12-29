@@ -523,12 +523,11 @@ It checks dark/light palettes, existing controls and overflow at mobile and
 desktop sizes, plus Telegram Mini App theme changes and authenticated posters.
 Set `CHROMIUM_PATH` if using a separate Chromium executable.
 
-### Shared top-down navigation menu
+### Shared swipe navigation
 
-The authenticated menu opens down from the topbar with staggered menu items
-and emojis. Escape or the menu button closes it; focus returns to the menu
-button and background scrolling is restored. Keyboard focus cycles between the
-button and menu links. Reduced-motion preferences turn off the transitions.
+Swipe right from the left side or press the edge tab to open the menu.
+Swipe left, tap the backdrop or press Escape to close. Focus and background
+scrolling are restored. Reduced motion disables the settling transition.
 The menu destinations and permissions remain unchanged.
 
 Run the browser check with the group fixture running:
