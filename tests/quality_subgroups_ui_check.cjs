@@ -1,0 +1,48 @@
+const assert = require('node:assert/strict');
+const {execFileSync} = require('node:child_process');
+const {JSDOM} = require('jsdom');
+const path = require('node:path');
+const engine = execFileSync('python', ['-c', `
+import ast
+module = ast.parse(open("web/dashboard_routes.py").read())
+print(next(ast.literal_eval(n.value) for n in module.body if isinstance(n, ast.Assign)
+           and getattr(n.targets[0], "id", "") == "GROUP_ENGINE_JS"))
+`], {cwd:path.join(__dirname,'..'), encoding:'utf8'});
+const dom = new JSDOM('<main></main>', {runScripts:'dangerously'});
+const w = dom.window, grid = w.document.querySelector('main');
+w.renderMediaFile = f => '<div class="file-card">'+f.file_id+'</div>';
+w.eval(engine.slice(0,engine.indexOf('async function grpPost')));
+w.isAdminView = true;
+w.setGroupMenu = () => {};
+const labels = ['360p','480p',...Array(5).fill('720p'),...Array(5).fill('1080p')];
+const group = {key:'g615',gid:'615',manual:true,group_type:'quality',title:'Pyaasi Dulhan',
+    count:12,variants:labels.map((ql,i)=>({ql,file_id:String(i),tg_thumb:'/thumb/'+i}))};
+for(const mode of ['none','tg']){
+    w.pMode=mode;
+    w.openGroups={};
+    grid.innerHTML=w.groupHtml(group);
+    grid.querySelector('.grp-title-button').click();
+    const rows=grid.querySelectorAll('.quality-row');
+    assert.equal(rows.length,4);
+    assert.equal(grid.querySelectorAll('.file-card').length,0);
+    assert.equal(grid.querySelectorAll('.quality-row .btn-edit,.quality-row .group-id-chip').length,0);
+    const row=rows[2];
+    assert.equal(row.querySelector('.grp-title-button').textContent,'720p');
+    assert.equal(row.querySelector('.grp-file-count').textContent,'5 FILES');
+    row.querySelector(mode==='tg'?'.group-poster-trigger':'.grp-title-button').click();
+    assert.deepEqual([...grid.querySelectorAll('.file-card')].map(el=>el.textContent),['2','3','4','5','6']);
+    row.querySelector('.grp-open-title').click();
+    assert.ok(!row.classList.contains('open'));
+    assert.ok(grid.firstChild.classList.contains('open'));
+}
+const custom = {...group,variants:['<HD>', '<HD>', '', ''].map((ql,i)=>({ql,file_id:String(i)}))};
+grid.innerHTML=w.groupHtml(custom);
+assert.deepEqual([...grid.querySelectorAll('.quality-row .grp-title-button')].map(el=>el.textContent),['<HD>','Unknown']);
+grid.innerHTML=w.groupHtml({...group,variants:group.variants.slice(0,2)});
+assert.equal(grid.querySelectorAll('.file-card').length,2);
+grid.innerHTML=w.groupHtml({...group,group_type:'series',variants:group.variants.map(v=>({...v,episode_detected_label:'E01',episode_label:'E01'}))});
+grid.querySelector('.episode-row .grp-title-button').click();
+assert.equal(grid.querySelectorAll('.quality-row').length,0);
+assert.equal(grid.querySelectorAll('.file-card').length,12);
+w.close();
+console.log('Quality subgroups passed');

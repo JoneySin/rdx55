@@ -142,6 +142,10 @@ body.light .grp-card.open .grp-open-title{color:#d40813;background:rgba(229,9,20
 #mergeNewEpisode:not([hidden]){display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
 #mergeNewEpisode label{min-width:0;font-size:12px;color:var(--text)}
 #mergeNewEpisode input{margin-top:5px}
+.quality-row{min-width:0;--quality:#86e6a7}
+body.light .quality-row,html.light .quality-row{--quality:#14723a}
+.grp-card.quality-row.open,.grp-card.quality-row:not(.open):hover{border-color:var(--quality);box-shadow:none}
+.quality-row>.grp-master .grp-title-button,.grp-card.quality-row.open>.grp-openhead .grp-open-title{color:var(--quality);overflow-wrap:anywhere}
 .episode-row{min-width:0;--ep:#41dbc2;--ep-bg:#123e3b}
 body.light .episode-row,html.light .episode-row{--ep:#006c61;--ep-bg:#dcf7f1}
 .grp-card.episode-row.open,.grp-card.episode-row:not(.open):hover{border-color:var(--ep);box-shadow:none}
@@ -335,7 +339,32 @@ function episodeHtml(parent,row){
         variants:items,read_only_group:parent.read_only_group
     });
 }
+// Mirror the parent chips, including custom labels. These rows are views only.
+function qualityRows(variants){
+    var rows=new Map();
+    variants.forEach(function(v){
+        var label=v.ql||'Unknown';
+        if(!rows.has(label))rows.set(label,[]);
+        rows.get(label).push(v);
+    });
+    return rows;
+}
+function qualityHtml(parent,label,items){
+    var cover=items.find(function(v){return v.tg_thumb;});
+    return groupHtml({
+        key:parent.key+'-quality-'+encodeURIComponent(label),
+        qualityRow:true,title:esc(label),count:items.length,variants:items,
+        tg_thumb:cover?cover.tg_thumb:'',duration:parent.duration||'',
+        read_only_group:parent.read_only_group
+    });
+}
 function groupContents(g,episodes){
+    if(g.group_type==='quality'&&!g.episode&&!g.qualityRow){
+        var rows=qualityRows(g.variants);
+        if(rows.size<g.variants.length){
+            return Array.from(rows,function(pair){return qualityHtml(g,pair[0],pair[1]);}).join('');
+        }
+    }
     if(episodes&&((isAdminView&&g.gid&&!g.read_only_group)||episodes.some(function(row){return row.items.length>1;}))){
         return episodes.map(function(row){return episodeHtml(g,row);}).join('');
     }
@@ -357,7 +386,8 @@ function repaintMediaRows(id){
 function groupHtml(g){
     GROUP_DATA[g.key]=g;
     if(!g.read_only_group)g.variants.forEach(function(v){FILE_DATA[v.file_id]=v;});
-    var canManage=isAdminView&&!g.read_only_group&&!g.episode;
+    var nested=g.episode||g.qualityRow;
+    var canManage=isAdminView&&!g.read_only_group&&!nested;
     var open=openGroups[g.key]?' open':'';
     var series=g.group_type==='series',chips='';
     if(series){
@@ -373,7 +403,7 @@ function groupHtml(g){
     }
     var pill=\'<span class="source-pill master"><span class="source-dot"></span>ALL</span>\';
     var dur=!series&&g.duration?'<span class="dur-chip">'+esc(g.duration)+'</span>':'';
-    var idChip=g.episode?'':groupIdChip(g.num||g.gid,true);
+    var idChip=nested?'':groupIdChip(g.num||g.gid,true);
     var badge=series?'<span class="grp-badge">'+(g.episode_count==null?g.count:g.episode_count)+' EPISODES</span>':'';
     badge+='<span class="grp-badge grp-file-count">'+g.count+(g.count===1?' FILE':' FILES')+'</span>';
     var rename=isAdminView&&g.parentId&&g.episode&&!g.read_only_group?
@@ -397,16 +427,16 @@ function groupHtml(g){
     var textTrigger=canManage&&pMode==='none'?' role="button" tabindex="0" aria-label="Show group editing options" aria-expanded="false" onkeydown="textGroupKey(this.closest(\\'.grp-card\\'),event)"':'';
     var textInfo='<div class="grp-textinfo"'+textTrigger+'>'+idChip+badge+dur+chips+pill+'</div>'+
         ((canManage&&pMode==='none')?'<div class="grp-textadmin">'+adm+'</div>':'');
-    var inner=g.episode&&!open?'':groupContents(g,episodes);
+    var inner=nested&&!open?'':groupContents(g,episodes);
     var textCard=canManage&&pMode==='none';
     var textCardClick=textCard?' onclick="textGroupClick(this,event)"':'';
     var headControl=textCard?' data-text-trigger role="button" tabindex="0" aria-label="Show group editing options" aria-expanded="false" onkeydown="textGroupKey(this.closest(\\'.grp-card\\'),event)"':' role="button" tabindex="0" aria-label="Collapse group" onclick="toggleGroup(this.parentNode)" onkeydown="if(event.target===this &amp;&amp; (event.key===\\'Enter\\' || event.key===\\' \\')){event.preventDefault();toggleGroup(this.parentNode)}"';
-    return '<div class="grp-card'+(g.episode?' episode-row':'')+open+'" data-gk="'+g.key+'"'+textCardClick+'>'+
+    return '<div class="grp-card'+(g.episode?' episode-row':g.qualityRow?' quality-row':'')+open+'" data-gk="'+g.key+'"'+textCardClick+'>'+
         '<div class="grp-master">'+poster+
             '<div class="grp-body"><button type="button" class="grp-title grp-title-button" aria-expanded="'+(open?'true':'false')+'" aria-controls="gv-'+esc(g.key)+'" onclick="event.stopPropagation();toggleGroup(this.closest(\\'.grp-card\\'))">'+g.title+'</button>'+textInfo+'</div>'+
         '</div>'+
         '<div class="grp-openhead"'+headControl+'>'+idChip+badge+dur+'<button type="button" class="grp-title grp-open-title" onclick="event.stopPropagation();toggleGroup(this.closest(\\'.grp-card\\'))">'+g.title+'</button>'+rename+(canManage?'<span class="grp-oadmin">'+adm+'</span>':'')+'<span class="grp-arrow">&#9662;</span></div>'+
-        (g.read_only_group&&!g.episode?'<div class="sg-preview-note">'+(g.truncated?'Only part of this group is shown. ':'')+'File preview only. To edit or merge, open the saved group in search.</div>':'')+
+        (g.read_only_group&&!nested?'<div class="sg-preview-note">'+(g.truncated?'Only part of this group is shown. ':'')+'File preview only. To edit or merge, open the saved group in search.</div>':'')+
         '<div class="grp-variants" id="gv-'+esc(g.key)+'">'+inner+'</div>'+
     '</div>';
 }
@@ -414,14 +444,14 @@ function groupHtml(g){
 function grpPoster(el,e){
     var card=el.closest('.grp-card');
     e.stopPropagation();
-    if(!isAdminView||card.classList.contains('episode-row')||(GROUP_DATA[card.dataset.gk]||{}).read_only_group){toggleGroup(card);return;}
+    if(!isAdminView||card.matches('.episode-row,.quality-row')||(GROUP_DATA[card.dataset.gk]||{}).read_only_group){toggleGroup(card);return;}
     var was=card.classList.contains('grp-active');
     document.querySelectorAll('.grp-card.grp-active').forEach(function(c){setGroupMenu(c,false);});
     document.querySelectorAll('.file-card.admin-active').forEach(function(c){setFileMenu(c,false);});
     if(!was)setGroupMenu(card,true);
 }
 function textGroupClick(card,e){
-    if(e.target.closest('.episode-row,.file-card,.grp-title-button,.grp-open-title,.grp-textadmin,.grp-oadmin'))return;
+    if(e.target.closest('.episode-row,.quality-row,.file-card,.grp-title-button,.grp-open-title,.grp-textadmin,.grp-oadmin'))return;
     grpPoster(card,e);
 }
 function textGroupKey(card,e){
@@ -478,12 +508,12 @@ function setGroupExpanded(el){
     var openTitle=el.querySelector('.grp-open-title');
     var focusWasTitle=document.activeElement===title,focusWasHead=document.activeElement===head||document.activeElement===openTitle;
     var group=GROUP_DATA[k];
-    var manages=isAdminView&&group&&!group.episode&&!group.read_only_group;
+    var manages=isAdminView&&group&&!group.episode&&!group.qualityRow&&!group.read_only_group;
     if(manages)setGroupMenu(el,false);
     el.querySelectorAll('.file-card.admin-active').forEach(function(c){setFileMenu(c,false);});
     var isOpen=el.classList.toggle('open');
     if(title)title.setAttribute('aria-expanded',isOpen?'true':'false');
-    if(isOpen&&group&&group.episode){
+    if(isOpen&&group&&(group.episode||group.qualityRow)){
         var box=el.querySelector('.grp-variants');
         if(!box.childElementCount)box.innerHTML=groupContents(group);
     }
