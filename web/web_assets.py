@@ -1413,7 +1413,7 @@ _ADMIN_MODALS = """
 
 def section_title(key, actions=""):
     _, _, path, label = next(item for item in NAV_MENU if item[0] == key)
-    title = "Library" if key == "dash" else label
+    title = label
     return (f'<div class="studio-head {key}"><h1>{_nav_icon(path)}{title}</h1>'
             f'<div class="studio-actions">{actions}</div></div>')
 
@@ -1449,6 +1449,8 @@ def build_page(title, body, cls="", active_tab="", role=None, *, preload_image="
             for tab, href, icon, label in NAV_MENU[:4]
         )
         nav = _NAV_SHELL.format(links=links, quick=quick)
+        if active_tab in ("dash", "posts", "actors", "playlists", "stats", "recycle", "profile"):
+            nav += f'<nav class="mobile-dock" aria-label="Quick access">{quick}</nav>'
     else:
         nav = _NAV_AUTH
 

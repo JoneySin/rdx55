@@ -1,7 +1,6 @@
 from aiohttp import web
 from web.web_assets import build_page, get_auth, DEFAULT_MEDIA_MODE, DIRECTORY_FILTER_CSS
 from web.library_components import CARD_CSS, GROUP_ENGINE_JS
-from web.web_assets import section_title
 from utils import temp
 from database.users_chats_db import web_db
 
@@ -109,6 +108,7 @@ async function doSearch(o,allowEmpty,fresh){
     if(q){sessionStorage.setItem('ff_dash_q',q);}else{sessionStorage.removeItem('ff_dash_q');}
 
     var myReq=++searchReqId;
+    document.getElementById("results").inert=true;
     document.getElementById('results').setAttribute('aria-busy','true');
     var resDiv=document.getElementById('results');
     var qWrap=document.getElementById('qWrap');
@@ -191,7 +191,7 @@ async function doSearch(o,allowEmpty,fresh){
         if(myReq===searchReqId)searchFailure('Connection failed. Check your network.',o);
     }finally{
         clearTimeout(loadTimer);
-        if(activeSearch===controller){activeSearch=null;resDiv.setAttribute('aria-busy','false');if(qWrap)qWrap.classList.remove('loading');}
+        if(activeSearch===controller){resDiv.inert=false;activeSearch=null;resDiv.setAttribute('aria-busy','false');if(qWrap)qWrap.classList.remove('loading');}
     }
 }
 
@@ -267,17 +267,17 @@ document.addEventListener('DOMContentLoaded',function(){
 """)
 
 SEARCH_ZONE = (
-    '<div class="search-zone">' + section_title("dash") +
-      '<div class="search-box home-search-panel">'
+    '<div class="search-zone">'
+      '<div class="search-box home-search-panel discovery">'
         '<div class="search-row1">'
             '<div class="search-wrap" id="qWrap">'
-                '<input class="search-input" id="q" aria-label="Search library" placeholder="Titles, people, genres\u2026">'
+                '<input class="search-input" id="q" aria-label="Search library" placeholder="Search titles, actors, tags\u2026">'
                 '<button type="button" class="search-clear" id="qClear" aria-label="Clear search" hidden>&times;</button>'
                 '<span class="search-spinner" id="qSpinner"></span>'
             '</div>'
             '<div class="cdd-wrap gf-wrap" id="cddGfWrap" onclick="toggleCdd(\'gf\',event)">'
                 '<button type="button" class="cdd-btn" id="cddGfBtn" aria-label="Group filter: All" aria-expanded="false" aria-controls="cddGfMenu">'
-                    '<span class="cdd-kicker">Group:</span><span id="cddGfLabel">All</span>'
+                    '<span class="cdd-kicker">Type</span><span id="cddGfLabel">All</span>'
                 '</button>'
                 '<span class="cdd-arrow" aria-hidden="true">&#9660;</span>'
                 '<div class="cdd-menu" id="cddGfMenu" style="display:none">'
@@ -290,7 +290,7 @@ SEARCH_ZONE = (
         '<div class="search-row2">'
             '<div class="cdd-wrap" id="cddColWrap" onclick="toggleCdd(\'col\',event)">'
                 '<button type="button" class="cdd-btn" id="cddColBtn" aria-label="Collection filter: All" aria-expanded="false" aria-controls="cddColMenu">'
-                    '<span class="cdd-kicker">Source:</span><span id="cddColLabel">All</span>'
+                    '<span class="cdd-kicker">Source</span><span id="cddColLabel">All</span>'
                 '</button>'
                 '<span class="cdd-arrow" aria-hidden="true">&#9660;</span>'
                 '<div class="cdd-menu" id="cddColMenu" style="display:none">'
@@ -302,7 +302,7 @@ SEARCH_ZONE = (
             '</div>'
             '<div class="cdd-wrap" id="cddModeWrap" onclick="toggleCdd(\'mode\',event)">'
                 '<button type="button" class="cdd-btn" id="cddModeBtn" aria-label="View mode filter" aria-expanded="false" aria-controls="cddModeMenu">'
-                    '<span class="cdd-kicker">View:</span><span id="cddModeLabel"></span>'
+                    '<span class="cdd-kicker">View</span><span id="cddModeLabel"></span>'
                 '</button>'
                 '<span class="cdd-arrow" aria-hidden="true">&#9660;</span>'
                 '<div class="cdd-menu" id="cddModeMenu" style="display:none">'

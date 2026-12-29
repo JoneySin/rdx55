@@ -71,7 +71,7 @@ GROUP_CARD_CSS = """
 .source-pill.master .source-dot{background:#a855f7}
 
 .grp-card{background:var(--card);border:1px solid var(--border);border-radius:10px;overflow:hidden;display:flex;flex-direction:column;position:relative;cursor:pointer;box-shadow:0 4px 10px rgba(0,0,0,.2);transition:all .3s cubic-bezier(.25,.8,.25,1)}
-.grp-card.open{border-color:var(--accent)}
+.grp-card.open{border-color:color-mix(in srgb,var(--iris) 44%,var(--border))}
 
 .grp-card:not(.open):hover{transform:translateY(-6px) scale(1.02);border-color:var(--accent);box-shadow:0 15px 35px rgba(0,0,0,.6),0 0 15px rgba(229,9,20,.3);z-index:2}
 .grp-card:not(.open):active{transform:scale(.96);transition:transform .1s}
@@ -104,8 +104,13 @@ GROUP_CARD_CSS = """
 .res-grid.mode-none .grp-openhead .grp-oadmin{display:none}
 .res-grid.mode-none .grp-card.grp-active .grp-openhead .grp-oadmin{display:flex}
 .grp-open-title{flex:0 1 auto;width:fit-content;max-width:100%;padding:0;border:0;background:none;color:var(--text);font:inherit;text-align:left;cursor:pointer}
-.grp-card.open .grp-open-title{color:#ff4d57;font-weight:700;background:rgba(229,9,20,.14);border-left:3px solid var(--accent);padding:4px 10px;border-radius:6px}
-body.light .grp-card.open .grp-open-title{color:#d40813;background:rgba(229,9,20,.09);border-left-color:#d40813}
+.grp-card.open>.grp-openhead{background:color-mix(in srgb,var(--iris) 9%,var(--card));gap:7px;position:relative;padding:14px}
+.grp-card.open>.grp-openhead .grp-open-title{order:-1;flex-basis:100%;padding-right:23px;font-size:16px;font-weight:750;color:var(--text);overflow-wrap:anywhere}
+.grp-card.open>.grp-openhead .grp-arrow{position:absolute;right:14px;top:16px;color:var(--iris)}
+.grp-card.open>.grp-openhead :is(.grp-badge,.group-id-chip,.dur-chip){background:none;border:0;color:var(--muted);padding:0;font-size:11px}
+.grp-card.open>.grp-openhead .group-id-chip{color:var(--iris)}
+.grp-card.open>.grp-variants>.episode-row:not(.open){background:transparent;border:0;border-radius:0;border-bottom:1px solid var(--border)}
+
 .grp-open-title:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .grp-card.grp-active .grp-master .poster-admin{opacity:1;visibility:visible;transform:translateY(0);pointer-events:all}
 .grp-title{cursor:pointer}
@@ -277,7 +282,7 @@ function esc(x){return String(x==null?'':x).replace(/&/g,'&amp;').replace(/</g,'
 function unesc(x){var t=document.createElement('textarea');t.innerHTML=String(x||'');return t.value;}
 function groupIdChip(id,pending){
     if(!id&&!pending)return '';
-    return '<span class="group-id-chip'+(!id?' pending':'')+'" title="'+(id?'Saved group ID':'Group could not be saved')+'">'+(id?'GROUP #'+esc(id):'ID PENDING')+'</span>';
+    return '<span data-short="'+(id?'#'+esc(id):'Pending')+'" class="group-id-chip'+(!id?' pending':'')+'" title="'+(id?'Saved group ID':'Group could not be saved')+'">'+(id?'GROUP #'+esc(id):'ID PENDING')+'</span>';
 }
 function qlabel(f){
     if(f.ql)return f.ql;
@@ -349,6 +354,17 @@ function repaintMediaRows(id){
     if(!grid?._modeRows||!grid.querySelector(':scope > .file-card,:scope > .grp-card'))return;
     paintMediaRows(grid,grid._modeRows,true);
 }
+// Inline vector artwork keeps text mode independent of thumbnail downloads.
+function collectionArt(series) {
+    const symbol = series
+        ? '<path d="M19 23h18v12H19zM23 19h10M25 39h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>'
+        : '<path d="M25 23q-2-1-2 1v11q0 2 2 1l10-6q1-1 0-2Z" fill="currentColor"/>';
+    return '<svg aria-hidden="true" class="collection-art" viewBox="0 0 56 52">'+
+        '<path fill="currentColor" opacity=".6" d="M3 13q0-6 6-6h12l6 5h20q6 0 6 6v20H3Z"/>'+
+        '<rect x="8" y="13" width="40" height="22" rx="4" fill="white" opacity=".84"/>'+
+        '<path fill="currentColor" d="M2 22q0-5 5-5h42q5 0 5 5l-2 19q0 5-6 5H10q-6 0-6-5Z"/>'+
+        '<g style="color:#15152a">'+symbol+'</g></svg>';
+}
 function groupHtml(g){
     GROUP_DATA[g.key]=g;
     if(!g.read_only_group)g.variants.forEach(function(v){FILE_DATA[v.file_id]=v;});
@@ -397,7 +413,7 @@ function groupHtml(g){
     var textCardClick=textCard?' onclick="textGroupClick(this,event)"':'';
     var headControl=textCard?' data-text-trigger role="button" tabindex="0" aria-label="Show group editing options" aria-expanded="false" onkeydown="textGroupKey(this.closest(\\'.grp-card\\'),event)"':' role="button" tabindex="0" aria-label="Collapse group" onclick="toggleGroup(this.parentNode)" onkeydown="if(event.target===this &amp;&amp; (event.key===\\'Enter\\' || event.key===\\' \\')){event.preventDefault();toggleGroup(this.parentNode)}"';
     return '<div class="grp-card'+(g.episode?' episode-row':'')+open+'" data-gk="'+g.key+'"'+textCardClick+'>'+
-        '<div class="grp-master">'+poster+
+        '<div class="grp-master">'+(pMode==='none'?collectionArt(series):poster)+
             '<div class="grp-body"><button type="button" class="grp-title grp-title-button" aria-expanded="'+(open?'true':'false')+'" aria-controls="gv-'+esc(g.key)+'" onclick="event.stopPropagation();toggleGroup(this.closest(\\'.grp-card\\'))">'+g.title+'</button>'+textInfo+'</div>'+
         '</div>'+
         '<div class="grp-openhead"'+headControl+'>'+idChip+badge+dur+'<button type="button" class="grp-title grp-open-title" onclick="event.stopPropagation();toggleGroup(this.closest(\\'.grp-card\\'))">'+g.title+'</button>'+rename+(canManage?'<span class="grp-oadmin">'+adm+'</span>':'')+'<span class="grp-arrow">&#9662;</span></div>'+

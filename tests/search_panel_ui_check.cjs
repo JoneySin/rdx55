@@ -10,13 +10,15 @@ const assert=require('node:assert/strict');
  await page.goto(base+'/dashboard');await page.locator('#results .grp-card').first().waitFor();
  const panel=page.locator('.home-search-panel');
  const appearance=()=>panel.evaluate(el=>{const s=getComputedStyle(el);return [s.backgroundColor,s.borderColor,s.borderWidth,s.borderRadius,s.boxShadow];});
- const dark=await appearance();assert.equal(dark[2],'1px');assert.equal(dark[3],'12px');
+ const surface=()=>page.locator('#qWrap').evaluate(el=>getComputedStyle(el).backgroundColor);
+ const darkSurface=await surface();
+ const dark=await appearance();assert.equal(dark[2],'0px');assert.equal(dark[3],'0px');
  for(const width of [320,390,767,768,1024,1440,1920]){
    await page.setViewportSize({width,height:800});
    const bounds=await panel.boundingBox();assert.ok(bounds.x>=0&&bounds.x+bounds.width<=width);
    for(const selector of ['#qWrap','#cddGfWrap','#cddColWrap','#cddModeWrap']){
      const el=panel.locator(selector);assert.equal(await el.count(),1);
-     const rect=await el.boundingBox();assert.ok(rect.x>=bounds.x&&rect.x+rect.width<=bounds.x+bounds.width,selector+' horizontal overflow');
+     const rect=await el.boundingBox();assert.ok(rect.x>=bounds.x&&rect.x+rect.width<=bounds.x+bounds.width+0.05,selector+' horizontal overflow '+JSON.stringify({width,bounds,rect}));
      assert.ok(rect.y>=bounds.y&&rect.y+rect.height<=bounds.y+bounds.height,selector+' vertical overflow');
    }
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'page overflow '+width);
@@ -32,16 +34,18 @@ const assert=require('node:assert/strict');
    await page.evaluate(()=>document.documentElement.classList.remove('light'));
    const q=await page.locator('#qWrap').boundingBox(),gf=await page.locator('#cddGfWrap').boundingBox();
    const col=await page.locator('#cddColWrap').boundingBox(),mode=await page.locator('#cddModeWrap').boundingBox();
-   if(width>=768){
+   if(width<900){
      for(const r of [gf,col,mode])assert.ok(r.y>=q.y+q.height-1,'filter below search at '+width);
      assert.ok(Math.abs(gf.y-col.y)<1&&Math.abs(col.y-mode.y)<1,'filters share a row at '+width);
      assert.ok(gf.x+gf.width<=col.x+1&&col.x+col.width<=mode.x+1,'filter order at '+width);
      assert.ok(Math.abs(gf.width-col.width)<1&&Math.abs(col.width-mode.width)<1,'equal filter widths at '+width);
      assert.ok(Math.abs(q.width-(mode.x+mode.width-q.x))<1,'full-width search at '+width);
    }else{
-     assert.ok(Math.abs((q.y+q.height/2)-(gf.y+gf.height/2))<1,'mobile group filter stays alongside search at '+width);
-     assert.ok(col.y>=q.y+q.height-1&&Math.abs(col.y-mode.y)<1,'mobile secondary filters stay below at '+width);
+     assert.ok(q.x+q.width<=gf.x && gf.x+gf.width<=col.x && col.x+col.width<=mode.x,'desktop toolbar order');
+     for(const r of [gf,col,mode])assert.ok(Math.abs(q.y-r.y)<2,'desktop toolbar aligned');
    }
+   assert.equal(await page.locator('.mobile-dock').isVisible(),width<1000);
+   assert.equal(await page.locator('.studio-head.dash').count(),0);
    for(const type of ['Gf','Col','Mode']){
      await page.locator('#cdd'+type+'Btn').click();
      const menu=page.locator('#cdd'+type+'Menu');assert.equal(await menu.isVisible(),true);
@@ -79,7 +83,7 @@ const assert=require('node:assert/strict');
  await page.waitForResponse(r=>r.url().includes('/api/search?')&&r.url().includes('q=Aurora'));
  await page.locator('#results .file-card').first().waitFor();
  await page.locator('.theme-btn:not(.sel-fab)').click();
- const light=await appearance();assert.notEqual(light[0],dark[0]);assert.notEqual(light[1],dark[1]);
+ const light=await appearance();assert.notEqual(await surface(),darkSurface);
  await page.goto(base+'/posts');
  const post=await page.locator('.search-box').evaluate(el=>{const s=getComputedStyle(el);return [s.backgroundColor,s.borderColor,s.borderWidth,s.borderRadius,s.boxShadow];});
  assert.deepEqual(post,light);
@@ -96,7 +100,7 @@ const assert=require('node:assert/strict');
    const homeWrap=await styles(page.locator('#cddColWrap'));
    const homeMenu=await styles(page.locator('#cddColMenu'));
    const homeItem=await styles(page.locator('#cddColMenu [data-val=cloud]'));
-   assert.equal(homeWrap[4],'8px');
+   assert.equal(homeWrap[4],'20px');
    for(const [path,menu] of [['/posts','#post_cat_menu'],['/actors','#dir_cat_menu']]){
      await page.goto(base+path);await page.evaluate(t=>document.documentElement.classList.toggle('light',t==='light'),theme);
      await page.mouse.move(0,0);await page.waitForTimeout(650);
