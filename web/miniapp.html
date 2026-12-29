@@ -206,7 +206,8 @@ window.INLINE_PLAYER_HEADERS=H;
 let curOff=0,nextOff='',curCol='all',curPage=1,offHist=[];
 let searchReqId=0, activeSearch=null;
 let pMode=MediaView.media('__DEFAULT_MEDIA_MODE__'); 
-let miniMediaFiles={};
+let miniMediaFiles={},miniPage=null;
+const miniThumbCache=new Map();
 
 
 
@@ -222,7 +223,7 @@ MediaView.subscribe(value=>{
   pMode=mode;
   Q('#cmMode .ci').forEach(i=>i.classList.toggle('sel',i.dataset.val===mode));
   Q1('#clMode').textContent=mode==='none'?'⚡ Fast (Text)':'📸 TG Thumb';
-  Q1('#results').classList.toggle('mn',mode==='none');doSearch(0,true);
+  Q1('#results').classList.toggle('mn',mode==='none');if(miniPage)paintMini(miniPage,true);
 });
 
 
@@ -232,7 +233,7 @@ function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').repl
 var miniToastTimer;
 function toast(m){let t=Q1('#toast');t.textContent=m;t.classList.add('show');clearTimeout(miniToastTimer);miniToastTimer=setTimeout(()=>t.classList.remove('show'),3000)}
 function state(grid,pgId,icon,title,msg=''){
-  if(grid==='#results'){resetMiniThumbnails();miniMediaFiles=Object.create(null);nextOff='';}
+  if(grid==='#results'){resetMiniThumbnails();miniPage=null;miniThumbCache.clear();miniMediaFiles=Object.create(null);nextOff='';}
   Q1(grid).innerHTML=`<div class="stb"><div class="sti">${icon}</div><div class="stt">${title}</div><div>${msg}</div></div>`;
   Q1(pgId).style.display='none';
 }
@@ -257,7 +258,7 @@ function setCdd(item,id,key){
   else{
     pMode=val;MediaView.set(val);
     Q1('#results').classList.toggle('mn',val==='none');
-    doSearch(curOff,true);
+    if(miniPage)paintMini(miniPage,true);
   }
 }
 document.addEventListener('click',e=>{
@@ -344,9 +345,13 @@ async function loadMiniThumb(img,url){
   try{
     let u=new URL(url,window.location.href);
     if(u.origin!==window.location.origin || u.pathname!=='/api/thumb')throw Error('Invalid thumbnail URL');
-    let response=await fetch(u.href,{headers:H,signal:controller.signal});
+    let blob=miniThumbCache.get(u.href);
+    if(!blob){
+      let response=await fetch(u.href,{headers:H,signal:controller.signal});
     if(!response.ok)throw Error('Thumbnail unavailable');
-    let blob=await response.blob();if(!img.isConnected||img._thumbSeq!==seq)return;
+      blob=await response.blob();if(!img.isConnected||img._thumbSeq!==seq)return;
+      if(blob.size<=256*1024&&miniThumbCache.size<24)miniThumbCache.set(u.href,blob);
+    }
     releaseMiniBlob(img);
     img.dataset.blobUrl=URL.createObjectURL(blob);img.src=img.dataset.blobUrl;
   }catch(_){if(!controller.signal.aborted&&img.isConnected&&img._thumbSeq===seq)miniThumbFailed(img);}
@@ -367,13 +372,20 @@ function retryThumb(id){
   loadMiniThumb(img,'/api/thumb?file_id='+encodeURIComponent(id)+'&col='+encodeURIComponent(img.dataset.col||'primary')+'&retry=true&t='+Date.now());
 }
 
+function paintMini(d,switching=false){
+    let h='';
+    const files=Object.create(null);
+    d.results.forEach(f=>{ files[f.file_id]=f; h+=renderMediaFile(f,pMode,{mini:true,playlist:!!d.is_admin}); });
+    let res=Q1('#results');resetMiniThumbnails();miniMediaFiles=files;res.innerHTML=h;loadMiniThumbnails(res);
+    animateLibrary(res,null,switching);
+}
 async function doSearch(off,allowEmpty){
   clearTimeout(qLiveTimer);
   let q=Q1('#q').value.trim();
   miniClear.hidden=!q;
   if(!q && !allowEmpty)return toast('Enter a search term.');
   if(!ID)return showErr('init');
-  const url=`/api/search?q=${encodeURIComponent(q)}&offset=${off}&col=${curCol}&mode=${pMode}`;
+  const url=`/api/search?q=${encodeURIComponent(q)}&offset=${off}&col=${curCol}&mode=tg`;
   if(activeSearch&&activeSearch.url===url)return;
   curOff=off;if(!off){curPage=1;offHist=[];}
   if(q){sessionStorage.setItem('ff_ma_q',q);}else{sessionStorage.removeItem('ff_ma_q');}
@@ -402,11 +414,7 @@ async function doSearch(off,allowEmpty){
       state('#results','#pgBox','🔎', q?'No results found':'No files yet', q?`No matches for "${esc(q)}"`:'');
       return;
     }
-    let h='';
-    const files=Object.create(null);
-    d.results.forEach(f=>{ files[f.file_id]=f; h+=renderMediaFile(f,pMode,{mini:true,playlist:!!d.is_admin}); });
-    let res=Q1('#results');resetMiniThumbnails();miniMediaFiles=files;res.innerHTML=h;loadMiniThumbnails(res);
-    animateLibrary(res);
+    miniThumbCache.clear();miniPage=d;paintMini(d);
     nextOff=d.next_offset;
     let pb=Q1('#pgBox');pb.style.display='flex';
     Q1('#pBtn').disabled=!off;Q1('#nBtn').disabled=!nextOff;

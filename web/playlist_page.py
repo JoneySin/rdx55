@@ -146,10 +146,10 @@ def playlist_page_body(default_mode='tg'):
  function updateViewFilter(){let text=viewMode==='none';$('plViewLabel').textContent=text?'📄 Text':'🖼️ Poster';$('plView').setAttribute('aria-label','View mode filter: '+(text?'Text':'Poster'));$('plViewMenu').querySelectorAll('.cdd-item').forEach(item=>{let selected=item.dataset.val===viewMode;item.classList.toggle('selected',selected);item.setAttribute('aria-pressed',String(selected));});}
  function closeViewMenu(focus){$('plViewWrap').classList.remove('open');$('plView').setAttribute('aria-expanded','false');if(focus)$('plView').focus();}
  $('plView').addEventListener('click',()=>{let opening=!$('plViewWrap').classList.contains('open');$('plViewWrap').classList.toggle('open',opening);$('plView').setAttribute('aria-expanded',String(opening));});
- $('plViewMenu').addEventListener('click',e=>{let item=e.target.closest('.cdd-item');if(!item)return;viewMode=item.dataset.val==='none'?'none':'tg';MediaView.set(viewMode);closeViewMenu(true);paintDetail();});
+ $('plViewMenu').addEventListener('click',e=>{let item=e.target.closest('.cdd-item');if(!item)return;if(item.dataset.val===viewMode){closeViewMenu(true);return;}viewMode=item.dataset.val==='none'?'none':'tg';MediaView.set(viewMode);closeViewMenu(true);paintDetail();animateModeSwitch($('plVideos'));});
  document.addEventListener('click',e=>{if(!$('plViewWrap').contains(e.target))closeViewMenu(false);});
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('plViewWrap').classList.contains('open')){closeViewMenu(true);e.preventDefault();}});
- MediaView.subscribe(value=>{let mode=value==='text'?'none':'tg';if(mode!==viewMode){viewMode=mode;paintDetail();}});
+ MediaView.subscribe(value=>{let mode=value==='text'?'none':'tg';if(mode!==viewMode){viewMode=mode;paintDetail();animateModeSwitch($('plVideos'));}});
  async function refresh(id){
    const [detail,list]=await Promise.allSettled([api('/api/playlists/'+encodeURIComponent(id)),loadList(false)]);
    if(detail.status==='rejected')throw detail.reason;

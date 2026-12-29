@@ -151,6 +151,7 @@ _JS = """<script>
     });
   }
   function setMode(value,save){
+    if(mode!==value)animateModeSwitch(grid);
     mode=(value==='text')?'text':'poster';
     grid.classList.toggle('mode-text',mode==='text');
     grid.classList.toggle('mode-poster',mode==='poster');

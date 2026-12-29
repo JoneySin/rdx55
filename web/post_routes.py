@@ -561,6 +561,7 @@ async def posts_directory_page(req):
 
     function applyPostViewMode() {{
         var grid = document.getElementById('post_grid_container');
+        if(grid.classList.contains('grid-text-mode')!==(currentPView==='text'))animateModeSwitch(grid);
         if(currentPView === 'text') grid.classList.add('grid-text-mode');
         else grid.classList.remove('grid-text-mode');
     }}

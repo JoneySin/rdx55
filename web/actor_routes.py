@@ -75,6 +75,7 @@ async def actors_directory_page(req):
     var hasNext = {has_nxt_str};
     var currentCat = 'all'; var currentMode = MediaView.get('{DEFAULT_CATALOG_MODE}');
     var lastQ = "", lastCat = "all", lastMode = currentMode, lastOffset = 0;
+    var dirViews=null;
     var dirReqId = 0, catalogController=null;
     
     function applyDirLayout(grid) {{
@@ -99,7 +100,9 @@ async def actors_directory_page(req):
         applyDirLayout(grid);
         var restore=input.value.trim()||currentCat!=='all'||dirOffset;
         if(!restore) {{
-            grid.appendChild(document.getElementById('dir_initial_'+currentMode).content);
+            dirViews={{text:document.getElementById('dir_initial_text').innerHTML,
+                       poster:document.getElementById('dir_initial_poster').innerHTML}};
+            grid.innerHTML=dirViews[currentMode];
             if(!grid.childElementCount)grid.innerHTML='<div class="empty">📇 No profiles found.</div>';
             updatePgUI();
             animateLibrary(grid);
@@ -112,7 +115,7 @@ async def actors_directory_page(req):
     MediaView.subscribe(function(value) {{
         if(value===currentMode)return;
         currentMode=value;document.getElementById('dir_mode_lbl').innerText=value==='text'?'📄 Text':'🖼️ Poster';
-        resetDir();searchDirectory(true);
+        repaintDirectory();
     }});
 
     function closeAllDirCDD() {{ document.getElementById('dir_cat_menu').style.display='none'; document.getElementById('dir_mode_menu').style.display='none'; }}
@@ -129,7 +132,15 @@ async def actors_directory_page(req):
     }}
 
     function pickDirCat(val, lbl, e) {{ e.stopPropagation(); currentCat = val; document.getElementById('dir_cat_lbl').innerText = lbl; closeAllDirCDD(); resetDir(); searchDirectory(); }}
-    function pickDirMode(val, lbl, e) {{ e.stopPropagation(); currentMode = MediaView.set(val); document.getElementById('dir_mode_lbl').innerText = lbl; closeAllDirCDD(); resetDir(); searchDirectory(); }}
+    function repaintDirectory() {{
+        lastMode=currentMode;
+        if(!dirViews||!dirViews[currentMode])return;
+        var grid=document.getElementById('dir_grid_container');
+        grid.innerHTML=dirViews[currentMode];
+        applyDirLayout(grid);
+        animateLibrary(grid,null,true);
+    }}
+    function pickDirMode(val, lbl, e) {{ e.stopPropagation(); if(val===currentMode){{closeAllDirCDD();return;}} currentMode = MediaView.set(val); document.getElementById('dir_mode_lbl').innerText = lbl; closeAllDirCDD(); repaintDirectory(); }}
 
 
     async function searchDirectory(forceRestore = false) {{
@@ -157,19 +168,21 @@ async def actors_directory_page(req):
         try {{
             if(catalogController)catalogController.abort();
             catalogController=new AbortController();
-            var res = await fetch('/api/directory/search?q=' + encodeURIComponent(q) + '&cat=' + currentCat + '&mode=' + currentMode + '&offset=' + dirOffset,{{signal:catalogController.signal}});
+            var res = await fetch('/api/directory/search?q=' + encodeURIComponent(q) + '&cat=' + currentCat + '&views=both&mode=' + currentMode + '&offset=' + dirOffset,{{signal:catalogController.signal}});
             if (myReq !== dirReqId) {{ clearTimeout(loadTimer); return; }}
             clearTimeout(loadTimer);
             if (row) row.classList.remove('loading');
             if (!res.ok) throw new Error("HTTP " + res.status);
             var data = await res.json();
             if (myReq !== dirReqId) return;
-            grid.innerHTML = data.html;
+            dirViews={{text:data.html,poster:data.html}};
+            if(data.alternate)dirViews[data.mode==='text'?'poster':'text']=data.alternate;
+            grid.innerHTML=dirViews[currentMode];
             applyDirLayout(grid);
             animateLibrary(grid);
             hasNext = data.has_next;
             updatePgUI();
-        }} catch(e) {{ clearTimeout(loadTimer); if (myReq !== dirReqId) return; if (row) row.classList.remove('loading'); lastQ = null; grid.innerHTML = '<div style="grid-column:1/-1; text-align:center; color:var(--accent); font-weight:bold;">Search Error! Please retry.</div>'; }}
+        }} catch(e) {{ clearTimeout(loadTimer); if (myReq !== dirReqId) return; if (row) row.classList.remove('loading'); lastQ = null; dirViews=null; grid.innerHTML = '<div style="grid-column:1/-1; text-align:center; color:var(--accent); font-weight:bold;">Search Error! Please retry.</div>'; }}
     }}
     
     function updatePgUI() {{
@@ -222,7 +235,11 @@ async def api_directory_search(req):
 
     html_out = ''.join(render_catalog_card(a, 'actor', mode) for a in docs)
 
-    return web.json_response({"html": html_out, "has_next": has_next}, dumps=fast_json)
+    payload = {"html": html_out, "has_next": has_next}
+    if req.query.get("views") == "both":
+        other = "poster" if mode == "text" else "text"
+        payload.update(mode=mode, alternate=''.join(render_catalog_card(a, 'actor', other) for a in docs))
+    return web.json_response(payload, dumps=fast_json)
 
 
 def _clean_link(v):
@@ -660,7 +677,7 @@ MediaView.subscribe(function(value){{
     document.getElementById('cddModeLabelActor').textContent=mode==='none'?'📄 Text':'🖼️ Poster';
     document.getElementById('cddModeBtnActor').setAttribute('aria-label','View mode filter: '+(mode==='none'?'Text':'Poster'));
     document.querySelectorAll('#cddModeMenuActor .cdd-item').forEach(function(i){{i.classList.toggle('selected',i.dataset.val===mode);}});
-    if(actVideosLoaded||actRequest)triggerActorSearchAjax();
+    repaintMediaRows('actor_video_results');
 }});
 var ACTOR_CDDS={{gf:['cddGfMenuActor','cddGfBtnActor'],col:['cddColMenuActor','cddColBtnActor'],mode:['cddModeMenuActor','cddModeBtnActor']}};
 function closeActorCdds(){{
@@ -705,6 +722,7 @@ function pickActorCol(v,l,el,e){{
 }}
 function pickActorMode(v,l,el,e){{
     if(e)e.stopPropagation();
+    if(v===actMode){{closeActorCdds();return;}}
     actMode=v;pMode=v;MediaView.set(v);
     document.getElementById('cddModeLabelActor').textContent=l;
     document.getElementById('cddModeBtnActor').setAttribute('aria-label','View mode filter: '+l);
@@ -712,7 +730,7 @@ function pickActorMode(v,l,el,e){{
     el.classList.add('selected');
     closeActorCdds();
     if(e&&e.detail===0)document.getElementById('cddModeBtnActor').focus();
-    triggerActorSearchAjax();
+    repaintMediaRows('actor_video_results');
 }}
 document.addEventListener('click',function(e){{if(!e.target.closest('.actor-search-panel .cdd-wrap'))closeActorCdds();}});
 document.addEventListener('keydown',function(e){{
@@ -839,7 +857,7 @@ async function triggerActorSearchAjax(fresh){{
     clearTimeout(actMovieLiveTimer);
     if(fresh&&typeof actOffset==='string'&&/^g[12]_/.test(actOffset)){{actOffset=0;actCurPage=1;actOffHist=[];actPageGroups={{}};}}
     var q=document.getElementById('actor_movie_q').value.trim(),grid=document.getElementById('actor_video_results');
-    var url='/api/actor/search?q='+encodeURIComponent(q)+'&offset='+encodeURIComponent(actOffset)+'&col='+actCol+'&mode='+actMode+'&group=1&gf='+actGF+'&id={actor_id}'+(fresh?'&fresh=1':'');
+    var url='/api/actor/search?q='+encodeURIComponent(q)+'&offset='+encodeURIComponent(actOffset)+'&col='+actCol+'&mode=tg&group=1&gf='+actGF+'&id={actor_id}'+(fresh?'&fresh=1':'');
     if(!fresh&&actRequest&&actRequest.url===url)return;
     if(actRequest)actRequest.abort();
     var request=new AbortController();
@@ -871,8 +889,7 @@ async function triggerActorSearchAjax(fresh){{
         actOffHist.forEach(function(oo){{(actPageGroups[oo]||[]).forEach(function(k){{earlier[k]=1;}});}});
         var rows=d.results.filter(function(f){{return !(f.group&&earlier[f.key]);}});
         actPageGroups[actOffset]=rows.filter(function(f){{return f.group;}}).map(function(f){{return f.key;}});
-        var h='';rows.forEach(function(f){{h+=f.group?groupHtml(f):cardHtml(f,false);}});
-        grid.innerHTML=h;renderSelBar();animateLibrary(grid);
+        paintMediaRows(grid,rows);
         actNextOffset=d.next_offset||'';
         document.getElementById('actor_page_box').style.display='flex';
         document.getElementById('actor_pBtn').disabled=(actCurPage<=1);

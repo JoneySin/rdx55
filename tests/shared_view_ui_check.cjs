@@ -11,7 +11,11 @@ const assert=require('node:assert/strict');
  assert.equal((await page.locator('#cddColLabel').innerText()).trim(),'All');
  await page.locator('#cddColBtn').click();assert.equal((await page.locator('#cddColMenu [data-val=all]').innerText()).trim(),'All');
  await page.locator('#cddModeBtn').click();
- await Promise.all([page.waitForResponse(r=>r.url().includes('/api/search?')&&r.url().includes('mode=tg')),page.locator('#cddModeMenu [data-val=tg]').click()]);
+ let modeCalls=0;
+ page.on('request',r=>{if(/\/api\/(directory\/|actor\/)?search[?]/.test(r.url()))modeCalls++;});
+ await page.locator('#cddModeMenu [data-val=tg]').click();
+ await page.waitForTimeout(200);
+ assert.equal(modeCalls,0);
  assert.equal(await page.evaluate(()=>localStorage.getItem('ff_view_mode')),'poster');
  await page.goto(base+'/posts');await page.locator('#post_grid_container .act-card').waitFor();
  assert.equal((await page.locator('#post_cat_lbl').innerText()).trim(),'All');
@@ -28,6 +32,13 @@ const assert=require('node:assert/strict');
  assert.equal(postSearches,beforeMode,'post view toggle must not refetch results');
  await page.goto(base+'/actors');await page.locator('.act-text-card').waitFor();
  assert.equal((await page.locator('#dir_mode_lbl').innerText()).trim(),'📄 Text');
+ const beforeDirectory=modeCalls;
+ for(const mode of ['poster','text','poster','text']){
+   await page.locator('#dir_mode_lbl').click();
+   await page.locator('#dir_mode_menu [data-val='+mode+']').click();
+   await page.locator(mode==='text'?'.act-text-card':'.act-card').first().waitFor();
+ }
+ assert.equal(modeCalls,beforeDirectory);
  await page.goto(base+'/actor/65ab12345678901234567890');
  assert.ok((await page.locator('#cddModeLabelActor').innerText()).includes('Text'));
  assert.equal((await page.locator('#cddColLabelActor').innerText()).trim(),'All');
@@ -47,13 +58,20 @@ const assert=require('node:assert/strict');
  await page.evaluate(()=>{actorPageNext();actorPageNext();});
  await page.waitForFunction(()=>!actRequest);
  assert.equal(await page.evaluate(()=>actCurPage),2);
+ for(const mode of ['tg','none']){
+   await page.locator('#cddModeBtnActor').click();
+   await page.locator('#cddModeMenuActor [data-val='+mode+']').click();
+ }
+ assert.equal(await page.evaluate(()=>actCurPage),2);
  assert.equal(actorCalls,3);
  await page.goto(base+'/miniapp');await page.locator('#results .fc').first().waitFor();
  assert.equal(await page.locator('#results .fc .ti').count()>0,true);
  assert.equal((await page.locator('#clCol').innerText()).trim(),'All');
+ const beforeMini=modeCalls;
  await page.locator('#cbMode').click();await page.locator('#cmMode [data-val=tg]').click();
  await page.locator('#results .fc .pb').first().waitFor();
  assert.equal(await page.evaluate(()=>localStorage.getItem('ff_view_mode')),'poster');
+ assert.equal(modeCalls,beforeMini);
  await page.goto(base+'/dashboard');await page.locator('#results .poster-box').first().waitFor();
  assert.ok((await page.locator('#cddModeLabel').innerText()).includes('Poster'));
  const other=await page.context().newPage();await other.goto(base+'/posts');
