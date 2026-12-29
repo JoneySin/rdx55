@@ -142,14 +142,10 @@ body.light .grp-card.open .grp-open-title{color:#d40813;background:rgba(229,9,20
 #mergeNewEpisode:not([hidden]){display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
 #mergeNewEpisode label{min-width:0;font-size:12px;color:var(--text)}
 #mergeNewEpisode input{margin-top:5px}
-.quality-row{min-width:0;--quality:#86e6a7}
-body.light .quality-row,html.light .quality-row{--quality:#14723a}
-.grp-card.quality-row.open,.grp-card.quality-row:not(.open):hover{border-color:var(--quality);box-shadow:none}
-.quality-row>.grp-master .grp-title-button,.grp-card.quality-row.open>.grp-openhead .grp-open-title{color:var(--quality);overflow-wrap:anywhere}
-.episode-row{min-width:0;--ep:#41dbc2;--ep-bg:#123e3b}
-body.light .episode-row,html.light .episode-row{--ep:#006c61;--ep-bg:#dcf7f1}
-.grp-card.episode-row.open,.grp-card.episode-row:not(.open):hover{border-color:var(--ep);box-shadow:none}
-.grp-card.episode-row.open>.grp-openhead .grp-open-title,.episode-row>.grp-openhead .grp-file-count,.episode-row>.grp-master .grp-file-count{color:var(--ep);background:var(--ep-bg);border-color:var(--ep)}
+.subgroup-row{min-width:0;--ep:#41dbc2;--ep-bg:#123e3b}
+body.light .subgroup-row,html.light .subgroup-row{--ep:#006c61;--ep-bg:#dcf7f1}
+.grp-card.subgroup-row.open,.grp-card.subgroup-row:not(.open):hover{border-color:var(--ep);box-shadow:none}
+.grp-card.subgroup-row.open>.grp-openhead .grp-open-title,.subgroup-row>.grp-openhead .grp-file-count,.subgroup-row>.grp-master .grp-file-count{color:var(--ep);background:var(--ep-bg);border-color:var(--ep)}
 .grp-card.open>.grp-variants{display:grid;grid-template-columns:1fr;gap:8px;padding:10px}
 @media(min-width:600px){.grp-card.open>.grp-variants{grid-template-columns:repeat(3,1fr)}}
 
@@ -300,73 +296,53 @@ function qlabel(f){
 }
 
 
-function seriesRows(variants){
-    var rows=new Map();
-    variants.forEach(function(v){
-        var key=v.episode_detected_label||('file:'+v.file_id);
-        if(!rows.has(key))rows.set(key,{label:v.episode_label||('File '+(rows.size+1)),items:[]});
+function subgroupRows(group){
+    if(group.subgroup)return [];
+    var series=group.group_type==='series',rows=new Map();
+    group.variants.forEach(function(v){
+        var key=series?(v.episode_detected_label||('file:'+v.file_id)):(v.ql||v.res&&qlabel(v)||'Unknown');
+        if(!rows.has(key)){
+            var label=series?(v.episode_label||('File '+(rows.size+1))):key;
+            rows.set(key,{key:key,label:label,items:[]});
+        }
         var row=rows.get(key);
-        if(v.episode_custom_label&&!row.custom){row.label=v.episode_custom_label;row.custom=true;}
+        if(series&&v.episode_custom_label&&!row.custom){row.label=v.episode_custom_label;row.custom=true;}
         row.items.push(v);
     });
     return Array.from(rows.values());
 }
-function episodeHtml(parent,row){
-    var items=row.items;
+// Subgroups share the parent's files and never get a separate saved group ID.
+function subgroupHtml(parent,row){
+    var episode=parent.group_type==='series',items=row.items,key=row.key;
+    if(episode&&!items[0].episode_detected_label)return cardHtml(items[0],true,!!parent.read_only_group);
     items.sort(function(a,b){return (b.quality_height||0)-(a.quality_height||0);});
-    if(!items[0].episode_detected_label)return cardHtml(items[0],true,!!parent.read_only_group);
     var counts=new Map();
     items.forEach(function(v){
-        var label=qlabel(v);
+        var label=episode?qlabel(v):key;
         counts.set(label,(counts.get(label)||0)+1);
     });
-    var key=items[0].episode_detected_label;
-    var meta=(parent.episode_meta||{})[key]||{};
-    var member=items.find(function(v){return v.file_id===meta.thumb_fid;});
+    var meta=episode&&parent.episode_meta&&parent.episode_meta[key]||{};
+    var member=meta.thumb_fid&&items.find(function(v){return v.file_id===meta.thumb_fid;});
     var cover=member||items.find(function(v){return v.tg_thumb;});
     var thumb=meta.custom_thumb?'/api/group/thumb?gid='+encodeURIComponent(parent.gid)+'&episode='+encodeURIComponent(key)+'&v='+encodeURIComponent(meta.revision):cover&&cover.tg_thumb;
-    var defaultTitle=(unesc(parent.title)+' '+key).trim();
+    var name=unesc(parent.title);
+    var defaultTitle=(episode?name+' '+key:key+' '+name).trim();
     var codeOnly=/^(?:S[0-9]{1,2})?E?[0-9]{1,3}$/i.test(row.label);
     var title=row.custom&&(!codeOnly||gmEpisodeCode(row.label)!==key)?row.label:defaultTitle;
-    // Episodes are views of the series, never separately saved group IDs.
     return groupHtml({
-        key:parent.key+'-ep-'+encodeURIComponent(items[0].episode_detected_label),
-        episode:true,parentId:parent.gid,episodeKey:key,group_type:'quality',title:esc(title),count:items.length,
+        key:parent.key+(episode?'-ep-':'-quality-')+encodeURIComponent(key),
+        subgroup:episode?'episode':'quality',parentId:parent.gid,episodeKey:episode?key:null,
+        group_type:'quality',title:esc(title),count:items.length,
         manual:!!parent.gid,gid:parent.gid,num:parent.num,defaultTitle:defaultTitle,
         custom_thumb:meta.custom_thumb,thumb_fid:member&&member.file_id,actors:meta.actors,caption:meta.caption,
-        tg_thumb:thumb||'',duration:items[0].duration,
+        tg_thumb:thumb||'',duration:items[0].duration||parent.duration,
         chips:Array.from(counts,function(pair){return {label:pair[0],count:pair[1]};}),
         variants:items,read_only_group:parent.read_only_group
     });
 }
-// Mirror the parent chips, including custom labels. These rows are views only.
-function qualityRows(variants){
-    var rows=new Map();
-    variants.forEach(function(v){
-        var label=v.ql||'Unknown';
-        if(!rows.has(label))rows.set(label,[]);
-        rows.get(label).push(v);
-    });
-    return rows;
-}
-function qualityHtml(parent,label,items){
-    var cover=items.find(function(v){return v.tg_thumb;});
-    return groupHtml({
-        key:parent.key+'-quality-'+encodeURIComponent(label),
-        qualityRow:true,title:esc(label),count:items.length,variants:items,
-        tg_thumb:cover?cover.tg_thumb:'',duration:parent.duration||'',
-        read_only_group:parent.read_only_group
-    });
-}
-function groupContents(g,episodes){
-    if(g.group_type==='quality'&&!g.episode&&!g.qualityRow){
-        var rows=qualityRows(g.variants);
-        if(rows.size<g.variants.length){
-            return Array.from(rows,function(pair){return qualityHtml(g,pair[0],pair[1]);}).join('');
-        }
-    }
-    if(episodes&&((isAdminView&&g.gid&&!g.read_only_group)||episodes.some(function(row){return row.items.length>1;}))){
-        return episodes.map(function(row){return episodeHtml(g,row);}).join('');
+function groupContents(g,rows){
+    if(rows&&rows.length&&((isAdminView&&g.gid&&!g.read_only_group)||rows.some(function(row){return row.items.length>1;}))){
+        return rows.map(function(row){return subgroupHtml(g,row);}).join('');
     }
     return g.variants.map(function(v){return cardHtml(v,true,!!g.read_only_group);}).join('');
 }
@@ -386,16 +362,15 @@ function repaintMediaRows(id){
 function groupHtml(g){
     GROUP_DATA[g.key]=g;
     if(!g.read_only_group)g.variants.forEach(function(v){FILE_DATA[v.file_id]=v;});
-    var nested=g.episode||g.qualityRow;
+    var nested=!!g.subgroup,rows=subgroupRows(g);
     var canManage=isAdminView&&!g.read_only_group&&!nested;
     var open=openGroups[g.key]?' open':'';
     var series=g.group_type==='series',chips='';
     if(series){
-        var episodes=seriesRows(g.variants);
-        episodes.slice(0,3).forEach(function(row){
+        rows.slice(0,3).forEach(function(row){
             chips+='<span class="episode-chip">'+esc(row.label)+'</span>';
         });
-        if(episodes.length>3)chips+='<span class="episode-chip">+'+(episodes.length-3)+' more</span>';
+        if(rows.length>3)chips+='<span class="episode-chip">+'+(rows.length-3)+' more</span>';
     }else{
         (g.chips||[]).forEach(function(c){
             chips+='<span class="grp-chip">'+esc(c.label)+(c.count>1?' <i>×'+c.count+'</i>':'')+'</span>';
@@ -406,7 +381,7 @@ function groupHtml(g){
     var idChip=nested?'':groupIdChip(g.num||g.gid,true);
     var badge=series?'<span class="grp-badge">'+(g.episode_count==null?g.count:g.episode_count)+' EPISODES</span>':'';
     badge+='<span class="grp-badge grp-file-count">'+g.count+(g.count===1?' FILE':' FILES')+'</span>';
-    var rename=isAdminView&&g.parentId&&g.episode&&!g.read_only_group?
+    var rename=isAdminView&&g.parentId&&g.episodeKey&&!g.read_only_group?
         '<button class="episode-edit" type="button" aria-label="Edit episode group" onclick="event.stopPropagation();editGroup(this.closest(&quot;.episode-row&quot;).dataset.gk)">✎ Edit Group</button>':'';
     var adm='';
     if(canManage){
@@ -427,11 +402,11 @@ function groupHtml(g){
     var textTrigger=canManage&&pMode==='none'?' role="button" tabindex="0" aria-label="Show group editing options" aria-expanded="false" onkeydown="textGroupKey(this.closest(\\'.grp-card\\'),event)"':'';
     var textInfo='<div class="grp-textinfo"'+textTrigger+'>'+idChip+badge+dur+chips+pill+'</div>'+
         ((canManage&&pMode==='none')?'<div class="grp-textadmin">'+adm+'</div>':'');
-    var inner=nested&&!open?'':groupContents(g,episodes);
+    var inner=nested&&!open?'':groupContents(g,rows);
     var textCard=canManage&&pMode==='none';
     var textCardClick=textCard?' onclick="textGroupClick(this,event)"':'';
     var headControl=textCard?' data-text-trigger role="button" tabindex="0" aria-label="Show group editing options" aria-expanded="false" onkeydown="textGroupKey(this.closest(\\'.grp-card\\'),event)"':' role="button" tabindex="0" aria-label="Collapse group" onclick="toggleGroup(this.parentNode)" onkeydown="if(event.target===this &amp;&amp; (event.key===\\'Enter\\' || event.key===\\' \\')){event.preventDefault();toggleGroup(this.parentNode)}"';
-    return '<div class="grp-card'+(g.episode?' episode-row':g.qualityRow?' quality-row':'')+open+'" data-gk="'+g.key+'"'+textCardClick+'>'+
+    return '<div class="grp-card'+(nested?' subgroup-row '+g.subgroup+'-row':'')+open+'" data-gk="'+g.key+'"'+textCardClick+'>'+
         '<div class="grp-master">'+poster+
             '<div class="grp-body"><button type="button" class="grp-title grp-title-button" aria-expanded="'+(open?'true':'false')+'" aria-controls="gv-'+esc(g.key)+'" onclick="event.stopPropagation();toggleGroup(this.closest(\\'.grp-card\\'))">'+g.title+'</button>'+textInfo+'</div>'+
         '</div>'+
@@ -444,14 +419,14 @@ function groupHtml(g){
 function grpPoster(el,e){
     var card=el.closest('.grp-card');
     e.stopPropagation();
-    if(!isAdminView||card.matches('.episode-row,.quality-row')||(GROUP_DATA[card.dataset.gk]||{}).read_only_group){toggleGroup(card);return;}
+    if(!isAdminView||card.matches('.subgroup-row')||(GROUP_DATA[card.dataset.gk]||{}).read_only_group){toggleGroup(card);return;}
     var was=card.classList.contains('grp-active');
     document.querySelectorAll('.grp-card.grp-active').forEach(function(c){setGroupMenu(c,false);});
     document.querySelectorAll('.file-card.admin-active').forEach(function(c){setFileMenu(c,false);});
     if(!was)setGroupMenu(card,true);
 }
 function textGroupClick(card,e){
-    if(e.target.closest('.episode-row,.quality-row,.file-card,.grp-title-button,.grp-open-title,.grp-textadmin,.grp-oadmin'))return;
+    if(e.target.closest('.subgroup-row,.file-card,.grp-title-button,.grp-open-title,.grp-textadmin,.grp-oadmin'))return;
     grpPoster(card,e);
 }
 function textGroupKey(card,e){
@@ -508,12 +483,12 @@ function setGroupExpanded(el){
     var openTitle=el.querySelector('.grp-open-title');
     var focusWasTitle=document.activeElement===title,focusWasHead=document.activeElement===head||document.activeElement===openTitle;
     var group=GROUP_DATA[k];
-    var manages=isAdminView&&group&&!group.episode&&!group.qualityRow&&!group.read_only_group;
+    var manages=isAdminView&&group&&!group.subgroup&&!group.read_only_group;
     if(manages)setGroupMenu(el,false);
     el.querySelectorAll('.file-card.admin-active').forEach(function(c){setFileMenu(c,false);});
     var isOpen=el.classList.toggle('open');
     if(title)title.setAttribute('aria-expanded',isOpen?'true':'false');
-    if(isOpen&&group&&(group.episode||group.qualityRow)){
+    if(isOpen&&group&&group.subgroup){
         var box=el.querySelector('.grp-variants');
         if(!box.childElementCount)box.innerHTML=groupContents(group);
     }

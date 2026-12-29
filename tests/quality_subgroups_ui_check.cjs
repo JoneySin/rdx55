@@ -15,7 +15,7 @@ w.eval(engine.slice(0,engine.indexOf('async function grpPost')));
 w.isAdminView = true;
 w.setGroupMenu = () => {};
 const labels = ['360p','480p',...Array(5).fill('720p'),...Array(5).fill('1080p')];
-const group = {key:'g615',gid:'615',manual:true,group_type:'quality',title:'Pyaasi Dulhan',
+const group = {key:'g615',gid:'615',manual:true,group_type:'quality',title:'All The Best',
     count:12,variants:labels.map((ql,i)=>({ql,file_id:String(i),tg_thumb:'/thumb/'+i}))};
 for(const mode of ['none','tg']){
     w.pMode=mode;
@@ -24,10 +24,14 @@ for(const mode of ['none','tg']){
     grid.querySelector('.grp-title-button').click();
     const rows=grid.querySelectorAll('.quality-row');
     assert.equal(rows.length,4);
+    assert.deepEqual([...rows].map(el=>el.querySelector('.grp-title-button').textContent),
+        ['360p All The Best','480p All The Best','720p All The Best','1080p All The Best']);
     assert.equal(grid.querySelectorAll('.file-card').length,0);
     assert.equal(grid.querySelectorAll('.quality-row .btn-edit,.quality-row .group-id-chip').length,0);
     const row=rows[2];
-    assert.equal(row.querySelector('.grp-title-button').textContent,'720p');
+    assert.equal(row.querySelector('.grp-title-button').textContent,'720p All The Best');
+    assert.ok(row.matches('.subgroup-row'));
+    assert.equal(row.querySelector('.grp-chip').textContent,'720p ×5');
     assert.equal(row.querySelector('.grp-file-count').textContent,'5 FILES');
     row.querySelector(mode==='tg'?'.group-poster-trigger':'.grp-title-button').click();
     assert.deepEqual([...grid.querySelectorAll('.file-card')].map(el=>el.textContent),['2','3','4','5','6']);
@@ -37,11 +41,17 @@ for(const mode of ['none','tg']){
 }
 const custom = {...group,variants:['<HD>', '<HD>', '', ''].map((ql,i)=>({ql,file_id:String(i)}))};
 grid.innerHTML=w.groupHtml(custom);
-assert.deepEqual([...grid.querySelectorAll('.quality-row .grp-title-button')].map(el=>el.textContent),['<HD>','Unknown']);
+assert.deepEqual([...grid.querySelectorAll('.quality-row .grp-title-button')].map(el=>el.textContent),['<HD> All The Best','Unknown All The Best']);
+grid.innerHTML=w.groupHtml({...group,variants:group.variants.slice(0,2)});
+assert.equal(grid.querySelectorAll('.subgroup-row.quality-row').length,2);
+w.isAdminView=false;
 grid.innerHTML=w.groupHtml({...group,variants:group.variants.slice(0,2)});
 assert.equal(grid.querySelectorAll('.file-card').length,2);
+w.isAdminView=true;
 grid.innerHTML=w.groupHtml({...group,group_type:'series',variants:group.variants.map(v=>({...v,episode_detected_label:'E01',episode_label:'E01'}))});
-grid.querySelector('.episode-row .grp-title-button').click();
+const ep=grid.querySelector('.subgroup-row.episode-row .grp-title-button');
+assert.equal(ep.textContent,'All The Best E01');
+ep.click();
 assert.equal(grid.querySelectorAll('.quality-row').length,0);
 assert.equal(grid.querySelectorAll('.file-card').length,12);
 w.close();
