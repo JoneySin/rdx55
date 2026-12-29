@@ -111,6 +111,16 @@ GROUP_CARD_CSS = """
 .grp-card.open>.grp-openhead .group-id-chip{color:var(--iris)}
 .grp-card.open>.grp-variants>.episode-row:not(.open){background:transparent;border:0;border-radius:0;border-bottom:1px solid var(--border)}
 
+@supports (background-clip:text) or (-webkit-background-clip:text){
+ @media screen and (forced-colors:none){
+  .grp-open-title>span{
+   display:block;width:fit-content;max-width:100%;padding-right:.12em;font-style:italic;font-weight:800;
+   background:linear-gradient(100deg,#48e0cd,#c1b7ee 50%,#ff708c);
+   -webkit-background-clip:text;background-clip:text;color:transparent
+  }
+  :is(html,body).light .grp-open-title>span{background-image:linear-gradient(100deg,#006c64,#714879 50%,#be123e)}
+ }
+}
 .grp-open-title:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .grp-card.grp-active .grp-master .poster-admin{opacity:1;visibility:visible;transform:translateY(0);pointer-events:all}
 .grp-title{cursor:pointer}
@@ -145,7 +155,7 @@ GROUP_CARD_CSS = """
 .episode-row{min-width:0;--ep:#41dbc2;--ep-bg:#123e3b}
 body.light .episode-row,html.light .episode-row{--ep:#006c61;--ep-bg:#dcf7f1}
 .grp-card.episode-row.open,.grp-card.episode-row:not(.open):hover{border-color:var(--ep);box-shadow:none}
-.grp-card.episode-row.open>.grp-openhead .grp-open-title,.episode-row>.grp-openhead .grp-file-count,.episode-row>.grp-master .grp-file-count{color:var(--ep);background:var(--ep-bg);border-color:var(--ep)}
+.episode-row>.grp-openhead .grp-file-count,.episode-row>.grp-master .grp-file-count{color:var(--ep);background:var(--ep-bg);border-color:var(--ep)}
 .grp-card.open>.grp-variants{display:grid;grid-template-columns:1fr;gap:8px;padding:10px}
 @media(min-width:600px){.grp-card.open>.grp-variants{grid-template-columns:repeat(3,1fr)}}
 
@@ -421,7 +431,7 @@ function groupHtml(g){
         '<div class="grp-master">'+(pMode==='none'?collectionArt(series):poster)+
             '<div class="grp-body"><button type="button" class="grp-title grp-title-button" aria-expanded="'+(open?'true':'false')+'" aria-controls="gv-'+esc(g.key)+'" onclick="event.stopPropagation();toggleGroup(this.closest(\\'.grp-card\\'))">'+g.title+'</button>'+textInfo+'</div>'+
         '</div>'+
-        '<div class="grp-openhead"'+headControl+'>'+idChip+badge+dur+'<button type="button" class="grp-title grp-open-title" onclick="event.stopPropagation();toggleGroup(this.closest(\\'.grp-card\\'))">'+g.title+'</button>'+rename+(canManage?'<span class="grp-oadmin">'+adm+'</span>':'')+'<span class="grp-arrow">&#9662;</span></div>'+
+        '<div class="grp-openhead"'+headControl+'>'+idChip+badge+dur+'<button type="button" class="grp-title grp-open-title" onclick="event.stopPropagation();toggleGroup(this.closest(\\'.grp-card\\'))"><span>'+g.title+'</span></button>'+rename+(canManage?'<span class="grp-oadmin">'+adm+'</span>':'')+'<span class="grp-arrow">&#9662;</span></div>'+
         (g.read_only_group&&!g.subgroup?'<div class="sg-preview-note">'+(g.truncated?'Only part of this group is shown. ':'')+'File preview only. To edit or merge, open the saved group in search.</div>':'')+
         '<div class="grp-variants" id="gv-'+esc(g.key)+'">'+inner+'</div>'+
     '</div>';
