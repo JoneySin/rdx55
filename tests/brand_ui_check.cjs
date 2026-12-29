@@ -78,15 +78,15 @@ async function checkBrand(logo){
  assert.notEqual(dark.subColor,light.subColor,'subtitle adapts to theme');
  await page.setViewportSize({width:320,height:800});
  await page.locator('#navEdge').click();
- for(const [href,icon,name] of [['/dashboard','🏠','Home'],['/posts','📰','Posts'],['/playlists','🎬','Playlists'],['/actors','🎭','Actors'],['/stats','📊','Database Stats'],['/admin/recycle','🗑️','Recycle Bin'],['/profile','⚙️','Profile Settings']]){
+ for(const [href,name] of [['/dashboard','Home'],['/posts','Posts'],['/playlists','Playlists'],['/actors','Actors'],['/stats','Database Stats'],['/admin/recycle','Recycle Bin'],['/profile','Profile Settings']]){
    const link=page.locator(`.sb-link[href="${href}"]`);
-   assert.equal(await link.locator('.sb-icon').textContent(),icon);
+   assert.equal(await link.locator('svg.sb-icon path').count(),1);
    assert.equal(await link.locator('.sb-icon').getAttribute('aria-hidden'),'true');
    assert.equal(await link.locator('.sb-icon').isVisible(),true);
    assert.equal(await link.locator('.sb-label').textContent(),name);
  }
  assert.ok((await page.locator('.sb-link[href="/dashboard"]').getAttribute('class')).includes('active'));
- assert.ok((await page.locator('.sb-logout').innerText()).includes('🚪'));
+ assert.equal(await page.locator('.sb-logout svg').count(),1);
  await page.locator('#navEdge').click();
  assert.equal(await page.locator('#navEdge').getAttribute('aria-expanded'),'false');
  await page.goto(base+'/posts');await checkBrand(page.locator('.topbar .logo'));

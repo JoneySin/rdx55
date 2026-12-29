@@ -1431,13 +1431,13 @@ class EditorPlayerTests(unittest.IsolatedAsyncioTestCase):
     def test_navigation_icons_keep_admin_permissions_and_labels(self):
         admin = build_page('Home', '', active_tab='dash', role='admin').text
         user = build_page('Home', '', active_tab='dash', role='user').text
-        for href, icon, label in (('/dashboard', '🏠', 'Home'), ('/posts', '📰', 'Posts'),
-                                  ('/playlists', '🎬', 'Playlists'), ('/actors', '🎭', 'Actors'),
-                                  ('/stats', '📊', 'Database Stats'), ('/admin/recycle', '🗑️', 'Recycle Bin'),
-                                  ('/profile', '⚙️', 'Profile Settings')):
+        for href, label in (('/dashboard', 'Home'), ('/posts', 'Posts'),
+                                  ('/playlists', 'Playlists'), ('/actors', 'Actors'),
+                                  ('/stats', 'Database Stats'), ('/admin/recycle', 'Recycle Bin'),
+                                  ('/profile', 'Profile Settings')):
             self.assertIn(f'<a href="{href}" class="sb-link', admin)
-            self.assertIn(f'<span class="sb-icon" aria-hidden="true">{icon}</span><span class="sb-label">{label}</span>', admin)
-        self.assertIn('🚪', admin)
+            self.assertIn(f'</svg><span class="sb-label">{label}</span>', admin)
+        self.assertIn('class="sb-logout"><svg class="sb-icon"', admin)
         self.assertNotIn('href="/playlists"', user)
         self.assertNotIn('href="/admin/recycle"', user)
         self.assertNotIn('href="/stats"', user)

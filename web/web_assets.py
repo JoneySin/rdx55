@@ -1291,14 +1291,18 @@ async def _session_auth(token, prefix=''):
         return 'admin', tg_id
     return None, None
 
+def _nav_icon(path):
+    return f'<svg class="sb-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="{path}"/></svg>'
+
+
 NAV_MENU = (
-    ("dash", "/dashboard", "🏠", "Home"),
-    ("posts", "/posts", "📰", "Posts"),
-    ("playlists", "/playlists", "🎬", "Playlists"),
-    ("actors", "/actors", "🎭", "Actors"),
-    ("stats", "/stats", "📊", "Database Stats"),
-    ("recycle", "/admin/recycle", "🗑️", "Recycle Bin"),
-    ("profile", "/profile", "⚙️", "Profile Settings"),
+    ("dash", "/dashboard", "M3 10l9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z", "Home"),
+    ("posts", "/posts", "M5 3h14v16a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7h2m0-4v16m4-11h6m-6 4h6m-6 4h4", "Posts"),
+    ("playlists", "/playlists", "M3 5h18M3 10h11M3 15h7m5-2 7 4-7 4Z", "Playlists"),
+    ("actors", "/actors", "M15 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM3 21v-1a6 5 0 0 1 6-5h4a6 5 0 0 1 6 5v1M18 5a4 4 0 0 1 0 7m2 4q2 1 2 4", "Actors"),
+    ("stats", "/stats", "M4 20V10m8 10V4m8 16v-7", "Database Stats"),
+    ("recycle", "/admin/recycle", "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15m-9 4v7m4-7v7", "Recycle Bin"),
+    ("profile", "/profile", "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM6 18.5q6-7 12 0", "Profile Settings"),
 )
 
 _HEAD_PRE = '<!DOCTYPE html><html><head>'
@@ -1385,8 +1389,9 @@ _ADMIN_MODALS = """
     """
 
 _NAV_SHELL = ('<div class="sidebar" id="sidebar" tabindex="-1" aria-hidden="true" inert>'
+    '<div class="sb-brand" aria-hidden="true">' + BRAND_MARKUP + '</div>'
     '<nav class="sb-nav" aria-label="Main navigation">{links}</nav>'
-    '<div class="sb-footer"><a href="/logout" class="sb-logout"><span aria-hidden="true">🚪</span> Sign Out</a></div></div>'
+    '<div class="sb-footer"><a href="/logout" class="sb-logout">' + _nav_icon('M10 4H4v16h6m-1-8h12m-5-5 5 5-5 5') + ' Sign Out</a></div></div>'
     '<div class="nav-shade" aria-hidden="true" onclick="closeSidebar()"></div>'
     '<button class="nav-edge" id="navEdge" type="button" aria-label="Open navigation menu" aria-controls="sidebar" aria-expanded="false" onclick="toggleSidebar()"></button>'
     '<div class="topbar">'
@@ -1402,7 +1407,7 @@ def build_page(title, body, cls="", active_tab="", role=None, *, preload_image="
     admin = role == "admin"
     if admin:
         links = "".join(
-            f'<a href="{href}" class="sb-link {"active" if active_tab == tab else ""}"><span class="sb-icon" aria-hidden="true">{icon}</span><span class="sb-label">{label}</span></a>'
+            f'<a href="{href}" class="sb-link {"active" if active_tab == tab else ""}">{_nav_icon(icon)}<span class="sb-label">{label}</span></a>'
             for tab, href, icon, label in NAV_MENU
         )
         nav = _NAV_SHELL.format(links=links)

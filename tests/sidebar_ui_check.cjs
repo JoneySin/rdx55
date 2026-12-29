@@ -14,9 +14,9 @@ const assert = require('node:assert/strict');
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/*', route => route.request().url().startsWith(base + '/') ? route.continue() : route.abort());
     const expected = [
-      ['/dashboard', '🏠', 'Home'], ['/posts', '📰', 'Posts'], ['/playlists', '🎬', 'Playlists'],
-      ['/actors', '🎭', 'Actors'], ['/stats', '📊', 'Database Stats'],
-      ['/admin/recycle', '🗑️', 'Recycle Bin'], ['/profile', '⚙️', 'Profile Settings'],
+      ['/dashboard', 'Home'], ['/posts', 'Posts'], ['/playlists', 'Playlists'],
+      ['/actors', 'Actors'], ['/stats', 'Database Stats'],
+      ['/admin/recycle', 'Recycle Bin'], ['/profile', 'Profile Settings'],
     ];
     for (const [path, width] of [['/dashboard', 320], ['/playlists', 390], ['/posts', 1200]]) {
       await page.setViewportSize({width, height: 700});
@@ -51,14 +51,15 @@ const assert = require('node:assert/strict');
       assert.equal(await logout.evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(178, 7, 16)', 'sign out hover color');
       await page.mouse.move(1, 1);
       await page.evaluate(() => document.documentElement.classList.remove('light'));
-      for (const [href, icon, label] of expected) {
+      for (const [href, label] of expected) {
         const item = page.locator(`.sb-link[href="${href}"]`);
-        const emoji = item.locator('.sb-icon');
-        assert.equal(await emoji.textContent(), icon);
-        assert.equal(await emoji.getAttribute('aria-hidden'), 'true');
-        assert.equal(await emoji.isVisible(), true, `${label} emoji is visible`);
-        const emojiBox = await emoji.boundingBox(), labelBox = await item.locator('.sb-label').boundingBox();
-        assert.ok(emojiBox.x + emojiBox.width <= labelBox.x, 'emoji precedes its label');
+        const icon = item.locator('.sb-icon');
+        assert.equal(await icon.locator('path').count(), 1);
+        assert.deepEqual(await item.evaluate(el=>[getComputedStyle(el,'::after').content,getComputedStyle(el).borderBottomWidth]),['none','0px']);
+        assert.equal(await icon.getAttribute('aria-hidden'), 'true');
+        assert.equal(await icon.isVisible(), true, `${label} icon is visible`);
+        const iconBox = await icon.boundingBox(), labelBox = await item.locator('.sb-label').boundingBox();
+        assert.ok(iconBox.x + iconBox.width <= labelBox.x, 'icon precedes its label');
         assert.equal(await item.locator('.sb-label').textContent(), label);
       }
       await page.keyboard.press('Shift+Tab');
@@ -129,7 +130,7 @@ const assert = require('node:assert/strict');
     assert.equal(await page.locator('#sidebar').evaluate(el => getComputedStyle(el).transitionDuration), '0s');
     assert.equal(await page.locator('.sb-link').first().evaluate(el => getComputedStyle(el).opacity), '1');
     assert.deepEqual(errors, []);
-    console.log('Slide-in menu: animation, emoji, keyboard, mobile/desktop and reduced motion passed');
+    console.log('Slide-in menu: animation, icon, keyboard, mobile/desktop and reduced motion passed');
   } finally {
     await browser.close();
   }
