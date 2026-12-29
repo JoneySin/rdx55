@@ -678,13 +678,13 @@ function openMergeModal(source){
         'All listed files will join the destination group, which keeps its ID and type.'):
         'The file will move from any previous group to the destination group.';
     var h='<div class="edit-modal open" id="mergeModal" role="dialog" aria-modal="true" aria-labelledby="mergeTitle" onclick="if(event.target===this)closeMergeModal()" onkeydown="mergeModalKey(event)">'+
-        '<div class="em-card merge-card"><div class="gm-heading"><div><div class="gm-eyebrow">Move to a group</div><div class="gm-title" id="mergeTitle">Review before merging</div>'+
-        '<div class="gm-sub">Enter a group ID and check its details before continuing.</div></div><button type="button" class="gm-close" id="mergeClose" aria-label="Close" onclick="closeMergeModal()">&times;</button></div>'+
-        '<div class="merge-source"><small>'+sourceLabel+'</small><strong>'+esc(source.name||'Untitled')+'</strong><div>'+esc(sourceMeta)+'</div></div>'+
-        '<div class="merge-warning">'+esc(warning)+'</div><label class="gm-label" for="mergeId" style="display:block">DESTINATION GROUP ID</label>'+
+        '<div class="em-card merge-card"><div class="gm-heading"><div><div class="gm-eyebrow">Organize files</div><div class="gm-title" id="mergeTitle">Move to group</div>'+
+        '</div><button type="button" class="gm-close" id="mergeClose" aria-label="Close" onclick="closeMergeModal()">&times;</button></div>'+
+        '<div class="move-route"><div class="merge-source"><small>'+sourceLabel+'</small><strong>'+esc(source.name||'Untitled')+'</strong><div>'+esc(sourceMeta)+'</div></div>'+
+        '<label class="gm-label" for="mergeId" style="display:block">Destination group ID</label>'+
         '<div class="merge-id-row"><input class="gm-input" id="mergeId" type="text" inputmode="numeric" maxlength="65" autocomplete="off" placeholder="e.g. 17" oninput="mergeLookup(false)" onkeydown="mergeInputKey(event)">'+
         '<button type="button" id="mergeCheck" class="gm-btn alt" onclick="mergeLookup(true)">Check</button></div>'+
-        '<div class="merge-status" id="mergeStatus" role="status" aria-live="polite">Enter the number shown on the destination group.</div><div id="mergePreview" role="region" aria-label="Destination group details" aria-live="polite" hidden></div>'+
+        '<div class="merge-status" id="mergeStatus" role="status" aria-live="polite">Enter the number shown on the destination group.</div><div id="mergePreview" role="region" aria-label="Destination group details" aria-live="polite" hidden></div></div><div class="merge-warning">'+esc(warning)+'</div>'+
         '<label id="mergeConfirmWrap" class="target-confirm" hidden><input type="checkbox" id="mergeConfirm" onchange="mergeConfirmChanged()">'+
         '<span>I checked the destination group and want to move here.</span></label>'+
         '<div class="merge-row"><button type="button" class="gm-btn alt" id="mergeCancel" onclick="closeMergeModal()">Cancel</button>'+
@@ -869,7 +869,9 @@ function openGroupModal(o){
         '<div class="gm-heading"><span class="gm-symbol"><svg class="editor-symbol" aria-hidden="true" viewBox="0 0 24 24"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg></span><div><div class="gm-title">'+(GM.episodeKey?'Edit episode · '+esc(GM.episodeKey):edit?'Edit group #'+esc(GM.num):'Create a group')+'</div>'+
         '<div class="gm-sub"><span id="gmFileCount" aria-live="polite"></span> · '+(GM.episodeKey?'Changes apply to this episode only.':'Details and artwork')+'</div></div>'+
         '<button class="gm-close" aria-label="Close group editor" onclick="closeGroupModal()">&times;</button></div>';
-    h+='<div class="gm-body"><div class="gm-label">Group name</div><input class="gm-input" id="gmName" value="'+esc(o.name||'')+'" placeholder="e.g. The Last Story">';
+    h+='<nav class="gm-jump" aria-label="Editor sections">'+
+        ['Details','Artwork','Files'].map((label,i)=>'<button type="button" onclick="gmJump('+i+')">'+label+'</button>').join('')+'</nav>';
+    h+='<div class="gm-body"><section class="gm-block"><label for="gmName" class="gm-label">'+(GM.episodeKey?'Episode name':'Group name')+'</label><input class="gm-input" id="gmName" value="'+esc(o.name||'')+'" placeholder="e.g. The Last Story">';
     h+='<div class="gm-label">Actors</div>'+
        '<div class="gm-chips" id="gmActorChips">'+gmChipsHtml()+'</div>'+
        '<div class="gm-actor-wrap"><input class="gm-input" id="gmActorInput" autocomplete="off" placeholder="Type an actor name, Enter to add..." oninput="gmActorSuggestDebounced()" onkeydown="gmActorKey(event)" onblur="setTimeout(gmSuggestHide,180)">'+
@@ -888,10 +890,10 @@ function openGroupModal(o){
        '<label><input type="radio" name="gmType" value="series"'+(GM.type==='series'?' checked':'')+' onchange="gmChangeType(this.value)">'+
        '<span class="gm-type-option"><strong>Series / episodes</strong></span></label></fieldset>'+
        '</div>';
-    h+='<div class="gm-label">Cover image</div><div class="gm-thumbs" id="gmThumbs"></div>'+
+    h+='</section><section class="gm-block"><h3 class="gm-label">Cover image</h3><div class="gm-thumbs" id="gmThumbs"></div>'+
        '<input type="file" id="gmFile" accept="image/*" style="display:none" onchange="gmLocalPreview(this)">'+
        '<div id="gmCropWrap" class="cropper-container-box" style="display:none;margin-top:10px"></div>';
-    h+='<div class="gm-label" id="gmMembersLabel">FILES</div><div id="gmMemberHint" class="gm-note"></div><div id="gmMembers"></div></div>';
+    h+='</section><section class="gm-block"><h3 class="gm-label" id="gmMembersLabel">FILES</h3><div id="gmMemberHint" class="gm-note"></div><div id="gmMembers"></div></section></div>';
     h+='<div class="gm-row"><button class="gm-btn alt" onclick="closeGroupModal()">Cancel</button>'+
        (edit&&!GM.episodeKey?'<button class="gm-btn" style="background:rgba(160,8,8,.85)" onclick="gmUngroup()">Ungroup</button>':'')+
        '<button class="gm-btn" id="gmSave" onclick="saveGroupModal()">Save group</button></div>';
@@ -904,6 +906,14 @@ function openGroupModal(o){
     }
     gmRenderThumbs();gmRenderMembers();
     if(!edit)gmSyncSaveButton();
+}
+function gmJump(index){
+    const pane=document.querySelector('#grpModal .gm-body');
+    const block=pane.querySelectorAll('.gm-block')[index];
+    block.setAttribute('tabindex','-1');
+    block.focus({preventScroll:true});
+    pane.scrollTo({top:pane.scrollTop+block.getBoundingClientRect().top-pane.getBoundingClientRect().top-10,
+                   behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
 }
 function gmChangeType(type){
     if(type==='series'&&!GM.seriesOrdered){

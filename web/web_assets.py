@@ -1449,8 +1449,6 @@ def build_page(title, body, cls="", active_tab="", role=None, *, preload_image="
             for tab, href, icon, label in NAV_MENU[:4]
         )
         nav = _NAV_SHELL.format(links=links, quick=quick)
-        if active_tab in ("dash", "posts", "actors", "playlists", "stats", "recycle", "profile"):
-            nav += f'<nav class="mobile-dock" aria-label="Quick access">{quick}</nav>'
     else:
         nav = _NAV_AUTH
 

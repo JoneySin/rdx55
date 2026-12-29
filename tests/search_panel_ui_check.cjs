@@ -44,7 +44,7 @@ const assert=require('node:assert/strict');
      assert.ok(q.x+q.width<=gf.x && gf.x+gf.width<=col.x && col.x+col.width<=mode.x,'desktop toolbar order');
      for(const r of [gf,col,mode])assert.ok(Math.abs(q.y-r.y)<2,'desktop toolbar aligned');
    }
-   assert.equal(await page.locator('.mobile-dock').isVisible(),width<1000);
+   assert.equal(await page.locator('.mobile-dock').count(),0);
    assert.equal(await page.locator('.studio-head.dash').count(),0);
    for(const type of ['Gf','Col','Mode']){
      await page.locator('#cdd'+type+'Btn').click();
