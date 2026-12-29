@@ -37,7 +37,7 @@ const assert = require('node:assert/strict');
       await page.waitForTimeout(700);
       const rect = await menu.boundingBox();
       assert.ok(Math.abs(rect.x) < 1 && Math.abs(rect.y) < 1, 'menu starts at top');
-      assert.ok(Math.abs(rect.width - Math.min(width*.84,340)) < 1, 'menu leaves backdrop accessible');
+      assert.ok(Math.abs(rect.width - Math.min(width*.74,268)) < 1, 'menu leaves backdrop accessible');
       assert.equal(await page.locator('.sb-link').count(), expected.length);
       const logout = page.locator('.sb-logout');
       assert.equal(await logout.getAttribute('href'), '/logout');
@@ -124,6 +124,26 @@ const assert = require('node:assert/strict');
     assert.ok(logoutBox.y + logoutBox.height <= 360, 'sign out remains visible');
     await page.locator('.sb-link[href="/posts"]').click();
     await page.waitForURL(base + '/posts');
+    const desktop=await browser.newPage({viewport:{width:1280,height:800}});
+    await desktop.route('**/*',r=>r.request().url().startsWith(base+'/')?r.continue():r.abort());
+    await desktop.goto(base+'/dashboard');
+    const edge=desktop.locator('#navEdge'),panel=desktop.locator('#sidebar');
+    const origin=await panel.evaluate(el=>getComputedStyle(el).transformOrigin.split(' ').map(parseFloat));
+    const handle=await edge.boundingBox();
+    assert.deepEqual(origin,[0,handle.y+handle.height/2]);
+    for(const opening of [true,false]){
+      await edge.click();
+      const scale=await panel.evaluate(el=>{
+        const motion=el.getAnimations().find(a=>a.transitionProperty==='transform');
+        motion.pause();motion.currentTime=100;
+        const x=new DOMMatrix(getComputedStyle(el).transform).a;
+        motion.finish();return x;
+      });
+      assert.ok(scale>0.015&&scale<1);
+      await desktop.waitForTimeout(340);
+      assert.equal(await panel.isVisible(),opening);
+    }
+    await desktop.close();
     await page.emulateMedia({reducedMotion: 'reduce'});
     await page.goto(base + '/dashboard', {waitUntil: 'domcontentloaded'});
     await page.locator('#navEdge').click();
