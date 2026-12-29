@@ -46,6 +46,35 @@ html.light, body.light {
   mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.3' stroke-linecap='round'%3E%3Ccircle cx='10' cy='10' r='7'/%3E%3Cpath d='m15 15 6 6'/%3E%3C/svg%3E") center/contain no-repeat}
 #qWrap:focus-within:before{background:var(--accent)}
 @media(max-width:359px){#qWrap:before{display:none}}
+
+/* Shared option colours for the web and Telegram filter menus. */
+:where(.cdd-item,.cat-cdd-opt,.ci,.yx-option){--stripe:#e53748}
+:where(.cdd-item,.cat-cdd-opt,.ci,.yx-option):nth-of-type(6n+2){--stripe:#3987ed}
+:where(.cdd-item,.cat-cdd-opt,.ci,.yx-option):nth-of-type(6n+3){--stripe:#e99b17}
+:where(.cdd-item,.cat-cdd-opt,.ci,.yx-option):nth-of-type(6n+4){--stripe:#16ae91}
+:where(.cdd-item,.cat-cdd-opt,.ci,.yx-option):nth-of-type(6n+5){--stripe:#9963ec}
+:where(.cdd-item,.cat-cdd-opt,.ci,.yx-option):nth-of-type(6n){--stripe:#db518e}
+:is(.cdd-item,.ci,.yx-option):is([data-val=all i],[data-val=delete]){--stripe:#ed3348}
+:is(.cdd-item,.ci,.yx-option)[data-val=primary]{--stripe:#22b866}
+:is(.cdd-item,.ci,.yx-option):is([data-val=cloud],[data-val=bin],[data-val=text],[data-val=none]){--stripe:#3987ed}
+:is(.cdd-item,.ci,.yx-option):is([data-val=archive],[data-val=failed],[data-val=single]){--stripe:#e99b17}
+:is(.cdd-item,.ci,.yx-option):is([data-val=group],[data-val=short]){--stripe:#16ae91}
+:is(.cdd-item,.ci,.yx-option):is([data-val=tg],[data-val=poster]){--stripe:#9963ec}
+body :is(.cdd-menu,.cat-cdd-menu,.cm){padding:4px;border-radius:12px}
+body :is(.cdd-menu,.cat-cdd-menu,.cm) :is(.cdd-item,.cat-cdd-opt,.ci){
+ position:relative;box-sizing:border-box;min-height:40px;padding:9px 21px 9px 11px;
+ border:0;border-radius:8px;box-shadow:inset 4px 0 var(--stripe);
+ overflow-wrap:anywhere;white-space:normal;line-height:1.35
+}
+body :is(.cdd-menu,.cat-cdd-menu,.cm) :is(.cdd-item,.cat-cdd-opt,.ci)+*{margin-top:4px}
+body :is(.cdd-menu,.cat-cdd-menu,.cm) :is(.cdd-item,.cat-cdd-opt,.ci):is(.selected,.sel){
+ background:var(--focus-ring);color:var(--text)
+}
+body :is(.cdd-item.selected,.cat-cdd-opt.selected,.ci.sel)::after{
+ content:'✓';position:absolute;right:6px;top:50%;transform:translateY(-50%);font-size:14px;color:var(--accent);font-weight:900
+}
+body .gf-wrap .cdd-menu{min-width:118px;left:auto;right:0}
+body .cm .ci .cr,body .cat-cdd-menu .cat-cdd-dot{display:none}
 '''
 
 WEB_SKIN = r'''

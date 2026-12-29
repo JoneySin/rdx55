@@ -323,8 +323,7 @@ dialog.yx-panel{position:fixed;inset:0;margin:auto;width:min(390px,92vw);max-hei
 .yx-panel .yx-option[aria-pressed=true]{border-color:var(--accent);background:var(--focus-ring)}
 .yx-option[aria-pressed=true]::after{content:'✓';color:var(--accent);font-size:18px}
 .yx-option:disabled{opacity:.55;cursor:default}
-.yx-panel .yx-option[data-view]{border-left:4px solid var(--tone)}
-.yx-option[data-view=delete]{--tone:#ed3348}.yx-option[data-view=bin]{--tone:#3987ed}.yx-option[data-view=failed]{--tone:#e99b17}.yx-option[data-view=short]{--tone:#16ae91}
+.yx-panel button.yx-option[data-val]{border-left:4px solid var(--stripe)}
 body:has(.yx-panel[open]){overflow:hidden}
 '''
 
@@ -352,6 +351,7 @@ function appDialog(title,message,action,select){
                 const b=button(opt.label,'yx-option');
                 b.disabled=opt.disabled;
                 b.setAttribute('aria-pressed',String(opt.selected));
+                b.dataset.val=opt.value;
                 if(select.id==='rbViewFilter')b.dataset.view=opt.value;
                 b.onclick=()=>{choice=opt;panel.close();};
                 panel.insertBefore(b,footer);

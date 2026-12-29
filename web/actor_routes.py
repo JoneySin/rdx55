@@ -34,17 +34,17 @@ async def actors_directory_page(req):
             <div class="cdd-wrap" onclick="toggleDirCDD('cat', event)">
                 <span id="dir_cat_lbl">All</span> <span class="cdd-arrow" aria-hidden="true">▼</span>
                 <div class="cdd-menu" id="dir_cat_menu">
-                    <div class="cdd-item" onclick="pickDirCat('all', 'All', event)">All</div>
-                    <div class="cdd-item" onclick="pickDirCat('actor', '🎭 Actor', event)">🎭 Actor</div>
-                    <div class="cdd-item" onclick="pickDirCat('app', '📱 App', event)">📱 App</div>
-                    <div class="cdd-item" onclick="pickDirCat('website', '🌐 Website', event)">🌐 Website</div>
+                    <div class="cdd-item" data-val="all" onclick="pickDirCat('all', 'All', event)">All</div>
+                    <div class="cdd-item" data-val="actor" onclick="pickDirCat('actor', '🎭 Actor', event)">🎭 Actor</div>
+                    <div class="cdd-item" data-val="app" onclick="pickDirCat('app', '📱 App', event)">📱 App</div>
+                    <div class="cdd-item" data-val="website" onclick="pickDirCat('website', '🌐 Website', event)">🌐 Website</div>
                 </div>
             </div>
             <div class="cdd-wrap" onclick="toggleDirCDD('mode', event)">
                 <span id="dir_mode_lbl"></span> <span class="cdd-arrow" aria-hidden="true">▼</span>
                 <div class="cdd-menu" id="dir_mode_menu">
-                    <div class="cdd-item" onclick="pickDirMode('poster', '🖼️ Poster', event)">🖼️ Poster</div>
-                    <div class="cdd-item" onclick="pickDirMode('text', '📄 Text', event)">📄 Text</div>
+                    <div class="cdd-item" data-val="poster" onclick="pickDirMode('poster', '🖼️ Poster', event)">🖼️ Poster</div>
+                    <div class="cdd-item" data-val="text" onclick="pickDirMode('text', '📄 Text', event)">📄 Text</div>
                 </div>
             </div>
             {admin_btn}
@@ -121,6 +121,8 @@ async def actors_directory_page(req):
     function toggleDirCDD(type, e) {{
         e.stopPropagation();
         var menu = document.getElementById('dir_' + type + '_menu');
+        const selected=type==='cat'?currentCat:currentMode;
+        menu.querySelectorAll('.cdd-item').forEach(item=>item.classList.toggle('selected',item.dataset.val===selected));
         var isVis = menu.style.display === 'block';
         closeAllDirCDD();
         if (!isVis) menu.style.display = 'block';

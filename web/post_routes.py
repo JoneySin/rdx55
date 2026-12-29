@@ -450,7 +450,7 @@ async def posts_directory_page(req):
         admin_btn += '<button onclick="window.location.href=\'/admin/bulk_posts\'" style="background:var(--bg3);color:var(--text);border:1px solid var(--border);padding:10px 15px;border-radius:8px;font-weight:800;cursor:pointer;font-size:13px;flex:1;min-width:130px;">⚡ Group posts</button>'
 
 
-    needs_details_option = ('<div class="cdd-item" onclick="pickPostCat(\'__needs_details\', \'Needs details\', event)">Needs details</div>'
+    needs_details_option = ('<div class="cdd-item" data-val="__needs_details" onclick="pickPostCat(\'__needs_details\', \'Needs details\', event)">Needs details</div>'
                             if role == 'admin' else '')
     search_ui = f'''
     {DIRECTORY_CSS}
@@ -464,19 +464,19 @@ async def posts_directory_page(req):
             <div class="cdd-wrap" onclick="togglePostCDD('view', event)">
                 <span id="post_view_lbl"></span> <span class="cdd-arrow" aria-hidden="true">▼</span>
                 <div class="cdd-menu" id="post_view_menu">
-                    <div class="cdd-item" onclick="pickPostView('poster', '🖼️ Poster', event)">🖼️ Poster</div>
-                    <div class="cdd-item" onclick="pickPostView('text', '📄 Text', event)">📄 Text</div>
+                    <div class="cdd-item" data-val="poster" onclick="pickPostView('poster', '🖼️ Poster', event)">🖼️ Poster</div>
+                    <div class="cdd-item" data-val="text" onclick="pickPostView('text', '📄 Text', event)">📄 Text</div>
                 </div>
             </div>
             <div class="cdd-wrap" onclick="togglePostCDD('cat', event)">
                 <span id="post_cat_lbl">All</span> <span class="cdd-arrow" aria-hidden="true">▼</span>
                 <div class="cdd-menu" id="post_cat_menu">
-                    <div class="cdd-item" onclick="pickPostCat('All', 'All', event)">All</div>
-                    <div class="cdd-item" onclick="pickPostCat('Movies', '🎬 Movies', event)">🎬 Movies</div>
-                    <div class="cdd-item" onclick="pickPostCat('Web Series', '📺 Web Series', event)">📺 Web Series</div>
-                    <div class="cdd-item" onclick="pickPostCat('App Video', '📱 App Video', event)">📱 App Video</div>
-                    <div class="cdd-item" onclick="pickPostCat('Porn', '🔞 Porn', event)">🔞 Porn</div>
-                    <div class="cdd-item" onclick="pickPostCat('Uncategorized', 'Uncategorized', event)">Uncategorized</div>
+                    <div class="cdd-item" data-val="All" onclick="pickPostCat('All', 'All', event)">All</div>
+                    <div class="cdd-item" data-val="Movies" onclick="pickPostCat('Movies', '🎬 Movies', event)">🎬 Movies</div>
+                    <div class="cdd-item" data-val="Web Series" onclick="pickPostCat('Web Series', '📺 Web Series', event)">📺 Web Series</div>
+                    <div class="cdd-item" data-val="App Video" onclick="pickPostCat('App Video', '📱 App Video', event)">📱 App Video</div>
+                    <div class="cdd-item" data-val="Porn" onclick="pickPostCat('Porn', '🔞 Porn', event)">🔞 Porn</div>
+                    <div class="cdd-item" data-val="Uncategorized" onclick="pickPostCat('Uncategorized', 'Uncategorized', event)">Uncategorized</div>
                     {needs_details_option}
                 </div>
             </div>
@@ -549,6 +549,8 @@ async def posts_directory_page(req):
     function togglePostCDD(type, e) {{
         e.stopPropagation();
         var menu = document.getElementById('post_' + type + '_menu');
+        const selected=type==='cat'?currentPCat:currentPView;
+        menu.querySelectorAll('.cdd-item').forEach(item=>item.classList.toggle('selected',item.dataset.val===selected));
         var isVis = menu.style.display === 'block';
         closeAllPostCDD();
         if (!isVis) menu.style.display = 'block';
