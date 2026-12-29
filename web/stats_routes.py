@@ -10,41 +10,77 @@ from database.users_chats_db import db as user_db
 stats_routes = web.RouteTableDef()
 
 _STATS_CSS = """<style>
-.stats-page{max-width:1320px;margin:0 auto;padding:36px 4% 64px;--stat-surface:var(--card);--stat-soft:var(--bg3);--stat-border:var(--border);--stat-text:var(--text);--stat-muted:var(--muted)}
-.stats-page *{box-sizing:border-box}.stats-page button,.stats-page a{font-family:inherit}
-.stats-head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin-bottom:28px}
-.stats-eyebrow,.section-kicker{display:flex;align-items:center;gap:8px;color:var(--accent);font-size:10px;font-weight:900;letter-spacing:1.6px;text-transform:uppercase}
-.stats-eyebrow:before{content:'';width:7px;height:7px;border-radius:50%;background:var(--accent)}
-.stats-head h1{font-size:clamp(27px,3.4vw,38px);letter-spacing:-1.4px;line-height:1.08;margin:10px 0 8px;color:var(--stat-text)}
-.stats-head p{color:var(--stat-muted);font-size:13px;line-height:1.55}.stats-refresh{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid var(--stat-border);border-radius:9px;padding:10px 14px;background:var(--stat-surface);color:var(--stat-text);text-decoration:none;font-size:12px;font-weight:800;white-space:nowrap;transition:border-color .2s,background .2s}
-.stats-refresh:hover{border-color:var(--accent);background:var(--stat-soft)}.stats-refresh svg,.stat-icon svg,.section-icon svg,.cache-btn svg{width:16px;height:16px;display:block;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.stats-page a:focus-visible,.stats-page button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
-.overview-panel{position:relative;overflow:hidden;display:grid;grid-template-columns:1.1fr 1fr;gap:32px;border:1px solid var(--stat-border);border-radius:18px;background:linear-gradient(125deg,var(--stat-surface),var(--bg2));padding:29px 32px;margin-bottom:30px}
-.overview-panel:before{content:'';position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--accent)}
-.overview-main{min-width:0}.overview-label{color:var(--stat-muted);font-size:11px;font-weight:800;letter-spacing:1px;text-transform:uppercase}
-.overview-value{font-size:clamp(44px,5vw,64px);font-weight:900;letter-spacing:-2.5px;line-height:1.05;margin:13px 0 8px;color:var(--stat-text);font-variant-numeric:tabular-nums}
-.overview-note{font-size:12px;line-height:1.5;color:var(--stat-muted)}.overview-side{border-left:1px solid var(--stat-border);padding-left:32px;display:flex;flex-direction:column;justify-content:center;min-width:0}
-.overview-side-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px}.overview-side-head strong{font-size:13px;color:var(--stat-text)}.overview-side-head span{font-size:11px;color:var(--stat-muted)}
-.distribution-bar,.meter{display:flex;width:100%;height:8px;overflow:hidden;border-radius:99px;background:var(--bg4)}.distribution-bar span{height:100%}.dist-primary{background:#e62c3c}.dist-cloud{background:#4b9cf6}.dist-archive{background:#a77af1}.dist-master{background:#f59e0b}
-.distribution-legend{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:15px}.legend-item{min-width:0}.legend-label{display:flex;align-items:center;gap:6px;color:var(--stat-muted);font-size:11px}.legend-dot{width:7px;height:7px;border-radius:50%;flex:none}.legend-value{font-size:14px;font-weight:800;color:var(--stat-text);margin-top:5px;font-variant-numeric:tabular-nums}
-.section-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;margin:0 0 15px}.section-heading h2{font-size:19px;letter-spacing:-.45px;margin:6px 0 0;color:var(--stat-text)}.section-heading p{font-size:12px;color:var(--stat-muted);line-height:1.5}
-.collection-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:31px}.stats-card{background:var(--stat-surface);border:1px solid var(--stat-border);border-radius:14px;padding:20px;min-width:0;transition:border-color .2s,transform .2s}
-.stats-card:hover{border-color:var(--muted);transform:translateY(-2px)}.card-top{display:flex;align-items:center;justify-content:space-between;gap:12px}.card-title{display:flex;align-items:center;gap:10px;min-width:0}.stat-icon,.section-icon{display:grid;place-items:center;width:34px;height:34px;border-radius:10px;flex:none;background:var(--stat-soft);color:var(--stat-text);border:1px solid var(--stat-border)}
-.card-title h3{font-size:13px;font-weight:800;color:var(--stat-text);line-height:1.3}.card-top .card-badge{font-size:10px;font-weight:800;color:var(--stat-muted);background:var(--stat-soft);border:1px solid var(--stat-border);border-radius:99px;padding:5px 9px;white-space:nowrap}
-.collection-number{font-size:30px;font-weight:900;letter-spacing:-1px;margin:22px 0 4px;line-height:1;font-variant-numeric:tabular-nums;color:var(--stat-text)}.card-caption{font-size:11px;color:var(--stat-muted);line-height:1.5}.collection-card .meter{height:5px;margin:17px 0 12px}.collection-meta{display:flex;justify-content:space-between;gap:10px;font-size:11px;color:var(--stat-muted)}.collection-meta strong{color:var(--stat-text);font-weight:700}
-.detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-bottom:31px}.detail-card{padding:22px}.detail-card .card-top{align-items:flex-start}.detail-card .section-icon{width:38px;height:38px}.detail-card .section-icon svg{width:18px;height:18px}
-.detail-number{font-size:32px;font-weight:900;letter-spacing:-1px;line-height:1.1;margin:21px 0 5px;color:var(--stat-text);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.detail-description{font-size:11px;color:var(--stat-muted);line-height:1.5}
-.breakdown{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:18px}.breakdown-item{background:var(--stat-soft);border:1px solid var(--stat-border);border-radius:9px;padding:10px 12px;min-width:0}.breakdown-label{font-size:11px;color:var(--stat-muted);line-height:1.3}.breakdown-value{font-size:16px;font-weight:800;color:var(--stat-text);margin-top:5px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.breakdown-wide{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:12px}.breakdown-wide .breakdown-value{margin:0}
-.operations-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.operation-card{display:flex;flex-direction:column;gap:14px}.operation-card .detail-number{margin:4px 0 0;font-size:26px}.operation-line{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:11px;color:var(--stat-muted)}.operation-line strong{color:var(--stat-text);font-size:12px}.meter-fill{height:100%;width:0;background:var(--accent);border-radius:99px;transition:width .35s}.storage-warning{color:var(--accent)!important}.storage-retry{display:none;align-self:flex-start;border:0;padding:0;background:none;color:var(--accent);font-size:12px;font-weight:800;cursor:pointer}.storage-retry.visible{display:block}
-.cache-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;align-self:flex-start;border:1px solid var(--stat-border);border-radius:9px;background:var(--stat-soft);color:var(--stat-text);padding:10px 13px;cursor:pointer;font-size:12px;font-weight:800;transition:border-color .2s,opacity .2s}.cache-btn:hover{border-color:var(--accent)}.cache-btn:disabled{opacity:.6;cursor:wait}.cache-status{min-height:18px;font-size:11px;color:var(--stat-muted)}.group-scan{border-top:1px solid var(--stat-border);margin-top:18px;padding-top:16px;display:flex;flex-direction:column;align-items:flex-start;gap:9px}.group-scan h4{font-size:12px;color:var(--stat-text);margin:0}.group-scan .cache-status{line-height:1.5;overflow-wrap:anywhere}.group-scan .cache-status.error{color:var(--accent)}
-.stats-footnote{margin-top:21px;color:var(--stat-muted);font-size:11px;line-height:1.6}
-@media(max-width:800px){.stats-head{align-items:flex-start}.overview-panel{grid-template-columns:1fr;gap:23px}.overview-side{border-left:0;border-top:1px solid var(--stat-border);padding:22px 0 0}.collection-grid{grid-template-columns:1fr 1fr}.collection-card:last-child{grid-column:1/-1}}
-@media(max-width:560px){.stats-page{padding:26px 16px 48px}.stats-head{gap:12px}.stats-head h1{font-size:27px}.stats-head p{font-size:12px}.stats-refresh{padding:9px 10px}.overview-panel{padding:24px 22px;border-radius:15px}.overview-value{font-size:48px}.collection-grid{grid-template-columns:1fr}.collection-card:last-child{grid-column:auto}.collection-number{margin-top:18px}.detail-grid,.operations-grid{grid-template-columns:1fr}.section-heading{align-items:flex-start;flex-direction:column;gap:5px}.section-heading p{font-size:11px}.stats-card{padding:18px}.detail-card{padding:19px}}
-@media(prefers-reduced-motion:reduce){.stats-page *{transition:none!important}}
-.bin-summary{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:12px;padding:16px 18px}
-.bin-summary strong{font-size:18px;font-variant-numeric:tabular-nums}
-.bin-summary .stats-refresh{margin-left:auto}
-.bin-summary small{display:block;color:var(--stat-muted);margin-top:4px}
+ 
+.stats-page{max-width:1140px;margin:auto;padding:26px clamp(12px,4vw,40px) 52px;color:var(--text);font-variant-numeric:tabular-nums;--green:#30cf98;--blue:#579fff;--gold:#ffb34e;--violet:#b28aff}
+.stats-page *{box-sizing:border-box;min-width:0}
+.stats-page :is(h1,h2,h3,h4,p){margin:0;line-height:1.25;letter-spacing:-.02em}
+.stats-page svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.stats-head,.card-top,.card-title,.operation-line,.collection-meta,.legend-item,.legend-label,.bin-summary{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.stats-head{margin-bottom:18px}.stats-head h1{font-size:clamp(21px,4vw,32px)}
+.stats-eyebrow{color:var(--accent);font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;margin-bottom:5px}
+.stats-page :is(button,.stats-refresh){display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:42px;padding:9px 14px;font-family:inherit;font-size:13px;font-weight:700;border:1px solid var(--border);border-radius:12px;text-decoration:none;background:var(--card);color:var(--text);cursor:pointer;flex-shrink:0}
+.stats-page :is(button,a):hover{border-color:var(--accent)}
+.stats-page :focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.overview-panel{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:24px;padding:clamp(18px,3vw,32px);border-radius:22px;background:radial-gradient(ellipse at top left,#502334,transparent 65%),#171921;color:white;border:1px solid #ffffff18;box-shadow:0 10px 26px #10152618}
+.overview-label{font-size:14px;font-weight:700}
+.overview-value{font-size:clamp(36px,6vw,58px);letter-spacing:-.05em;font-weight:800;line-height:1.2;overflow-wrap:anywhere}
+.overview-note{color:#d1cdd8;font-size:13px;margin-top:5px}
+.overview-side{display:flex;align-items:center;gap:clamp(16px,3vw,32px)}
+.distribution-ring{--diameter:clamp(94px,12vw,142px);width:var(--diameter);height:var(--diameter);border-radius:50%;display:grid;place-items:center;flex:none;background:conic-gradient(var(--green) var(--p),var(--blue) var(--p) var(--pc),var(--gold) var(--pc))}
+.distribution-ring.empty{background:#444652}
+.distribution-ring span{width:78%;height:78%;border-radius:50%;background:#191b24;display:grid;place-items:center;color:#dfe1eb}
+.distribution-ring svg{width:34%;height:34%}
+.distribution-legend{flex:1;display:grid;gap:10px;font-size:13px}
+.legend-label{justify-content:start;color:#e4e5ef}.legend-value{font-weight:800}
+.legend-dot{width:9px;height:9px;border-radius:50%;background:var(--tone)}
+.dist-primary{--tone:var(--green)}.dist-cloud{--tone:var(--blue)}.dist-archive{--tone:var(--gold)}.dist-master{--tone:var(--violet)}
+.section-heading{margin:26px 0 12px}.section-heading h2{font-size:20px}
+.collection-grid,.detail-grid,.operations-grid,.breakdown{display:grid;gap:14px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.collection-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+.stats-card{border:1px solid var(--border);background:var(--card);padding:18px;border-radius:18px;box-shadow:0 4px 14px #090d1806;overflow-wrap:anywhere}
+.collection-card{background:linear-gradient(140deg,color-mix(in srgb,var(--tone) 10%,transparent),transparent 60%),var(--card)}
+.card-title{justify-content:start}.card-title h3{font-size:15px}
+.stat-icon,.section-icon{width:34px;height:34px;border-radius:11px;display:grid;place-items:center;background:color-mix(in srgb,var(--tone,var(--accent)) 20%,transparent);flex:none}
+.collection-number,.detail-number{font-size:clamp(24px,3vw,32px);line-height:1.2;font-weight:800;letter-spacing:-.04em;margin:13px 0 3px}
+.card-caption,.collection-meta,.bin-summary small,.detail-description,.cache-status,.operation-line,.stats-footnote,.breakdown-label{font-size:12px;line-height:1.5;color:var(--muted)}
+.collection-meta strong,.operation-line strong{color:var(--text)}
+.meter{height:6px;background:var(--bg3);overflow:hidden;border-radius:8px;margin:13px 0}
+.meter span,.meter-fill{display:block;height:100%;border-radius:inherit;background:var(--tone,var(--accent))}
+.bin-summary{margin-top:12px;padding:14px 18px;flex-wrap:wrap}.bin-summary small{display:block}.bin-summary strong{font-size:21px;margin-left:auto}
+.stats-page .bin-summary a{background:var(--bg3);margin-left:8px}
+.detail-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+#saved-group-stats{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:0 26px;--tone:var(--violet)}
+#saved-group-stats>:not(.group-scan){grid-column:1}
+.group-scan{grid-column:2;grid-row:1/5;align-self:center}
+.detail-card:nth-child(2){--tone:var(--green)}.detail-card:nth-child(3){--tone:var(--blue)}.detail-card:nth-child(4){--tone:var(--gold)}
+.breakdown{gap:8px;margin-top:14px}.breakdown-item{background:var(--bg3);border-radius:11px;padding:10px 12px}.breakdown-wide,.breakdown-item:only-child{grid-column:1/-1}
+.breakdown-value{font-size:19px;font-weight:800}
+.group-scan,.operation-card{display:flex;flex-direction:column;gap:10px;align-items:flex-start}
+.operation-card>*{width:100%}.operation-card .meter,.operation-card .detail-number,.operation-card .breakdown{margin:0}
+.meter-fill{width:0;background:#18b887}.storage-warning{color:var(--accent)}
+.operation-card:has(.storage-warning) .meter-fill{background:var(--accent)}
+.stats-page .storage-retry:not(.visible),.cache-status:empty{display:none}
+.stats-page #group-rescan{background:#ce1026;color:white;border:none}
+.stats-page #flushBtn{background:var(--bg3)}.stats-page button:disabled{opacity:.65;cursor:wait}
+.cache-status.error{color:var(--accent)}.stats-footnote{margin-top:16px}
+@media(max-width:860px){
+.collection-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.detail-grid{grid-template-columns:1fr 1fr}.detail-card:last-child{grid-column:1/-1}
+}
+@media(max-width:650px){
+.overview-panel,.operations-grid,.detail-grid,#saved-group-stats{grid-template-columns:1fr}
+.overview-panel{gap:18px}.overview-side{border-top:1px solid #ffffff25;padding-top:16px;gap:24px}
+.group-scan{grid-area:auto;margin-top:16px;padding-top:14px;border-top:1px solid var(--border)}
+.stats-page #group-rescan{width:100%}.stats-card{padding:15px}
+.collection-grid,.detail-grid,.operations-grid{gap:10px}.collection-card{padding:12px}
+.stat-icon{width:26px;height:26px;border-radius:8px}.stat-icon svg{width:16px}
+.collection-card h3{font-size:14px}.collection-meta{flex-wrap:wrap;gap:4px}
+.bin-summary small{max-width:145px}.stats-page .bin-summary a{margin:0;padding:8px}
+}
+@media(max-width:390px){
+.stats-page .stats-head a{font-size:0;gap:0;padding:10px}
+.stats-page .bin-summary a{width:100%}.collection-meta{font-size:11px}
+}
 </style>"""
 
 _STATS_JS = """<script>
@@ -66,7 +102,7 @@ _STATS_JS = """<script>
       value.textContent=d.used;limit.textContent=d.total || '512.0 MB';
       pct.textContent=n+'%';bar.style.width=n+'%';
       value.classList.toggle('storage-warning',n>85);pct.classList.toggle('storage-warning',n>85);
-    }catch(e){value.textContent='Unavailable';pct.textContent='—';bar.style.width='0%';retry.classList.add('visible');}
+    }catch(e){value.textContent='Unavailable';pct.textContent='—';bar.style.width='0%';value.classList.remove('storage-warning');pct.classList.remove('storage-warning');retry.classList.add('visible');}
     finally{pending=false;}
   }
   retry.addEventListener('click',loadDbStats);
@@ -147,13 +183,13 @@ def _icon(name):
     return f'<svg viewBox="0 0 24 24" aria-hidden="true">{_ICON[name]}</svg>'
 
 
-def _collection_card(name, count, thumbs, pct, colour, caption='Files in this collection', badge=None):
-    badge = f'{pct}% of files' if badge is None else badge
-    return f'''<article class="stats-card collection-card">
-      <div class="card-top"><div class="card-title"><span class="stat-icon">{_icon('database')}</span><h3>{name}</h3></div><span class="card-badge">{badge}</span></div>
-      <div class="collection-number">{count:,}</div><div class="card-caption">{caption}</div>
+def _collection_card(name, count, thumbs, pct, colour, badge=None):
+    badge = f'{pct:g}% of files' if badge is None else badge
+    return f'''<article class="stats-card collection-card {colour}">
+      <div class="card-top"><div class="card-title"><span class="stat-icon">{_icon('database')}</span><h3>{name}</h3></div></div>
+      <div class="collection-number">{count:,}</div><div class="card-caption">{badge}</div>
       <div class="meter" aria-hidden="true"><span class="{colour}" style="width:{pct}%"></span></div>
-      <div class="collection-meta"><span>Thumbnail records</span><strong>{thumbs:,}</strong></div>
+      <div class="collection-meta"><span>Thumbnails</span><strong>{thumbs:,}</strong></div>
     </article>'''
 
 
@@ -198,7 +234,7 @@ async def stats(req):
     p_tot, c_tot, a_tot = s.get('primary', 0), s.get('cloud', 0), s.get('archive', 0)
     grand_total = s.get('total', 0)
     divisor = grand_total or 1
-    p_pct, c_pct, a_pct = (int(n / divisor * 100) for n in (p_tot, c_tot, a_tot))
+    p_pct, c_pct, a_pct = (round(n / divisor * 100, 1) for n in (p_tot, c_tot, a_tot))
     m_tot = s.get('master', 0)
     m_pct = int(m_tot / divisor * 100) if grand_total else 0
 
@@ -212,20 +248,20 @@ async def stats(req):
     post_other_markup = _breakdown('Other / Uncategorized', post_other, True) if post_other > 0 else ''
     body = f'''{_STATS_CSS}<main class="stats-page">
   <header class="stats-head">
-    <div><div class="stats-eyebrow">Admin workspace</div><h1>Database overview</h1><p>Your library, content and account activity, all in one place.</p></div>
-    <a href="/stats" class="stats-refresh">{_icon('refresh')} Refresh</a>
+    <div><div class="stats-eyebrow">Admin workspace</div><h1>Database overview</h1></div>
+    <a href="/stats" aria-label="Refresh" class="stats-refresh">{_icon('refresh')} Refresh</a>
   </header>
 
   <section class="overview-panel" aria-label="File overview">
-    <div class="overview-main"><div class="overview-label">Total Files</div><div class="overview-value">{grand_total:,}</div><div class="overview-note">Across Primary, Cloud &amp; Archive copies — Master holds one copy per file</div></div>
-    <div class="overview-side"><div class="overview-side-head"><strong>Collection breakdown</strong><span>Share of total files</span></div>
-      <div class="distribution-bar" aria-hidden="true"><span class="dist-primary" style="width:{p_pct}%"></span><span class="dist-cloud" style="width:{c_pct}%"></span><span class="dist-archive" style="width:{a_pct}%"></span></div>
-      <div class="distribution-legend"><div class="legend-item"><div class="legend-label"><span class="legend-dot dist-primary"></span>Primary</div><div class="legend-value">{p_pct}%</div></div><div class="legend-item"><div class="legend-label"><span class="legend-dot dist-cloud"></span>Cloud</div><div class="legend-value">{c_pct}%</div></div><div class="legend-item"><div class="legend-label"><span class="legend-dot dist-archive"></span>Archive</div><div class="legend-value">{a_pct}%</div></div></div>
+    <div class="overview-main"><div class="overview-label">Total Files</div><div class="overview-value">{grand_total:,}</div><div class="overview-note">Source copies · Master counted separately</div></div>
+    <div class="overview-side">
+      <div class="distribution-ring{' empty' if not grand_total else ''}" aria-hidden="true" style="--p:{100*p_tot/divisor:.3f}%;--pc:{100*(p_tot+c_tot)/divisor:.3f}%"><span>{_icon('database')}</span></div>
+      <div class="distribution-legend"><div class="legend-item"><div class="legend-label"><span class="legend-dot dist-primary"></span>Primary</div><div class="legend-value">{p_pct:g}%</div></div><div class="legend-item"><div class="legend-label"><span class="legend-dot dist-cloud"></span>Cloud</div><div class="legend-value">{c_pct:g}%</div></div><div class="legend-item"><div class="legend-label"><span class="legend-dot dist-archive"></span>Archive</div><div class="legend-value">{a_pct:g}%</div></div></div>
     </div>
   </section>
 
-  <section aria-labelledby="collections-title"><div class="section-heading"><div><div class="section-kicker">01 / Library</div><h2 id="collections-title">File collections</h2></div><p>File and thumbnail records by source</p></div>
-    <div class="collection-grid">{_collection_card('🌟 Master', m_tot, s.get('master_thumb', 0), m_pct, 'dist-master', 'Unique files (deduped union)', 'unique')}{_collection_card('Primary', p_tot, s.get('primary_thumb', 0), p_pct, 'dist-primary')}{_collection_card('Cloud', c_tot, s.get('cloud_thumb', 0), c_pct, 'dist-cloud')}{_collection_card('Archive', a_tot, s.get('archive_thumb', 0), a_pct, 'dist-archive')}</div>
+  <section aria-labelledby="collections-title"><div class="section-heading"><h2 id="collections-title">File collections</h2></div>
+    <div class="collection-grid">{_collection_card('Master', m_tot, s.get('master_thumb', 0), m_pct, 'dist-master', 'Unique files')}{_collection_card('Primary', p_tot, s.get('primary_thumb', 0), p_pct, 'dist-primary')}{_collection_card('Cloud', c_tot, s.get('cloud_thumb', 0), c_pct, 'dist-cloud')}{_collection_card('Archive', a_tot, s.get('archive_thumb', 0), a_pct, 'dist-archive')}</div>
     <aside class="stats-card bin-summary" aria-label="Recycle Bin">
       <div><b>🗑️ Recycle Bin</b><small>Deleted files · Excluded from Total Files</small></div>
       <strong id="recycle-bin-count">{bin_count}</strong>
@@ -233,40 +269,40 @@ async def stats(req):
     </aside>
   </section>
 
-  <section aria-labelledby="content-title"><div class="section-heading"><div><div class="section-kicker">02 / Content &amp; community</div><h2 id="content-title">At a glance</h2></div><p>A closer look at what you have saved</p></div>
+  <section aria-labelledby="content-title"><div class="section-heading"><h2 id="content-title">Content &amp; community</h2></div>
     <div class="detail-grid">
-      <article class="stats-card detail-card" id="saved-group-stats"><div class="card-top"><div class="card-title"><span class="section-icon">{_icon('groups')}</span><h3>Saved Groups · Total</h3></div><span class="card-badge">GROUPS</span></div>
-        <div class="detail-number" id="saved-group-total">{group_count_markup('total', 0)}</div><div class="detail-description">Saved group records, including legacy records</div>
+      <article class="stats-card detail-card" id="saved-group-stats"><div class="card-top"><div class="card-title"><span class="section-icon">{_icon('groups')}</span><h3>Saved Groups · Total</h3></div></div>
+        <div class="detail-number" id="saved-group-total">{group_count_markup('total', 0)}</div><div class="detail-description">Includes legacy groups</div>
         <div class="breakdown"><div class="breakdown-item"><div class="breakdown-label">Quality Groups</div><div class="breakdown-value" id="saved-quality-count">{group_count_markup('quality', 0)}</div></div><div class="breakdown-item"><div class="breakdown-label">Series Groups</div><div class="breakdown-value" id="saved-series-count">{group_count_markup('series', 0)}</div></div></div>
         <div class="group-scan"><h4>Automatic grouping</h4><div class="detail-description">Scan the Master collection (deduped union of Primary, Cloud and Archive) for compatible files. Quality groups require matching title, episode and duration; series groups require matching title and distinct episodes. Existing groups are not split. Large libraries may take several minutes.</div>
           <button class="cache-btn" id="group-rescan" type="button" disabled>Checking scan…</button><div class="cache-status" id="group-scan-status" role="status" aria-live="polite">Checking scan status…</div>
         </div>
       </article>
-      <article class="stats-card detail-card"><div class="card-top"><div class="card-title"><span class="section-icon">{_icon('people')}</span><h3>System subscribers</h3></div><span class="card-badge">USERS</span></div>
+      <article class="stats-card detail-card"><div class="card-top"><div class="card-title"><span class="section-icon">{_icon('people')}</span><h3>System subscribers</h3></div></div>
         <div class="detail-number">{users:,}</div><div class="detail-description">Total user records</div><div class="breakdown">{_breakdown('Logged in today', logged_in_today)}</div>
       </article>
-      <article class="stats-card detail-card"><div class="card-top"><div class="card-title"><span class="section-icon">{_icon('directory')}</span><h3>Directory profiles</h3></div><span class="card-badge">DIRECTORY</span></div>
+      <article class="stats-card detail-card"><div class="card-top"><div class="card-title"><span class="section-icon">{_icon('directory')}</span><h3>Directory profiles</h3></div></div>
         <div class="detail-number">{tot_dir:,}</div><div class="detail-description">Profiles across all categories</div><div class="breakdown">{_breakdown('Actors', act_dir)}{_breakdown('Apps', app_dir)}{_breakdown('Websites', web_dir, True)}</div>
       </article>
-      <article class="stats-card detail-card"><div class="card-top"><div class="card-title"><span class="section-icon">{_icon('posts')}</span><h3>Content posts</h3></div><span class="card-badge">POSTS</span></div>
+      <article class="stats-card detail-card"><div class="card-top"><div class="card-title"><span class="section-icon">{_icon('posts')}</span><h3>Content posts</h3></div></div>
         <div class="detail-number">{post_total:,}</div><div class="detail-description">Posts across all categories</div><div class="breakdown">{_breakdown('Movies', post_movies)}{_breakdown('Web Series', post_webseries)}{_breakdown('App Video', post_appvid)}{_breakdown('Porn', post_porn)}{post_other_markup}</div>
       </article>
     </div>
   </section>
 
-  <section aria-labelledby="tools-title"><div class="section-heading"><div><div class="section-kicker">03 / Database tools</div><h2 id="tools-title">Storage &amp; maintenance</h2></div><p>Monitor usage and manage cached data</p></div>
+  <section aria-labelledby="tools-title"><div class="section-heading"><h2 id="tools-title">Storage &amp; maintenance</h2></div>
     <div class="operations-grid">
-      <article class="stats-card operation-card"><div class="card-top"><div class="card-title"><span class="section-icon">{_icon('storage')}</span><h3>Database storage</h3></div><span class="card-badge">MONGODB</span></div>
+      <article class="stats-card operation-card"><div class="card-top"><div class="card-title"><span class="section-icon">{_icon('storage')}</span><h3>Database storage</h3></div></div>
         <div class="detail-number" id="db-used-val" aria-live="polite">Loading…</div><div class="operation-line"><span>Used storage</span><strong id="db-pct-val">—</strong></div>
         <div class="meter" aria-hidden="true"><div class="meter-fill" id="db-prog-bar"></div></div><div class="operation-line"><span>Free tier reference</span><strong id="db-limit-val">512.0 MB</strong></div><button type="button" class="storage-retry" id="storage-retry">Retry storage check</button>
       </article>
-      <article class="stats-card operation-card"><div class="card-top"><div class="card-title"><span class="section-icon">{_icon('image')}</span><h3>Cache &amp; activity</h3></div><span class="card-badge">MAINTENANCE</span></div>
+      <article class="stats-card operation-card"><div class="card-top"><div class="card-title"><span class="section-icon">{_icon('image')}</span><h3>Cache &amp; activity</h3></div></div>
         <div class="breakdown"><div class="breakdown-item"><div class="breakdown-label">Thumbnail records</div><div class="breakdown-value">{s.get('total_thumb', 0):,}</div></div><div class="breakdown-item"><div class="breakdown-label">Video stream plays</div><div class="breakdown-value">{total_plays:,}</div></div></div>
         <div class="detail-description">Clear in-memory thumbnail and search caches when you need a fresh read.</div>
         <button class="cache-btn" id="flushBtn" type="button" onclick="triggerCacheFlush()">{_icon('refresh')} Clear RAM cache</button><div class="cache-status" id="flush-status" aria-live="polite"></div>
       </article>
     </div>
   </section>
-  <p class="stats-footnote">File and thumbnail counts may be cached for up to a minute. Group counts are read from saved records; legacy records are included.</p>
+  <p class="stats-footnote">File and thumbnail counts may be cached for up to a minute. Group counts include legacy records.</p>
 </main>{_STATS_JS}'''
     return build_page("Stats - YourX", body, "", "stats", role)
