@@ -82,18 +82,18 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--txt);min-
 
 .dc{background:#202127;color:#fff;border-radius:5px;padding:2px 7px;font-size:10px;font-weight:700;letter-spacing:.3px;border:1px solid rgba(255,255,255,.14);font-variant-numeric:tabular-nums}
 
-.rc{background:#202127;color:#ffd166;border-radius:5px;padding:2px 7px;font-size:10px;font-weight:800;letter-spacing:.3px;border:1px solid rgba(255,209,102,.35)}
+.rc{background:#202127;color:#a3e9c3;border-radius:5px;padding:2px 7px;font-size:10px;font-weight:800;letter-spacing:.3px;border:1px solid rgba(163,233,195,.35)}
 .td{color:var(--mu);font-size:11px;font-weight:600;font-variant-numeric:tabular-nums}
-.tr{color:#ffd166;font-size:11px;font-weight:800}
+.tr{color:#a3e9c3;font-size:11px;font-weight:800}
 .sp{margin-left:auto;border-radius:20px;padding:2px 8px;font-size:9px;font-weight:700;letter-spacing:.4px;display:inline-flex;align-items:center;gap:4px}
 .sp.primary{background:#14532d;color:#4ade80;border:1px solid #22c55e}
 .sp.cloud{background:#1e3a5f;color:#93c5fd;border:1px solid #60a5fa}
-.sp.archive{background:#7c2d12;color:#fdba74;border:1px solid #fb923c}
+.sp.archive{background:var(--archive-bg);color:var(--archive-ink);border:1px solid var(--archive-color)}
 .sp.master{background:#3b0764;color:#d8b4fe;border:1px solid #a855f7}
 .sd{width:5px;height:5px;border-radius:50%;flex-shrink:0}
 .primary .sd{background:#22c55e;box-shadow:0 0 4px #22c55e}
 .cloud .sd{background:#60a5fa;box-shadow:0 0 4px #60a5fa}
-.archive .sd{background:#fb923c;box-shadow:0 0 4px #fb923c}
+.archive .sd{background:var(--archive-color);box-shadow:0 0 4px var(--archive-color)}
 .master .sd{background:#a855f7;box-shadow:0 0 4px #a855f7}
 .te{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(0,0,0,.55);gap:6px;padding:10px;backdrop-filter:blur(5px)}
 .te span{font-size:10px;color:var(--mu);text-align:center}
@@ -106,7 +106,7 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--txt);min-
 .tp{border-radius:20px;padding:2px 8px;font-size:9px;font-weight:700;letter-spacing:.4px;display:inline-flex;align-items:center;gap:4px}
 .tp.primary{background:#14532d;color:#4ade80;border:1px solid #22c55e}
 .tp.cloud{background:#1e3a5f;color:#93c5fd;border:1px solid #60a5fa}
-.tp.archive{background:#7c2d12;color:#fdba74;border:1px solid #fb923c}
+.tp.archive{background:var(--archive-bg);color:var(--archive-ink);border:1px solid var(--archive-color)}
 .tp.master{background:#3b0764;color:#d8b4fe;border:1px solid #a855f7}
 
 
@@ -162,7 +162,7 @@ __BRAND_CSS__
           <div class="ci sel" data-val="all" onclick="setCdd(this,'Col','col')">All<div class="cr"><div class="cd"></div></div></div>
           <div class="ci" data-val="primary" onclick="setCdd(this,'Col','col')">🟢 Primary<div class="cr"><div class="cd"></div></div></div>
           <div class="ci" data-val="cloud" onclick="setCdd(this,'Col','col')">☁️ Cloud<div class="cr"><div class="cd"></div></div></div>
-          <div class="ci" data-val="archive" onclick="setCdd(this,'Col','col')">📦 Archive<div class="cr"><div class="cd"></div></div></div>
+          <div class="ci" data-val="archive" onclick="setCdd(this,'Col','col')">🟣 Archive<div class="cr"><div class="cd"></div></div></div>
         </div>
       </div>
       <div class="cw" id="cwMode">

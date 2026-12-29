@@ -337,7 +337,7 @@ SEARCH_MODE_LABELS = {
     "master": "🌟 All",
     "primary": "🟢 Primary",
     "cloud": "🔵 Cloud",
-    "archive": "🟠 Archive",
+    "archive": "🟣 Archive",
 }
 
 

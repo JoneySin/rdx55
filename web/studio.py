@@ -10,7 +10,7 @@ EDITOR_CSS = r'''
 main.post-studio .post-section:first-child .post-step,#grpModal .gm-symbol,#editCombinedModal .file-editor-group .file-editor-number,main.profile-studio .profile-section:last-of-type .profile-section-head>span{--hue:var(--brand-ink)}
 main.profile-studio .profile-photo,main.post-studio .post-section:nth-child(3) .post-step,#editCombinedModal .file-editor-section:nth-child(2) .file-editor-number{--hue:#11af95}
 main.profile-studio .profile-section-head>span,main.post-studio .post-section:nth-child(2) .post-step,#editCombinedModal .file-editor-section:first-child .file-editor-number{--hue:#3989ed}
-main.post-studio .post-section:nth-child(4) .post-step{--hue:#ef971d}
+main.post-studio .post-section:nth-child(4) .post-step{--hue:var(--brand-ink)}
 :is(main.post-studio,main.profile-studio,#grpModal,#editCombinedModal) :is(.post-step,.profile-photo,.profile-section-head>span,.gm-symbol,.file-editor-number){
  --tint:color-mix(in srgb,var(--hue,var(--rubine)) 14%,var(--paper));
  --mark:color-mix(in srgb,var(--hue,var(--brand-ink)) 64%,var(--ink))}
@@ -247,7 +247,7 @@ body .catalog .grid-text-mode :is(.act-card,.act-text-card){
 }
 .mode-none .grp-master{position:relative;--folder:#b8a0ff}
 .mode-none .grp-card:nth-child(5n+2)>.grp-master{--folder:#65d8c6}
-.mode-none .grp-card:nth-child(5n+3)>.grp-master{--folder:#ffad80}
+.mode-none .grp-card:nth-child(5n+3)>.grp-master{--folder:#ff899b}
 .mode-none .grp-card:nth-child(5n+4)>.grp-master{--folder:#83bbff}
 .mode-none .grp-card:nth-child(5n)>.grp-master{--folder:#f495be}
 .collection-art{position:absolute;top:13px;left:0;width:49px;color:var(--folder);pointer-events:none}
@@ -310,7 +310,7 @@ body #results:not(.mode-none) :is(.grp-body,.fc-body){padding:10px 3px 18px}
 #mergeModal .merge-source strong{font-size:16px}
 #mergeModal label[for=mergeId]{text-transform:none;font-size:14px;letter-spacing:0;margin:18px 0 8px}
 #mergeModal #mergeCheck{background:#097968;color:white}
-#mergeModal .merge-warning{border:0;border-left:3px solid #e7a033;border-radius:6px;padding:9px 12px}
+#mergeModal .merge-warning{border:0;border-left:3px solid var(--brand);border-radius:6px;padding:9px 12px}
 #grpModal .gm-mem b{border-radius:8px;background:color-mix(in srgb,var(--ocean) 10%,transparent);color:var(--ocean);padding:5px}
 #grpModal .gm-mem .gm-episode-input{border-radius:10px;max-width:none;min-height:38px}
 #grpModal .gm-mem-actions button{border-radius:50%}

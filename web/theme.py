@@ -5,6 +5,8 @@ FOCUS_STYLE = ':focus-visible{outline:2px solid var(--accent);outline-offset:2px
 THEME_TOKENS = r'''
 :root {
   color-scheme: dark;
+  --archive-color:#a477ee; --archive-ink:#e6d6ff; --archive-bg:#361860;
+  --id-bg:#410e1d; --id-ink:#ffadbd;
   --brand:#e00818; --on-brand:#ffffff; --brand-ink:#ff6874; --brand-action:#ce0518;
   --bg:#07070b; --bg2:#101015; --bg3:#24242d; --bg4:#35353e;
   --card:#19191f; --text:#fff; --muted:#c2c2cc; --border:#393942;
@@ -52,14 +54,14 @@ html.light, body.light {
 /* Shared option colours for the web and Telegram filter menus. */
 :where(.cdd-item,.cat-cdd-opt,.ci,.yx-option){--stripe:#e53748}
 :where(.cdd-item,.cat-cdd-opt,.ci,.yx-option):nth-of-type(6n+2){--stripe:#3987ed}
-:where(.cdd-item,.cat-cdd-opt,.ci,.yx-option):nth-of-type(6n+3){--stripe:#e99b17}
+:where(.cdd-item,.cat-cdd-opt,.ci,.yx-option):nth-of-type(6n+3){--stripe:var(--archive-color)}
 :where(.cdd-item,.cat-cdd-opt,.ci,.yx-option):nth-of-type(6n+4){--stripe:#16ae91}
 :where(.cdd-item,.cat-cdd-opt,.ci,.yx-option):nth-of-type(6n+5){--stripe:#9963ec}
 :where(.cdd-item,.cat-cdd-opt,.ci,.yx-option):nth-of-type(6n){--stripe:#db518e}
-:is(.cdd-item,.ci,.yx-option):is([data-val=all i],[data-val=delete]){--stripe:#ed3348}
+:is(.cdd-item,.ci,.yx-option):is([data-val=all i],[data-val=delete],[data-val=failed]){--stripe:#ed3348}
 :is(.cdd-item,.ci,.yx-option)[data-val=primary]{--stripe:#22b866}
 :is(.cdd-item,.ci,.yx-option):is([data-val=cloud],[data-val=bin],[data-val=text],[data-val=none]){--stripe:#3987ed}
-:is(.cdd-item,.ci,.yx-option):is([data-val=archive],[data-val=failed],[data-val=single]){--stripe:#e99b17}
+:is(.cdd-item,.ci,.yx-option):is([data-val=archive],[data-val=single]){--stripe:var(--archive-color)}
 :is(.cdd-item,.ci,.yx-option):is([data-val=group],[data-val=short]){--stripe:#16ae91}
 :is(.cdd-item,.ci,.yx-option):is([data-val=tg],[data-val=poster]){--stripe:#9963ec}
 body :is(.cdd-menu,.cat-cdd-menu,.cm){padding:4px;border-radius:12px}
@@ -144,7 +146,7 @@ body .nav-edge:before{background:var(--brand)}
 :is(#results,#actor_video_results).mode-none .file-card:has(>.fc-text-info)>.fc-body{order:-1;padding:13px 13px 4px;flex:none}
 :is(#results,#actor_video_results).mode-none .fc-text-info{padding:5px 13px 13px;margin:0}
 /* Text view: retain the compact badge sizes, distinguish each kind by colour. */
-:is(#results,#actor_video_results).mode-none .group-id-chip{--ink:#ffd580;--wash:#39290f;--day:#854600;--tint:#fff3d6}
+:is(#results,#actor_video_results).mode-none .group-id-chip{--ink:var(--id-ink);--wash:var(--id-bg);--day:var(--brand-ink);--tint:#ffe8ed}
 :is(#results,#actor_video_results).mode-none .grp-badge{--ink:#ffa3af;--wash:#411923;--day:#a71332;--tint:#ffe8ed}
 :is(#results,#actor_video_results).mode-none :is(.grp-file-count,.tc-size){--ink:#91caff;--wash:#102d49;--day:#11519d;--tint:#e6f2ff}
 :is(#results,#actor_video_results).mode-none .episode-chip{--ink:#d6b4ff;--wash:#301d4b;--day:#7020ac;--tint:#f3eaff}

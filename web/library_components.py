@@ -80,7 +80,7 @@ GROUP_CARD_CSS = """
 .grp-card:not(.open):hover .grp-master .fc-poster{transform:scale(1.08)}
 .grp-card.open{grid-column:1/-1;box-shadow:0 8px 28px rgba(0,0,0,.45);cursor:default}
 .poster-top{flex-wrap:wrap;align-content:flex-start}
-.group-id-chip{display:inline-flex;align-items:center;gap:3px;background:#39230b;color:#ffd58a;border:1px solid #d99b3b;border-radius:6px;padding:3px 7px;font-size:10px;font-weight:800;letter-spacing:.3px;line-height:1.4;white-space:nowrap}
+.group-id-chip{display:inline-flex;align-items:center;gap:3px;background:var(--id-bg);color:var(--id-ink);border:1px solid #bb455c;border-radius:6px;padding:3px 7px;font-size:10px;font-weight:800;letter-spacing:.3px;line-height:1.4;white-space:nowrap}
 .group-id-chip.pending{background:#302a35;color:#ddd0e8;border-color:#897797}
 .episode-chip{background:#25104c;color:#e0c7ff;border:1px solid #a977ed;border-radius:6px;padding:3px 7px;font-size:10px;font-weight:800;line-height:1.4}
 .grp-badge{background:rgba(224,8,24,.92);color:#fff;border-radius:6px;padding:3px 8px;font-size:10px;font-weight:800;letter-spacing:.4px;border:1px solid rgba(255,255,255,.18);line-height:1.4;white-space:nowrap}
@@ -129,9 +129,9 @@ GROUP_CARD_CSS = """
 /* Tinted poster controls stay legible over bright covers in both themes. */
 :is(.file-card,.grp-master) .poster-admin .btn-del{--tint:157,13,39;--edge:#ff8799}
 :is(.file-card,.grp-master) .poster-admin .action-group{--tint:0,83,89;--edge:#55e4df}
-:is(.file-card,.grp-master) .poster-admin .action-remove{--tint:132,48,12;--edge:#ffab78}
+:is(.file-card,.grp-master) .poster-admin .action-remove{--tint:126,18,58;--edge:#ffa5ca}
 :is(.file-card,.grp-master) .poster-admin .show-group-btn{--tint:77,34,147;--edge:#c39aff}
-:is(.file-card,.grp-master) .poster-admin .action-merge{--tint:107,68,3;--edge:#ffcf63}
+:is(.file-card,.grp-master) .poster-admin .action-merge{--tint:29,63,128;--edge:#9aceff}
 :is(.file-card,.grp-master) .poster-admin .playlist-thumb-add{--tint:4,82,53;--edge:#62e7ac}
 :is(.file-card,.grp-master) .poster-admin button:is(.btn-edit,.btn-del,.show-group-btn){
  background:rgba(var(--tint,19,57,120),.84);border:1px solid var(--edge,#83bcff);
@@ -183,7 +183,7 @@ body.light .episode-row,html.light .episode-row{--ep:#006c61;--ep-bg:#dcf7f1}
 .gm-card{max-width:620px!important}
 .gm-saving .gm-card{pointer-events:none}
 .gm-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
-.gm-eyebrow{font-size:10px;font-weight:800;letter-spacing:1.2px;color:#f9a66d;text-transform:uppercase;margin-bottom:5px}
+.gm-eyebrow{font-size:10px;font-weight:800;letter-spacing:1.2px;color:var(--brand-ink);text-transform:uppercase;margin-bottom:5px}
 .gm-title{font-size:20px;font-weight:800;color:var(--text)}
 .gm-sub{font-size:12px;line-height:1.5;color:var(--muted);margin-top:5px}
 .gm-close{border:1px solid var(--border);border-radius:9px;background:var(--bg3);color:var(--text);font-size:20px;line-height:1;width:34px;height:34px;cursor:pointer}
@@ -206,10 +206,7 @@ body.light .episode-row,html.light .episode-row{--ep:#006c61;--ep-bg:#dcf7f1}
 .gm-type-grid input:checked+.gm-type-option{border-color:var(--accent);background:rgba(224,8,24,.09);box-shadow:inset 0 0 0 1px var(--accent)}
 .gm-type-grid input:focus-visible+.gm-type-option{outline:2px solid var(--accent);outline-offset:2px}
 .gm-note{font-size:11px;color:var(--muted);line-height:1.5;margin-top:8px}
-.gm-join-note{color:#f9c87a;background:rgba(217,155,59,.1);border:1px solid rgba(217,155,59,.3);padding:9px;border-radius:8px}
-.light .gm-eyebrow{color:#b30819}
-.light .gm-join-note{color:#7a4b00}
-.light .merge-warning{color:#7a4b00}
+.gm-join-note{color:var(--brand-ink);background:rgba(224,8,24,.1);border:1px solid rgba(224,8,24,.3);padding:9px;border-radius:8px}
 .light .gm-mem b{color:#0369a1}
 .gm-thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;}
 .gm-th{position:relative;border:2px solid var(--border);border-radius:8px;overflow:hidden;cursor:pointer;background:var(--bg3);aspect-ratio:16/9}
@@ -238,7 +235,7 @@ body.light .episode-row,html.light .episode-row{--ep:#006c61;--ep-bg:#dcf7f1}
 .merge-card{max-width:560px!important;padding:24px!important}
 .merge-source,.merge-warning{border:1px solid var(--border);border-radius:10px;background:var(--bg3);padding:11px 12px;margin-top:14px;color:var(--text);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
 .merge-source small{display:block;color:var(--muted);font-size:10px;font-weight:800;letter-spacing:.7px;text-transform:uppercase;margin-bottom:4px}
-.merge-warning{color:#f7c77d;background:rgba(217,155,59,.09);border-color:rgba(217,155,59,.3)}
+.merge-warning{color:var(--brand-ink);background:rgba(224,8,24,.09);border-color:rgba(224,8,24,.3)}
 .merge-id-row{display:flex;gap:8px}.merge-id-row .gm-input{min-width:0;flex:1}.merge-id-row button{flex-shrink:0;padding:0 15px}
 .merge-status{min-height:18px;margin-top:8px;font-size:12px;line-height:1.45;color:var(--muted)}
 .merge-status.error,.target-error{color:#fda4af}

@@ -45,7 +45,7 @@ _PROFILE_JS = f"""<script>
   if(passInput){{
     passInput.addEventListener('input',function(){{
       var l=passInput.value.length, s=l===0?0:l<6?1:l<10?2:l<14?3:4;
-      var colors=['var(--bg4)','#ef4444','#f59e0b','#4ade80','#22c55e'], labels=['','Weak','Moderate','Strong','Very Strong'];
+      var colors=['var(--bg4)','#ef4444','#a78bfa','#4ade80','#22c55e'], labels=['','Weak','Moderate','Strong','Very Strong'];
       document.querySelectorAll('.str-bar').forEach(function(b,i){{b.style.background=(i<s)?colors[s]:'var(--bg4)';}});
       var lbl=document.getElementById('strLabel');
       if(lbl){{lbl.textContent=labels[s];lbl.style.color=colors[s];lbl.style.display=l?'block':'none';}}

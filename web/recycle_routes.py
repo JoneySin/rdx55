@@ -80,7 +80,7 @@ _CSS = """<style>
 .rb-chip{background:var(--bg3);border:1px solid var(--border);border-radius:5px;padding:2px 6px;white-space:nowrap}
 .rb-chip.primary{color:#4ade80;border-color:rgba(34,197,94,.5)}
 .rb-chip.cloud{color:#93c5fd;border-color:rgba(96,165,250,.5)}
-.rb-chip.archive{color:#fdba74;border-color:rgba(251,146,60,.5)}
+.rb-chip.archive{background:var(--archive-bg);color:var(--archive-ink);border-color:var(--archive-color)}
 .rb-date{font-size:10px;color:var(--muted);line-height:1.4}
 .rb-actions{display:none;position:absolute;top:8px;right:8px;z-index:45;min-width:172px;flex-direction:column;gap:5px;padding:6px;background:var(--bg2);border:1px solid var(--accent);border-radius:10px;box-shadow:0 12px 30px rgba(0,0,0,.32)}
 .rb-card.rb-active .rb-actions{display:flex}
@@ -477,7 +477,7 @@ def _page_body():
         '<button type="button" class="cdd-item selected" data-val="all" data-label="All">All</button>'
         '<button type="button" class="cdd-item" data-val="primary" data-label="🟢 Primary">🟢 Primary</button>'
         '<button type="button" class="cdd-item" data-val="cloud" data-label="🔵 Cloud">🔵 Cloud</button>'
-        '<button type="button" class="cdd-item" data-val="archive" data-label="🟠 Archive">🟠 Archive</button>'
+        '<button type="button" class="cdd-item" data-val="archive" data-label="🟣 Archive">🟣 Archive</button>'
         '</div></div>'
         '<div class="cdd-wrap" data-filter="mode" id="rbModeWrap">'
         '<button type="button" class="cdd-btn" id="rbModeBtn" aria-label="View mode filter: ' + ("Text" if default_mode == "text" else "Poster") + '" aria-expanded="false" aria-controls="rbModeMenu">'

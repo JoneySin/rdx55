@@ -50,7 +50,8 @@ const assert = require('node:assert/strict');
     await page.goto(base + '/dashboard');
     const urls = await page.evaluate(() => [...document.querySelectorAll('script[src], link[rel=stylesheet]')]
       .map(el => el.src || el.href).filter(url => url.includes('/assets/library-')));
-    assert.equal(urls.length, 2);
+    assert.equal(new Set(urls).size, urls.length, 'no duplicate library assets');
+    assert.deepEqual(urls.map(url => url.split('.').pop()).sort(), ['css','js','js'], 'styles, shared scripts and group engine');
     for (const url of urls) {
       const response = await page.request.get(url);
       assert.equal(response.status(), 200);

@@ -20,7 +20,7 @@ class script(object):
 <b>🗄️ <u>Data Centre (Total: {}):</u></b>
 <blockquote><b>🟢 Primary:</b> <code>{}</code> (🖼️ <code>{}</code>)
 <b>🔵 Cloud:</b> <code>{}</code> (🖼️ <code>{}</code>)
-<b>🟠 Archive:</b> <code>{}</code> (🖼️ <code>{}</code>)
+<b>🟣 Archive:</b> <code>{}</code> (🖼️ <code>{}</code>)
 <b>🌟 Master:</b> <code>{}</code> (🖼️ <code>{}</code>)</blockquote>
 
 <b>🗑️ <u>Recycle Bin</u></b>
