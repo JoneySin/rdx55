@@ -1319,106 +1319,358 @@ NAV_MENU = (
 )
 
 CSS += r'''
-/* Editor surfaces */
-:is(main.profile-studio,main.post-studio,#grpModal,#editCombinedModal){
- --ink:var(--text);--paper:var(--card);--rubine:#dc1736;
- --tint:color-mix(in srgb,var(--rubine) 8%,var(--paper));--hair:color-mix(in srgb,var(--ink) 12%,transparent);
- --field:color-mix(in srgb,var(--ink) 3%,var(--paper));--mark:color-mix(in srgb,#f82748 74%,var(--ink))}
-/* Keep primary actions red and distinguish sections by their icons. */
-main.post-studio .post-section:first-child .post-step,#grpModal .gm-symbol,#editCombinedModal .file-editor-group .file-editor-number,main.profile-studio .profile-section:last-of-type .profile-section-head>span{--hue:#9761ef}
-main.profile-studio .profile-photo,main.post-studio .post-section:nth-child(3) .post-step,#editCombinedModal .file-editor-section:nth-child(2) .file-editor-number{--hue:#11af95}
-main.profile-studio .profile-section-head>span,main.post-studio .post-section:nth-child(2) .post-step,#editCombinedModal .file-editor-section:first-child .file-editor-number{--hue:#3989ed}
-main.post-studio .post-section:nth-child(4) .post-step{--hue:#ef971d}
-:is(main.post-studio,main.profile-studio,#grpModal,#editCombinedModal) :is(.post-step,.profile-photo,.profile-section-head>span,.gm-symbol,.file-editor-number){
- --tint:color-mix(in srgb,var(--hue,var(--rubine)) 14%,var(--paper));
- --mark:color-mix(in srgb,var(--hue,#f82748) 64%,var(--ink))}
-#grpModal .gm-type-grid label:first-child{--mark:color-mix(in srgb,#3989ed 63%,var(--ink))}
-#grpModal .gm-type-grid label:last-child{--mark:color-mix(in srgb,#9761ef 66%,var(--ink))}
-#grpModal .gm-thumbs .gm-auto.on{--mark:color-mix(in srgb,#11af95 60%,var(--ink));--tint:color-mix(in srgb,#11af95 12%,var(--paper))}
-.editor-symbol{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round;flex:none}
-main:is(.post-studio,.profile-studio) :is(.post-studio-header,.profile-studio-head){display:flex;align-items:center;gap:13px;margin:0 0 18px}
-main:is(.post-studio,.profile-studio) header .back-pill-btn{display:grid;place-items:center;width:auto;min-width:74px;height:40px;font-size:13px;flex:none;border-radius:24px;background:var(--paper);border:1px solid var(--hair);padding:0;color:var(--ink)}
-main:is(.post-studio,.profile-studio) header h1,#grpModal .gm-title,#editCombinedModal #fileEditorTitle{font-size:clamp(23px,3vw,29px);line-height:1.18;margin:0;color:var(--ink);letter-spacing:-.045em;font-weight:800}
-main:is(.post-studio,.profile-studio) :is(.post-section,.profile-section,.post-summary){border-radius:20px;border:1px solid var(--hair);background:var(--paper);padding:clamp(16px,2vw,24px);box-shadow:0 3px 9px #13192305;margin-bottom:14px}
-main.post-studio .post-section-heading,main.profile-studio .profile-section-head,#editCombinedModal .file-editor-section-head{display:flex;align-items:center;gap:10px;margin:0 0 16px}
-main.post-studio .post-section-heading h2,main.profile-studio .profile-section-head h2,#editCombinedModal .file-editor-section-head h3{margin:0;font-size:17px;letter-spacing:-.025em;line-height:1.3}
-main.post-studio .post-step,main.profile-studio .profile-section-head>span,#editCombinedModal .file-editor-number,#grpModal .gm-symbol,#editCombinedModal .file-symbol{display:grid;place-items:center;flex:none;width:35px;height:35px;background:var(--tint);border-radius:12px;color:var(--mark);border:0}
-main.post-studio .post-section:first-child{background:var(--paper);border:1px solid color-mix(in srgb,var(--rubine) 19%,var(--hair))}
-main.post-studio .post-section:first-child .post-section-heading{margin-bottom:11px}
-main.post-studio #postGroupBrowse,#grpModal #gmSave,#editCombinedModal #emSaveBtn,main.profile-studio .em-save-btn{background:var(--rubine);color:#fff;border:0;border-radius:12px;font-weight:700;min-height:44px}
-main.post-studio .post-group-tools{gap:8px}
+/* Editor Studio — Editorial Surface System (Dark default + Light override) */
+:is(main.profile-studio,main.post-studio,#grpModal,#editCombinedModal,#actorEditModal,#mergeModal){
+ --st-surface:#14161c;
+ --st-surface-elev:#1b1e27;
+ --st-well:#0e1015;
+ --st-ink:#f3f4f6;
+ --st-ink-soft:#a2a9b8;
+ --st-line:rgba(255,255,255,.09);
+ --st-line-strong:rgba(255,255,255,.16);
+ --st-sheen:inset 0 1px 0 rgba(255,255,255,.06);
+ --st-shadow:0 22px 60px rgba(0,0,0,.55),0 2px 8px rgba(0,0,0,.3);
+ --st-card-shadow:0 10px 28px rgba(0,0,0,.28);
+ --st-accent:#e6223e;
+ --st-accent-hi:#f23853;
+ --st-accent-lo:#bd122d;
+ --st-accent-soft:rgba(230,34,62,.14);
+ --st-accent-ring:rgba(230,34,62,.24);
+ --st-badge-bg:rgba(255,255,255,.07);
+ --st-badge-ink:#e5e7eb;
+ --st-pill-track:rgba(255,255,255,.06);
+ --st-pill-active:#232733;
+ --st-ghost-bg:rgba(255,255,255,.05);
+ --st-ghost-hover:rgba(255,255,255,.1);
+ --st-danger-bg:rgba(230,34,62,.12);
+ --st-danger-ink:#ff8a99;
+ --st-r-card:22px;
+ --st-r-ctrl:13px;
+}
+:is(html.light,body.light) :is(main.profile-studio,main.post-studio,#grpModal,#editCombinedModal,#actorEditModal,#mergeModal){
+ --st-surface:#ffffff;
+ --st-surface-elev:#f9fafb;
+ --st-well:#f3f4f6;
+ --st-ink:#111318;
+ --st-ink-soft:#5f6673;
+ --st-line:rgba(15,18,24,.08);
+ --st-line-strong:rgba(15,18,24,.15);
+ --st-sheen:inset 0 1px 0 rgba(255,255,255,.85);
+ --st-shadow:0 24px 64px rgba(15,18,24,.18),0 2px 10px rgba(15,18,24,.06);
+ --st-card-shadow:0 2px 10px rgba(15,18,24,.04),0 1px 2px rgba(15,18,24,.03);
+ --st-accent:#dc1736;
+ --st-accent-hi:#ec2645;
+ --st-accent-lo:#b8102a;
+ --st-accent-soft:rgba(220,23,54,.08);
+ --st-accent-ring:rgba(220,23,54,.17);
+ --st-badge-bg:#f0f2f5;
+ --st-badge-ink:#1e232c;
+ --st-pill-track:#eef0f3;
+ --st-pill-active:#ffffff;
+ --st-ghost-bg:#f4f5f7;
+ --st-ghost-hover:#e8eaee;
+ --st-danger-bg:rgba(220,23,54,.08);
+ --st-danger-ink:#b9132c;
+}
+:is(html.light,body.light):has(main.post-studio,main.profile-studio){background:#f1f2f5}
+:is(html:not(.light) body:not(.light)):has(main.post-studio,main.profile-studio){background:#0b0c10}
+
+.editor-symbol{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.85;stroke-linejoin:round;stroke-linecap:round;flex:none}
+
+/* Page studio headers */
+main:is(.post-studio,.profile-studio){max-width:960px;padding:24px 18px 68px}
+main.profile-studio{max-width:760px}
+main:is(.post-studio,.profile-studio) :is(.post-studio-header,.profile-studio-head){display:flex;align-items:center;gap:14px;margin:0 0 22px}
+main:is(.post-studio,.profile-studio) header .back-pill-btn{
+ display:inline-flex;align-items:center;justify-content:center;gap:5px;
+ width:auto;min-width:0;height:38px;padding:0 15px;border-radius:999px;
+ background:var(--st-surface);border:1px solid var(--st-line);color:var(--st-ink);
+ font-size:13px;font-weight:700;letter-spacing:-.01em;flex:none;
+ box-shadow:var(--st-card-shadow);text-decoration:none;
+ transition:background .16s ease,border-color .16s ease,transform .16s ease;
+}
+main:is(.post-studio,.profile-studio) header .back-pill-btn:hover{background:var(--st-ghost-hover);border-color:var(--st-line-strong);transform:translateX(-2px)}
+main:is(.post-studio,.profile-studio) header h1,#grpModal .gm-title,#editCombinedModal #fileEditorTitle,#actorEditModal .em-title{
+ font-size:clamp(22px,3vw,28px);line-height:1.15;margin:0;color:var(--st-ink);
+ letter-spacing:-.035em;font-weight:800;
+}
+
+/* Studio cards */
+main:is(.post-studio,.profile-studio) :is(.post-section,.profile-section,.post-summary){
+ border-radius:var(--st-r-card);border:1px solid var(--st-line);background:var(--st-surface);
+ padding:clamp(18px,2.4vw,26px);box-shadow:var(--st-sheen),var(--st-card-shadow);
+ margin-bottom:16px;
+}
+main.post-studio .post-section:first-child{background:var(--st-surface);border:1px solid var(--st-line)}
+main.post-studio .post-section-heading,main.profile-studio .profile-section-head,#editCombinedModal .file-editor-section-head{
+ display:flex;align-items:center;gap:12px;margin:0 0 18px;padding-bottom:13px;border-bottom:1px solid var(--st-line);
+}
+main.post-studio .post-section-heading h2,main.profile-studio .profile-section-head h2,#editCombinedModal .file-editor-section-head h3{
+ margin:0;font-size:15.5px;font-weight:750;letter-spacing:-.02em;line-height:1.28;color:var(--st-ink);
+}
+main.post-studio .post-section-heading p,main.profile-studio .profile-section-head p,#editCombinedModal .file-editor-section-head p{
+ margin:2px 0 0;font-size:12px;color:var(--st-ink-soft);line-height:1.4;
+}
+
+/* Monochrome-ink icon medallions */
+main.post-studio .post-step,main.profile-studio .profile-section-head>span,#editCombinedModal .file-editor-number,#grpModal .gm-symbol,#editCombinedModal .file-symbol{
+ display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:11px;
+ background:var(--st-badge-bg);color:var(--st-badge-ink);border:1px solid var(--st-line);
+ box-shadow:var(--st-sheen);
+}
+#grpModal .gm-symbol,#editCombinedModal .file-symbol{
+ width:42px;height:42px;border-radius:14px;background:var(--st-accent-soft);color:var(--st-accent);
+ border-color:color-mix(in srgb,var(--st-accent) 22%,transparent);
+}
+
+/* Labels & inputs */
+:is(main.post-studio,main.profile-studio,#editCombinedModal,#grpModal,#actorEditModal) :is(.post-field,.profile-field,.file-editor-field,.gm-label){
+ font-size:12px;font-weight:650;color:var(--st-ink-soft);letter-spacing:.012em;
+}
+:is(main.post-studio,main.profile-studio,#editCombinedModal,#grpModal,#actorEditModal) :is(.post-field,.profile-field,.file-editor-field)>span:first-child{color:var(--st-ink-soft)}
+:is(main.post-studio,main.profile-studio,#editCombinedModal,#grpModal,#actorEditModal) :is(.post-input,.em-input,.gm-input,.gm-episode-input,.cat-cdd-btn){
+ font-family:inherit;font-size:14px;font-weight:500;min-height:46px;padding:11px 14px;
+ border:1px solid var(--st-line);border-radius:var(--st-r-ctrl);
+ background:var(--st-well);color:var(--st-ink);max-width:100%;
+ transition:border-color .16s ease,background-color .16s ease,box-shadow .16s ease;
+}
+:is(main.post-studio,main.profile-studio,#editCombinedModal,#grpModal,#actorEditModal) :is(.post-input,.em-input,.gm-input,.gm-episode-input,.cat-cdd-btn):hover{
+ border-color:var(--st-line-strong);
+}
+:is(main.post-studio,main.profile-studio,#editCombinedModal,#grpModal,#actorEditModal) :is(.post-input,.em-input,.gm-input,.gm-episode-input):focus,
+:is(main.post-studio,main.profile-studio,#actorEditModal) .cat-cdd.open .cat-cdd-btn,
+:is(main.post-studio,main.profile-studio,#actorEditModal) .cat-cdd-btn:focus-visible{
+ outline:0;border-color:var(--st-accent);background:var(--st-surface);box-shadow:0 0 0 3.5px var(--st-accent-ring);
+}
+:is(main.post-studio,main.profile-studio,#editCombinedModal,#grpModal,#actorEditModal) :is(.post-input,.em-input,.gm-input,.gm-episode-input)::placeholder{
+ color:var(--st-ink-soft);opacity:.68;font-weight:400;
+}
+:is(main.post-studio,main.profile-studio,#editCombinedModal,#grpModal,#actorEditModal) :is(.post-hint,.profile-help,.file-editor-help,.file-editor-field small,.gm-note){
+ color:var(--st-ink-soft);font-size:11.5px;line-height:1.45;font-weight:400;
+}
+:is(main.post-studio,main.profile-studio,#actorEditModal) .cat-cdd-menu{
+ border-radius:14px;border:1px solid var(--st-line-strong);background:var(--st-surface);box-shadow:var(--st-shadow);
+}
+
+/* Primary & secondary buttons */
+main.post-studio #postGroupBrowse,
+main.post-studio .post-submit,
+#grpModal #gmSave,
+#editCombinedModal #emSaveBtn,
+main.profile-studio .em-save-btn,
+#actorEditModal .em-save-btn{
+ background:linear-gradient(180deg,var(--st-accent-hi) 0%,var(--st-accent) 45%,var(--st-accent-lo) 100%);
+ color:#fff;border:0;border-radius:var(--st-r-ctrl);font-family:inherit;font-size:13.5px;font-weight:700;
+ letter-spacing:-.01em;min-height:44px;padding:11px 20px;cursor:pointer;
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 6px 16px color-mix(in srgb,var(--st-accent) 30%,transparent);
+ transition:filter .15s ease,transform .12s ease,box-shadow .15s ease;
+}
+main.post-studio #postGroupBrowse:hover,
+main.post-studio .post-submit:hover,
+#grpModal #gmSave:hover:not(:disabled),
+#editCombinedModal #emSaveBtn:hover:not(:disabled),
+main.profile-studio .em-save-btn:hover:not(:disabled),
+#actorEditModal .em-save-btn:hover:not(:disabled){
+ filter:brightness(1.06);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.26),0 8px 20px color-mix(in srgb,var(--st-accent) 38%,transparent);
+}
+main.post-studio #postGroupBrowse:active,
+main.post-studio .post-submit:active,
+#grpModal #gmSave:active:not(:disabled),
+#editCombinedModal #emSaveBtn:active:not(:disabled),
+main.profile-studio .em-save-btn:active:not(:disabled),
+#actorEditModal .em-save-btn:active:not(:disabled){transform:translateY(1px) scale(.99)}
+
+main.post-studio .post-group-tools{gap:9px}
+main.post-studio #postGroupBrowse{padding:0 18px;white-space:nowrap}
+main.post-studio .post-summary .post-cancel,
+main.profile-studio .profile-cancel,
+#grpModal .gm-row .gm-btn.alt,
+#editCombinedModal .file-editor-cancel,
+#actorEditModal .profile-cancel{
+ background:var(--st-ghost-bg);color:var(--st-ink);border:1px solid var(--st-line);
+ border-radius:var(--st-r-ctrl);font-family:inherit;font-size:13px;font-weight:650;
+ min-height:44px;padding:10px 18px;cursor:pointer;
+ transition:background .15s ease,border-color .15s ease;
+}
+main.post-studio .post-summary .post-cancel:hover,
+main.profile-studio .profile-cancel:hover,
+#grpModal .gm-row .gm-btn.alt:hover,
+#editCombinedModal .file-editor-cancel:hover,
+#actorEditModal .profile-cancel:hover{background:var(--st-ghost-hover);border-color:var(--st-line-strong)}
+
+/* Profile photo studio */
 main.profile-studio .profile-media{display:flex;gap:20px;align-items:center}
-main.profile-studio .profile-photo{position:relative;display:grid;place-items:center;border-radius:50%;width:88px;height:88px;background:var(--tint);color:var(--mark);border:3px solid var(--paper);box-shadow:0 0 0 1px var(--hair);cursor:pointer;overflow:visible}
-main.profile-studio .profile-photo img{border-radius:50%}
-.profile-photo span .editor-symbol{width:40px;height:40px;display:block;stroke-width:1.4}
-.profile-photo .photo-badge{position:absolute;right:-3px;bottom:0;background:var(--rubine);color:white;border-radius:50%;border:3px solid var(--paper);display:grid;place-items:center;width:33px;height:33px}
-.photo-badge .editor-symbol{width:16px;height:16px}
-main.profile-studio .profile-media-copy h2{margin:0 0 5px;font-size:17px}
-main.profile-studio .profile-media-copy .profile-help{margin:0;font-size:12px}
-.photo-choice{display:inline-flex;position:relative;align-items:center;justify-content:center;border-radius:10px;background:var(--field);color:var(--ink);border:1px solid var(--hair);padding:9px 14px;margin-top:10px;font-weight:700;font-size:13px;overflow:hidden}
+main.profile-studio .profile-photo{
+ position:relative;display:grid;place-items:center;border-radius:50%;
+ width:88px;height:88px;min-width:88px;aspect-ratio:1/1;flex:none;
+ background:var(--st-well);color:var(--st-ink-soft);border:2px solid var(--st-surface);
+ box-shadow:0 0 0 1px var(--st-line-strong),var(--st-card-shadow);cursor:pointer;overflow:visible;
+ transition:transform .18s ease,box-shadow .18s ease;
+}
+main.profile-studio .profile-photo:hover{transform:scale(1.03);box-shadow:0 0 0 2px var(--st-accent-ring),var(--st-card-shadow)}
+main.profile-studio .profile-photo img{border-radius:50%;width:100%;height:100%;object-fit:cover}
+.profile-photo>span:not(.photo-badge) .editor-symbol{width:34px;height:34px;display:block;stroke-width:1.45}
+.profile-photo .photo-badge{
+ position:absolute;right:-3px;bottom:-1px;
+ background:linear-gradient(180deg,var(--st-accent-hi),var(--st-accent-lo));color:#fff;
+ border-radius:50%;border:3px solid var(--st-surface);display:grid;place-items:center;width:30px;height:30px;
+ box-shadow:0 4px 10px color-mix(in srgb,var(--st-accent) 32%,transparent);
+}
+.profile-photo .photo-badge .editor-symbol{width:14px;height:14px;stroke-width:2}
+main.profile-studio .profile-media-copy h2{margin:0 0 3px;font-size:17px;font-weight:750;letter-spacing:-.02em;color:var(--st-ink)}
+main.profile-studio .profile-media-copy .profile-help{margin:0;font-size:12.5px}
+.photo-choice{
+ display:inline-flex;position:relative;align-items:center;justify-content:center;gap:6px;
+ border-radius:999px;background:var(--st-ghost-bg);color:var(--st-ink);
+ border:1px solid var(--st-line-strong);padding:8px 16px;margin-top:11px;
+ font-weight:650;font-size:12.5px;overflow:hidden;cursor:pointer;
+ transition:background .15s ease,border-color .15s ease,transform .12s ease;
+}
+.photo-choice:hover{background:var(--st-ghost-hover);transform:translateY(-1px)}
 main.profile-studio #newProfilePhoto{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;margin:0}
-.photo-choice:focus-within{outline:2px solid var(--mark)}
-:is(main.post-studio,main.profile-studio,#editCombinedModal,#grpModal) :is(.post-field,.profile-field,.file-editor-field,.gm-label){font-size:13px;font-weight:700;color:var(--ink);letter-spacing:0}
-:is(main.post-studio,main.profile-studio,#editCombinedModal,#grpModal) :is(.post-input,.em-input,.gm-input,.gm-episode-input){font-family:inherit;font-size:14px;min-height:45px;border:1px solid var(--hair);border-radius:12px;background:var(--field);max-width:100%;color:var(--ink)}
-:is(main.post-studio,main.profile-studio,#editCombinedModal,#grpModal) :is(.post-input,.em-input,.gm-input,.gm-episode-input):focus{outline:0;border-color:var(--mark);box-shadow:0 0 0 3px var(--tint);background:var(--paper)}
+.photo-choice:focus-within{outline:2px solid var(--st-accent);outline-offset:2px}
+
+/* Clean custom arrow for native <select> controls */
+:is(#editCombinedModal,#grpModal,main.post-studio,main.profile-studio) select.em-input{
+ appearance:none;-webkit-appearance:none;padding-right:38px;cursor:pointer;
+ background-image:linear-gradient(45deg,transparent 50%,var(--st-ink-soft) 50%),linear-gradient(135deg,var(--st-ink-soft) 50%,transparent 50%);
+ background-position:calc(100% - 19px) 50%,calc(100% - 14px) 50%;
+ background-size:5px 5px,5px 5px;background-repeat:no-repeat;
+}
+
+/* Modal sheets & backdrop */
 html:has(.edit-modal.open,#playlistPicker:not([hidden]),#rbConflict:not([hidden])),
 body:has(.edit-modal.open,#playlistPicker:not([hidden]),#rbConflict:not([hidden])){overflow:hidden}
-:is(#grpModal,#editCombinedModal,#actorEditModal,#mergeModal){overflow:hidden;overscroll-behavior:none;padding:10px}
-#mergeModal .merge-card{max-height:100%;overflow-y:auto;overscroll-behavior:contain}
-#actorEditModal .profile-modal-card,#editCombinedModal .file-editor{display:flex;flex-direction:column;overflow:hidden;max-height:100%;min-height:0;background:var(--paper,var(--card));border-radius:23px}
-#actorEditModal .profile-modal-card{padding:0!important}
-#actorEditModal .em-title{margin:0;padding:18px 56px 16px 18px;border-bottom:1px solid var(--border)}
-#actorEditModal .profile-edit-body{padding:14px}
-#actorEditModal .profile-edit-body,#editCombinedModal .file-editor-body{min-height:0;overflow-y:auto;overscroll-behavior:contain;scroll-padding-block:12px}
-#actorEditModal .em-title,#editCombinedModal .file-editor-head,#editCombinedModal .file-editor-footer{flex:none}
-#editCombinedModal .file-editor-footer{position:static}
-.rb-conflict-card,.delete-dialog-card,.playlist-picker-card{overscroll-behavior:contain}
-@media(max-height:480px){
- #editCombinedModal .file-editor .file-editor-head,#grpModal .gm-card .gm-heading{padding-block:5px}
- #editCombinedModal .file-editor .file-editor-footer,#grpModal .gm-card .gm-row{padding-block:5px}
- #editCombinedModal .file-editor .em-close{top:8px}
+:is(#grpModal,#editCombinedModal,#actorEditModal,#mergeModal){
+ overflow:hidden;overscroll-behavior:none;padding:12px;
+ background:rgba(8,10,14,.62);backdrop-filter:blur(10px) saturate(1.15);-webkit-backdrop-filter:blur(10px) saturate(1.15);
 }
-#grpModal .gm-card{display:flex;flex-direction:column;padding:0;background:var(--paper);border-radius:23px;overflow:hidden;max-height:100%;min-height:0}
-#grpModal .gm-body{min-height:0;overflow-y:auto;overscroll-behavior:none;padding:0 18px 16px;scroll-padding-block:12px}
-#grpModal .gm-heading,#grpModal .gm-row{flex:none}
+#mergeModal .merge-card{
+ max-height:100%;overflow-y:auto;overscroll-behavior:contain;
+ background:var(--st-surface);border:1px solid var(--st-line-strong);border-radius:26px;box-shadow:var(--st-sheen),var(--st-shadow);
+}
+#grpModal .gm-card,#editCombinedModal .file-editor,#actorEditModal .profile-modal-card{
+ position:relative;display:flex;flex-direction:column;padding:0;overflow:hidden;max-height:100%;min-height:0;
+ background:var(--st-surface);border:1px solid var(--st-line-strong);border-radius:26px;
+ box-shadow:var(--st-sheen),var(--st-shadow);
+}
+#actorEditModal .profile-modal-card{padding:0!important}
+#actorEditModal .em-title{margin:0;padding:20px 60px 16px 20px;border-bottom:1px solid var(--st-line);font-size:20px;flex:none}
+#actorEditModal .profile-edit-body,#editCombinedModal .file-editor-body,#grpModal .gm-body{
+ min-height:0;overflow-y:auto;overscroll-behavior:contain;scroll-padding-block:14px;
+}
+#actorEditModal .profile-edit-body{padding:18px}
+#grpModal .gm-body{padding:4px 20px 20px;overscroll-behavior:none}
+#grpModal .gm-heading,#editCombinedModal .file-editor-head{
+ display:flex;gap:12px;align-items:center;justify-content:flex-start;flex:none;
+ background:var(--st-surface);padding:18px 20px 16px;border-bottom:1px solid var(--st-line);margin:0;
+}
+#editCombinedModal .file-editor-head{padding-right:62px}
 #grpModal .gm-heading>div{min-width:0}
+#grpModal .gm-title,#editCombinedModal #fileEditorTitle{font-size:19.5px;overflow-wrap:anywhere}
 #grpModal .gm-title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
-#grpModal .gm-heading,#editCombinedModal .file-editor-head{display:flex;gap:12px;align-items:center;justify-content:flex-start;background:var(--paper);padding:18px;border-bottom:1px solid var(--hair)}
-#grpModal .gm-heading{margin:0}
-#grpModal .gm-symbol,#editCombinedModal .file-symbol{width:44px;height:44px;border-radius:15px}
-#grpModal .gm-title,#editCombinedModal #fileEditorTitle{font-size:21px;overflow-wrap:anywhere}
-#grpModal .gm-sub{margin:2px 0 0;font-size:12px}
-#grpModal .gm-close,#editCombinedModal .file-editor .em-close{margin-left:auto;background:var(--field);border-radius:50%;border:1px solid var(--hair);width:36px;height:36px;flex:none;color:var(--ink)}
-#editCombinedModal .file-editor-head{padding-right:59px}
-#grpModal .gm-label{margin:15px 0 7px}
-#grpModal .gm-type-grid{padding:4px;border-radius:14px;background:var(--bg3);gap:3px}
-#grpModal .gm-type-option{background:transparent;padding:10px 4px;border:0;text-align:center;display:grid;place-items:center}
-#grpModal .gm-type-option strong{font-size:12px;margin:0;font-weight:700}
-#grpModal .gm-type-grid input:checked+.gm-type-option{background:var(--paper);box-shadow:0 2px 7px #1417201a}
-#grpModal .gm-type-grid input:checked+.gm-type-option strong{color:var(--mark)}
-#grpModal .gm-thumbs{grid-template-columns:repeat(2,minmax(0,1fr))}
-#grpModal .gm-th{border-radius:12px}
-#grpModal .gm-auto{grid-row:1;aspect-ratio:auto;min-height:44px;font-size:13px;text-transform:none;gap:7px;border:1px solid var(--hair);background:var(--field);font-family:inherit}
-#grpModal .gm-th.on{border-color:var(--mark);box-shadow:inset 0 0 0 1px var(--mark)}
-#grpModal .gm-auto.on{color:var(--mark);background:var(--tint)}
-#editCombinedModal .file-editor-content{padding:18px;gap:20px}
+#grpModal .gm-sub{margin:3px 0 0;font-size:12px;color:var(--st-ink-soft)}
+#grpModal .gm-close,#editCombinedModal .file-editor .em-close,#actorEditModal .em-close{
+ margin-left:auto;background:var(--st-ghost-bg);border:1px solid var(--st-line);
+ border-radius:50%;width:34px;height:34px;display:grid;place-items:center;flex:none;
+ color:var(--st-ink-soft);font-size:16px;line-height:1;cursor:pointer;
+ transition:background .15s ease,color .15s ease,transform .15s ease;
+}
+#editCombinedModal .file-editor .em-close,#actorEditModal .em-close{position:absolute;top:22px;right:18px}
+#grpModal .gm-close:hover,#editCombinedModal .file-editor .em-close:hover,#actorEditModal .em-close:hover{
+ background:var(--st-ghost-hover);color:var(--st-ink);transform:scale(1.06);
+}
+
+/* Group modal segmented control & cover choices */
+#grpModal .gm-label{margin:16px 0 7px}
+#grpModal .gm-type-grid{padding:4px;border-radius:14px;background:var(--st-pill-track);border:1px solid var(--st-line);gap:4px}
+#grpModal .gm-type-option{background:transparent;padding:10px 6px;border:0;border-radius:10px;text-align:center;display:grid;place-items:center;transition:background .16s ease,box-shadow .16s ease}
+#grpModal .gm-type-option strong{font-size:12.5px;margin:0;font-weight:650;color:var(--st-ink-soft);transition:color .16s ease}
+#grpModal .gm-type-grid input:checked+.gm-type-option{
+ background:var(--st-pill-active);
+ box-shadow:0 2px 8px rgba(0,0,0,.1),inset 0 1px 0 rgba(255,255,255,.08);
+}
+#grpModal .gm-type-grid input:checked+.gm-type-option strong{color:var(--st-ink);font-weight:750}
+#grpModal .gm-thumbs{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+#grpModal .gm-th{border-radius:13px;border:1.5px solid var(--st-line);background:var(--st-well);transition:border-color .15s ease,background .15s ease,box-shadow .15s ease}
+#grpModal .gm-auto{grid-row:1;aspect-ratio:auto;min-height:46px;font-size:13px;font-weight:650;text-transform:none;gap:7px;color:var(--st-ink);font-family:inherit}
+#grpModal .gm-auto:hover{border-color:var(--st-line-strong);background:var(--st-ghost-hover)}
+#grpModal .gm-th.on{border-color:var(--st-accent);box-shadow:0 0 0 2px var(--st-accent-ring)}
+#grpModal .gm-auto.on{color:var(--st-accent);background:var(--st-accent-soft)}
+#grpModal .gm-mem{border-bottom:1px solid var(--st-line);padding:11px 0;gap:10px}
+#grpModal .gm-mem b{background:var(--st-badge-bg);color:var(--st-ink);border:1px solid var(--st-line);border-radius:8px;padding:4px 7px;min-width:44px}
+#grpModal .gm-mem-actions button{
+ border-radius:10px;background:var(--st-ghost-bg);color:var(--st-ink-soft);border:1px solid var(--st-line);
+ transition:background .15s ease,color .15s ease,border-color .15s ease;
+}
+#grpModal .gm-mem-actions button.gm-remove{
+ background:var(--st-danger-bg);color:var(--st-danger-ink);
+ border-color:color-mix(in srgb,var(--st-accent) 24%,transparent);
+}
+#grpModal .gm-mem-actions button.gm-remove:hover{background:var(--st-accent);color:#fff;border-color:var(--st-accent)}
+
+/* File editor internal layout */
+#editCombinedModal .file-editor-content{padding:20px;gap:22px}
 #editCombinedModal .file-editor-art{border:0;padding:0}
-#editCombinedModal .file-editor-art .em-upload-btn{border-radius:11px;color:var(--mark);background:var(--tint);border:1px dashed var(--mark)}
-#editCombinedModal .file-editor-group{padding:18px}
+#editCombinedModal .thumb-preview-box{border-radius:14px;border:1px solid var(--st-line);background:var(--st-well)}
+#editCombinedModal .file-editor-art .em-upload-btn{
+ border-radius:var(--st-r-ctrl);color:var(--st-ink);background:var(--st-ghost-bg);
+ border:1.5px dashed var(--st-line-strong);padding:11px 14px;margin-bottom:8px;
+ transition:border-color .15s ease,background .15s ease,color .15s ease;
+}
+#editCombinedModal .file-editor-art .em-upload-btn:hover{border-color:var(--st-accent);background:var(--st-accent-soft);color:var(--st-accent)}
+#editCombinedModal .file-editor-group{padding:20px;border-top:1px solid var(--st-line);background:var(--st-surface-elev)}
+#editCombinedModal .file-editor-group #emGroupCheck{
+ min-height:46px;padding:0 16px;border-radius:var(--st-r-ctrl);
+ background:var(--st-surface);border:1px solid var(--st-line-strong);color:var(--st-ink);
+}
 #editCombinedModal .file-editor-field:last-child{margin-bottom:0}
-#grpModal .gm-row,#editCombinedModal .file-editor-footer{position:sticky;bottom:0;z-index:5;background:var(--paper);border-top:1px solid var(--hair);padding:12px 16px;gap:8px;box-shadow:0 -5px 16px #181a2406}
-#grpModal .gm-row{position:static;margin:0}
-#grpModal .gm-row button{font-family:inherit;font-size:13px;min-height:44px;padding:9px 5px;border-radius:12px;font-weight:700}
-#grpModal .gm-row #gmSave{flex:1.35}
-#grpModal .gm-row button:nth-child(2):not(#gmSave){background:var(--tint)!important;color:var(--mark)}
+
+/* Pinned modal action footers */
+#grpModal .gm-row,#editCombinedModal .file-editor-footer{
+ position:static;flex:none;margin:0;background:var(--st-surface);
+ border-top:1px solid var(--st-line);padding:13px 18px;gap:9px;
+ box-shadow:0 -8px 24px rgba(0,0,0,.05);
+}
+#grpModal .gm-row{display:flex;align-items:center}
+#grpModal .gm-row button{font-family:inherit;font-size:13px;min-height:44px;padding:10px 8px;border-radius:var(--st-r-ctrl);font-weight:700}
+#grpModal .gm-row #gmSave{flex:1.45}
+#grpModal .gm-row button:nth-child(2):not(#gmSave){
+ background:var(--st-danger-bg)!important;color:var(--st-danger-ink)!important;
+ border:1px solid color-mix(in srgb,var(--st-accent) 26%,transparent);
+}
+
+.rb-conflict-card,.delete-dialog-card,.playlist-picker-card{overscroll-behavior:contain}
+
+@media(max-height:480px){
+ #editCombinedModal .file-editor .file-editor-head,#grpModal .gm-card .gm-heading{padding-block:7px}
+ #editCombinedModal .file-editor .file-editor-footer,#grpModal .gm-card .gm-row{padding-block:7px}
+ #editCombinedModal .file-editor .em-close{top:10px}
+}
 @media(max-width:600px){
- main:is(.profile-studio,.post-studio){padding:18px 12px 44px}
+ main:is(.profile-studio,.post-studio){padding:16px 12px 48px}
+ main:is(.post-studio,.profile-studio) :is(.post-section,.profile-section,.post-summary){border-radius:18px;padding:16px}
+ main.profile-studio .profile-photo{width:78px;height:78px;min-width:78px}
+ :is(#grpModal,#editCombinedModal,#actorEditModal){padding:10px 8px;align-items:flex-end}
+ #grpModal .gm-card,#editCombinedModal .file-editor,#actorEditModal .profile-modal-card{border-radius:26px 26px 20px 20px}
+ #grpModal .gm-card::before,#editCombinedModal .file-editor::before,#actorEditModal .profile-modal-card::before{
+  content:'';display:block;width:36px;height:4px;border-radius:999px;background:var(--st-line-strong);
+  margin:8px auto 0;flex:none;
+ }
  #editCombinedModal .file-editor-content{padding:16px}
- #editCombinedModal .file-editor-section+section{border-top:1px solid var(--hair);padding-top:16px}
- #grpModal .gm-body{padding-inline:14px}
- #grpModal .gm-heading,#grpModal .gm-row{padding:10px 12px;gap:6px}
- #grpModal .gm-row .gm-btn{min-width:0;padding-inline:3px}
- #grpModal .gm-row button{font-size:12px}
+ #editCombinedModal .file-editor-section+section{border-top:1px solid var(--st-line);padding-top:16px}
+ #editCombinedModal .file-editor-group{padding:16px}
+ #grpModal .gm-body{padding-inline:15px}
+ #grpModal .gm-heading,#grpModal .gm-row{padding:12px 14px;gap:7px}
+ #editCombinedModal .file-editor-head{padding:12px 58px 12px 15px}
+ #editCombinedModal .file-editor .em-close,#actorEditModal .em-close{top:28px;right:15px}
+ #editCombinedModal .file-editor-footer{padding:12px 14px}
+ #grpModal .gm-row .gm-btn{min-width:0;padding-inline:6px}
+ #grpModal .gm-row button{font-size:12.5px}
+}
+@media(prefers-reduced-motion:reduce){
+ :is(main.profile-studio,main.post-studio,#grpModal,#editCombinedModal,#actorEditModal) *{transition:none!important}
 }
 '''
 
