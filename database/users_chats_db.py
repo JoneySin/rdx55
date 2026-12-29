@@ -8,8 +8,8 @@ import weakref
 from datetime import datetime, timedelta, timezone
 from pymongo import ReturnDocument
 from zoneinfo import ZoneInfo
-from pymongo import AsyncMongoClient
-from info import (DATABASE_URL, DATABASE_NAME, FILE_CAPTION,
+from database.connection import database
+from info import (FILE_CAPTION,
                   SPELL_CHECK, PROTECT_CONTENT, AUTO_DELETE, TIME_ZONE)
 
 logger = logging.getLogger(__name__)
@@ -175,49 +175,36 @@ class WebAuthDB:
 
 
 class Database:
-    def __init__(self):
-        self.client = AsyncMongoClient(
-            DATABASE_URL,
-            minPoolSize=2,
-            maxPoolSize=15,
-            maxIdleTimeMS=300000,
-            waitQueueTimeoutMS=10000,
-            serverSelectionTimeoutMS=5000
-        )
-        self.db = self.client[DATABASE_NAME]
-
-        self.users, self.groups = self.db.Users, self.db.Groups
-        self.settings = self.db.Settings
-        self.delete_queue = self.db.AutoDeleteQueue
+    def __init__(self, store=database):
+        self.db = store
+        self.client = store.client
+        self.users = store.Users
+        self.groups = store.Groups
+        self.settings = store.Settings
+        self.delete_queue = store.AutoDeleteQueue
 
     async def _ensure_indexes(self):
-        for col in [self.users, self.groups, self.settings]:
-            try:
-                await col.create_index("id", unique=True)
-            except Exception as e:
-                logger.warning(f"Index warn: {e}")
-
-        try:
-            web_users = self.db["web_users"]
-            await web_users.create_index("tg_id", unique=True)
-            await web_users.create_index("email", unique=True)
-            logger.info("✅ Web Auth unique indexes (tg_id, email) initialized successfully.")
-            web_sessions = self.db["web_sessions"]
-            await web_sessions.create_index("expire_at", expireAfterSeconds=0)
-            await web_sessions.create_index("tg_id")
-        except Exception as e:
-            if "already exists" not in str(e):
-                logger.warning(f"Web Auth Index warn: {e}")
-
+        # A duplicate index on one field must not prevent session expiry.
+        indexes = (
+            (self.users, "id", {"unique": True}),
+            (self.groups, "id", {"unique": True}),
+            (self.settings, "id", {"unique": True}),
+            (self.db["web_users"], "tg_id", {"unique": True}),
+            (self.db["web_users"], "email", {"unique": True}),
+            (self.db["web_sessions"], "expire_at", {"expireAfterSeconds": 0}),
+            (self.db["web_sessions"], "tg_id", {}),
+            (self.delete_queue, "delete_at", {}),
+        )
         try:
             await self.delete_queue.drop_index("id_1")
-            logger.info("🗑️ Old defective unique index 'id_1' dropped from AutoDeleteQueue.")
-        except Exception:
-            pass
-
-        try:
-            await self.delete_queue.create_index([("delete_at", 1)])
-        except: pass
+        except Exception as exc:
+            if getattr(exc, "code", None) not in {26, 27}:
+                logger.warning("Legacy queue index cleanup failed: %s", exc)
+        for collection, field, options in indexes:
+            try:
+                await collection.create_index(field, **options)
+            except Exception:
+                logger.exception("Index unavailable on %s.%s", collection.name, field)
 
     df_set = {"file_secure": PROTECT_CONTENT, "spell_check": SPELL_CHECK, "auto_delete": AUTO_DELETE, "caption": FILE_CAPTION, "search_enabled": True, "blacklist": [], "dlink": {}, "notes": {}}
 
@@ -287,38 +274,33 @@ class Database:
         return doc["value"]
 
     async def get_banned(self):
-        banned_users = [u["id"] async for u in self.users.find({"ban_status.is_banned": True}, {"id": 1})]
-        banned_groups = [g["id"] async for g in self.groups.find({"chat_status.is_disabled": True}, {"id": 1})]
-        return banned_users, banned_groups
+        async def ids(collection, field):
+            return [row["id"] async for row in collection.find({field: True}, {"id": 1})]
+        users, chats = await asyncio.gather(ids(self.users, "ban_status.is_banned"),
+                                            ids(self.groups, "chat_status.is_disabled"))
+        return users, chats
+
+    @staticmethod
+    def _queue_id(chat_id, message_id):
+        return f"{int(chat_id)}_{int(message_id)}"
 
     async def add_to_delete_queue(self, chat_id, message_id, delay_seconds):
         if not chat_id or not message_id:
             return False
-
-        delete_at = get_local_now().astimezone(timezone.utc) + timedelta(seconds=delay_seconds)
-
-        task_id = f"{int(chat_id)}_{int(message_id)}"
-
+        key = self._queue_id(chat_id, message_id)
+        deadline = get_local_now().astimezone(timezone.utc) + timedelta(seconds=delay_seconds)
         await self.delete_queue.update_one(
-            {"_id": task_id},
-            {
-                "$set": {
-                    "_id": task_id,
-                    "chat_id": int(chat_id),
-                    "message_id": int(message_id),
-                    "delete_at": delete_at
-                }
-            },
-            upsert=True
+            {"_id": key},
+            {"$set": {"chat_id": int(chat_id), "message_id": int(message_id), "delete_at": deadline}},
+            upsert=True,
         )
 
     async def get_expired_delete_tasks(self):
-        now = get_local_now()
-        return self.delete_queue.find({"delete_at": {"$lte": now}}).sort("delete_at", 1).limit(100)
+        due = {"delete_at": {"$lte": get_local_now()}}
+        return self.delete_queue.find(due).sort("delete_at", 1).limit(100)
 
     async def remove_from_delete_queue(self, chat_id, message_id):
-        task_id = f"{int(chat_id)}_{int(message_id)}"
-        await self.delete_queue.delete_one({"_id": task_id})
+        await self.delete_queue.delete_one({"_id": self._queue_id(chat_id, message_id)})
 
     @staticmethod
     def _bot_session_doc_id(bot_token: str) -> str:

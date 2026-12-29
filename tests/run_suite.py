@@ -1,4 +1,4 @@
-"""Run discovery and release the process-wide clients created during imports."""
+"""Run discovery and release the process-wide client created during imports."""
 import asyncio
 import sys
 import unittest
@@ -6,9 +6,8 @@ from pathlib import Path
 
 
 async def close_pools():
-    from database.ia_filterdb import client
-    from database.users_chats_db import db
-    await asyncio.gather(client.close(), db.client.close())
+    from database.connection import client
+    await client.close()
 
 
 if __name__ == "__main__":

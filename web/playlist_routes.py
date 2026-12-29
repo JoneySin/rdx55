@@ -1,6 +1,6 @@
 """Admin-only shared playlists of individually selected library files."""
 import logging
-import re
+from web.catalog_search import literal_filter, window
 import time
 
 from aiohttp import web
@@ -110,10 +110,9 @@ async def list_playlists(req):
     query = req.query.get('q', '').strip()
     if len(query) > 120:
         return _json({'error': 'Search is too long.'}, 400)
-    name_filter = {'name': {'$regex': re.escape(query), '$options': 'i'}} if query else {}
     try:
-        docs = await playlists.find(name_filter).sort([('updated_at', -1), ('_id', -1)]).skip(offset).limit(PAGE_SIZE + 1).to_list(length=PAGE_SIZE + 1)
-        page = docs[:PAGE_SIZE]
+        page, more = await window(playlists, literal_filter(query, 'name'), offset, PAGE_SIZE,
+                                  order=[('updated_at', -1), ('_id', -1)])
         try:
             covers = await _playlist_covers(page) if req.query.get('covers') != '0' else {}
         except Exception:
@@ -121,7 +120,7 @@ async def list_playlists(req):
             logger.warning('Could not load playlist covers', exc_info=True)
             covers = {}
         return _json({'playlists': [dict(_summary(p), cover=covers.get(str(p['_id']), '')) for p in page],
-                      'next_offset': offset + PAGE_SIZE if len(docs) > PAGE_SIZE else None})
+                      'next_offset': offset + PAGE_SIZE if more else None})
     except Exception:
         logger.exception('Could not list playlists')
         return _json({'error': 'Could not load playlists. Please retry.'}, 503)

@@ -1,3 +1,6 @@
+from runtime_core import SharedJobs
+from web.catalog_service import Catalog, Search, InvalidOffset
+import sys
 import io
 import os
 import gc
@@ -1877,151 +1880,36 @@ async def _collection_results_page(q, col, offset, limit, mode, groups_only):
 
 _MASTER_SEARCH_TTL = 60
 _master_pages = LRU(32)
-_master_pending = {}
-
-
-async def _catalog_page(q, col, off, limit, mode, groups_only):
-    args = (q, col, off, limit, mode, groups_only)
-    if off != "0" or FILE_COLLECTIONS.get("master") is None:
-        return await _collection_results_page(*args)
-    # Cache only shared catalog data, never the user's role or the HTTP response.
-    key = (_SEARCH_CACHE_EPOCH, library_db._recent_generation, id(groups), *args)
-    cached = _master_pages.get(key)
-    if cached and cached[0] > time.monotonic():
-        return cached[1]
-    task = _master_pending.get(key)
-    if task is None:
-        async def run():
-            try:
-                page = await _collection_results_page(*args)
-                # The home feed only shares in-flight work. Recent data has its own cache.
-                if q and key[0] == _SEARCH_CACHE_EPOCH and sum(len(c.get("variants", ())) for c in page[0]) <= 300:
-                    _master_pages[key] = (time.monotonic() + _MASTER_SEARCH_TTL, page)
-                return page
-            finally:
-                _master_pending.pop(key, None)
-        task = asyncio.create_task(run())
-        _master_pending[key] = task
-        task.add_done_callback(lambda done: None if done.cancelled() else done.exception())
-    return await asyncio.shield(task)
+_catalog = Catalog(sys.modules[__name__], clock=lambda: time.monotonic())
+_catalog_page = _catalog.grouped
 
 
 @search_routes.get("/api/search")
 async def api_search(req):
-    role, tg_id = await get_user_role(req)
+    role, user = await get_user_role(req)
     if not role:
         return web.json_response({"error": "Unauthorized Access!"}, status=403, dumps=fast_json)
     if role == "admin" and req.query.get("fresh") == "1":
         _invalidate_search_caches()
-
-    q = req.query.get("q", "").strip()
-    off = req.query.get("offset", "0")
-    col = req.query.get("col", "all").lower()
-    mode = req.query.get("mode", DEFAULT_MEDIA_MODE).lower()
-    want_group = req.query.get("group", "") == "1" and col in ("all", "master")
-    gf = req.query.get("gf", "all").lower()
-    gf = {"ungroup": "single", "single": "single", "group": "group",
-          "quality": "quality", "series": "series"}.get(gf, "all") if want_group else "all"
-
-    if want_group and gf == 'single':
-        try:
-            file_offset = max(0, int(off))
-            docs, nxt = await _ordered_file_page(q, col, file_offset, MAX_WEB_RESULTS)
-            return fast_json_response({'results': _build_results_list(docs, mode),
-                                       'total': file_offset + len(docs) + (1 if nxt else 0),
-                                       'next_offset': nxt, 'is_admin': role == 'admin',
-                                       'is_recent': not bool(q)})
-        except ValueError:
-            return web.json_response({'error': 'Invalid file offset. Start the search again.'}, status=400, dumps=fast_json)
-        except Exception as exc:
-            logger.warning(f'ungrouped file search failed: {exc}')
-            return web.json_response({'error': 'File search is temporarily unavailable.'}, status=503, dumps=fast_json)
-
-    if want_group:
-        try:
-            cards, nxt = (await _catalog_page(q, col, off, MAX_WEB_RESULTS, mode, gf == 'group')
-                          if gf in ('all', 'group') else await _grouped_cursor_page(q, col, off, MAX_WEB_RESULTS, mode, gf))
-        except ValueError:
-            return web.json_response({"error": "Invalid or expired pagination cursor. Start the search again."}, status=400, dumps=fast_json)
-        except _GroupCursorLimitError:
-            return web.json_response({"error": "Too many results to continue. Please narrow your search."}, status=400, dumps=fast_json)
-        except _GroupCursorStorageError:
-            return web.json_response({"error": "Pagination is temporarily unavailable. Please try again."}, status=503, dumps=fast_json)
-        except Exception as exc:
-            logger.warning(f"group search failed: {exc}")
-            return web.json_response({"error": "Search is temporarily unavailable."}, status=503, dumps=fast_json)
-        return fast_json_response({
-            "results": cards, "total": len(cards) + (1 if nxt else 0), "next_offset": nxt,
-            "is_admin": role == "admin", "is_recent": not bool(q),
-        })
-
+    query = Search.parse(req.query, DEFAULT_MEDIA_MODE)
     try:
-        off = max(0, int(off))
+        page = await _catalog.page(query, user, role == "admin")
+    except InvalidOffset as exc:
+        status, message = 400, str(exc)
+    except ValueError:
+        status, message = 400, "Invalid or expired pagination cursor. Start the search again."
+    except _GroupCursorLimitError:
+        status, message = 400, "Too many results to continue. Please narrow your search."
+    except _GroupCursorStorageError:
+        status, message = 503, "Pagination is temporarily unavailable. Please try again."
     except Exception:
-        off = 0
-
-    lim = MAX_WEB_RESULTS
-
-    if not q:
-        recent_docs, recent_next_offset = await get_recent_files(lim, off, col, cache_first=True)
-        results_list = _build_results_list(recent_docs, mode)
-        has_more = bool(recent_next_offset)
-        return fast_json_response({
-            "results": await _finalize(results_list, want_group, gf, mode),
-            "total": off + len(results_list) + (1 if has_more else 0),
-            "next_offset": recent_next_offset,
-            "is_admin": role == "admin",
-            "is_recent": True,
-        })
-
-    cache_epoch = _SEARCH_CACHE_EPOCH
-    trend_key = (col, mode, q.lower(), lim)
-    if off == 0:
-        now_ts = time.time()
-        if trend_key in TRENDING_CACHE and TRENDING_CACHE[trend_key]["expiry"] > now_ts:
-            cached = TRENDING_CACHE[trend_key]
-
-            if _PREFETCH_NEXT_PAGE and cached["next_offset"]:
-                asyncio.create_task(bg_prefetch_worker(tg_id, q, col, mode, cached["next_offset"], lim))
-
-            return web.json_response({
-                "results": await _finalize(cached["results"], want_group, gf, mode),
-                "total": off + len(cached["results"]) + (1 if cached["next_offset"] else 0),
-                "next_offset": cached["next_offset"],
-                "is_admin": role == "admin"
-            }, dumps=fast_json)
-
-    current_cache_key = (tg_id, q, col, mode, off, lim)
-    all_m = []
-    next_offset = ""
-
-    if current_cache_key in PREFETCH_CACHE:
-        all_m, next_offset = PREFETCH_CACHE[current_cache_key]
-        del PREFETCH_CACHE[current_cache_key]
-
-    if not all_m:
-        all_m, next_offset = await _fetch_page(q, col, off, lim)
-
-    has_more = bool(next_offset)
-
-    if _PREFETCH_NEXT_PAGE and has_more:
-        asyncio.create_task(bg_prefetch_worker(tg_id, q, col, mode, next_offset, lim))
-
-    results_list = _build_results_list(all_m, mode)
-
-    if off == 0 and results_list and cache_epoch == _SEARCH_CACHE_EPOCH:
-        TRENDING_CACHE[trend_key] = {
-            "results": results_list,
-            "next_offset": next_offset,
-            "expiry": time.time() + TRENDING_CACHE_TTL
-        }
-
-    return fast_json_response({
-        "results": await _finalize(results_list, want_group, gf, mode),
-        "total": off + len(results_list) + (1 if has_more else 0),
-        "next_offset": next_offset,
-        "is_admin": role == "admin",
-    })
+        logger.exception("Catalog read failed for %s", query.kind)
+        status = 503
+        message = ("File search is temporarily unavailable." if query.kind == "single"
+                   else "Search is temporarily unavailable.")
+    else:
+        return fast_json_response(page)
+    return web.json_response({"error": message}, status=status, dumps=fast_json)
 
 
 _THUMB_RATE_WINDOW = 10.0
@@ -2272,7 +2160,8 @@ async def _wait_for_telegram(timeout: float = 6.0):
     return None
 
 
-_stream_jobs = {}
+_stream_jobs = SharedJobs()
+_reference_jobs = SharedJobs()
 _recent_inline = LRU(64)
 
 
@@ -2306,34 +2195,22 @@ async def _prepare_stream(client, fid, count_play):
 
 
 async def _tunnel_stream(fid: str, mode: str, *, resolve: bool = True) -> str:
-    if await _wait_for_telegram(6.0) is None:
-        raise RuntimeError("Telegram client is still connecting. Please retry in a few seconds.")
     if not isinstance(fid, str) or not fid:
         raise ValueError("Invalid file identifier")
-    client = temp.BOT
+    client = await _wait_for_telegram(6.0)
+    if client is None:
+        raise RuntimeError("Telegram client is still connecting. Please retry in a few seconds.")
     if resolve:
-        fid = await _stream_reference(fid)
-    key = (client, BIN_CHANNEL, fid)
-    # Reopening a normal inline stream must not extend its original expiry.
+        fid = await _reference_jobs.read((client, fid), lambda: _stream_reference(fid))
+    key = client, BIN_CHANNEL, fid
     reusable = resolve and mode == "inline"
-    if reusable:
-        cached = _recent_inline.get(key)
-        if cached and cached[0] > time.monotonic():
-            await db.track_video_play()
-            return cached[1]
-    task = _stream_jobs.get(key)
-    owner = task is None or task.done()
+    cached = _recent_inline.get(key) if reusable else None
+    if cached and cached[0] > time.monotonic():
+        await db.track_video_play()
+        return cached[1]
+
     count_play = mode in ("watch", "inline")
-    if owner:
-        task = asyncio.create_task(_prepare_stream(client, fid, count_play))
-        _stream_jobs[key] = task
-        def finished(done):
-            if _stream_jobs.get(key) is done:
-                _stream_jobs.pop(key, None)
-            if not done.cancelled():
-                done.exception()
-        task.add_done_callback(finished)
-    msg = await asyncio.shield(task)
+    msg, owner = await _stream_jobs.join(key, lambda: _prepare_stream(client, fid, count_play))
     if count_play and not owner:
         await db.track_video_play()
     inline = "&inline=1" if mode == "inline" else ""
@@ -2344,42 +2221,42 @@ async def _tunnel_stream(fid: str, mode: str, *, resolve: bool = True) -> str:
 
 
 @search_routes.get("/setup_stream")
-async def setup_stream(req):
-    role, _ = await get_user_role(req)
-    if not role:
-        return web.Response(text="❌ Unauthorized Access Denied!", status=403)
-    fid = req.query.get("file_id")
-    mode = req.query.get("mode", "watch")
-    if not fid:
-        return web.Response(text="❌ Missing file_id!", status=400)
-    try:
-        return web.HTTPFound(await _tunnel_stream(fid, mode))
-    except Exception as e:
-        logger.warning(f"setup_stream failed for {fid}: {e}")
-        msg = str(e) if "still connecting" in str(e).lower() else "Could not prepare stream. Please try again."
-        return web.Response(text=f"❌ {msg}", status=500)
-
-
 @search_routes.post("/setup_stream")
-async def setup_stream_post(req):
+async def setup_stream(req):
+    api = req.method == "POST"
+
+    def error(status, message):
+        if api:
+            return web.json_response({"error": message}, status=status, dumps=fast_json)
+        return web.Response(text=f"❌ {message}", status=status)
+
     role, _ = await get_user_role(req)
     if not role:
-        return web.json_response({"error": "Unauthorized Web Access!"}, status=403, dumps=fast_json)
-    try:
-        data = await req.json()
-        fid = data.get("file_id")
-        mode = data.get("mode", "watch")
-    except Exception:
-        fid = req.query.get("file_id")
-        mode = req.query.get("mode", "watch")
+        return error(403, "Unauthorized Web Access!" if api else "Unauthorized Access Denied!")
+    params = req.query
+    if api and req.can_read_body:
+        try:
+            payload = await req.json()
+        except (ValueError, UnicodeError):
+            payload = None
+        if isinstance(payload, dict):
+            params = payload
+    fid = params.get("file_id")
+    mode = params.get("mode", "watch")
     if not fid:
-        return web.json_response({"error": "Missing file_id!"}, status=400, dumps=fast_json)
+        return error(400, "Missing file_id!")
+    if not isinstance(fid, str) or not isinstance(mode, str):
+        return error(400, "Invalid stream parameters.")
     try:
-        return web.json_response({"url": await _tunnel_stream(fid, mode)}, dumps=fast_json)
-    except Exception as e:
-        logger.warning(f"setup_stream_post failed for {fid}: {e}")
-        msg = str(e) if "still connecting" in str(e).lower() else "Could not prepare stream. Please try again."
-        return web.json_response({"error": msg}, status=500, dumps=fast_json)
+        url = await _tunnel_stream(fid, mode)
+        if api:
+            return web.json_response({"url": url}, dumps=fast_json)
+        return web.HTTPFound(url)
+    except Exception as exc:
+        logger.warning("Stream setup failed: %s", type(exc).__name__)
+        if "still connecting" in str(exc).lower():
+            return error(500, "Bot is still connecting. Please try again.")
+        return error(500, "Could not prepare stream. Please try again.")
 
 
 def _invalidate_file_caches(fid):
@@ -3857,3 +3734,11 @@ async def miniapp_page(req):
                 .replace("__THEME_TOKENS__", THEME_TOKENS).replace("__MINI_SKIN__", MINI_SKIN)
                 .replace("__PLAYLIST_PICKER__", PLAYLIST_PICKER).replace("__PLAYER_UI__", PLAYER_UI))
     return web.Response(text=html_src, content_type="text/html", charset="utf-8")
+
+
+async def stop_backend_jobs():
+    """Drain detached readers before the Telegram and Mongo clients close."""
+    from web.utils.media_info import _INFLIGHT
+    await asyncio.gather(*(jobs.close() for jobs in (
+        _catalog.jobs, _stream_jobs, _reference_jobs, _INFLIGHT
+    )))

@@ -1,7 +1,9 @@
-import math, os, secrets, mimetypes, logging, gc, ctypes, asyncio, time
-from urllib.parse import quote, urlencode
+import os, logging, gc, ctypes, asyncio, time
+from contextlib import aclosing, contextmanager
+from web.transfer import ByteRange, transmit
+from urllib.parse import urlencode
 from aiohttp import web
-from web.utils.custom_dl import TGCustomYield, chunk_size, offset_fix
+from web.utils.custom_dl import TGCustomYield
 from web.utils.render_template import media_watch
 from web.utils.media_info import get_media_info
 from web.web_assets import get_auth, get_client_ip
@@ -60,28 +62,6 @@ async def watch_handler(request):
     except Exception as e:
         logger.error(f"Watch Error: {e}")
         return web.Response(status=500, text="Internal Server Error")
-
-
-def parse_range(header, file_size):
-    partial = bool(header)
-    try:
-        if header:
-            spec = header.replace("bytes=", "").split(",")[0].strip()
-            a, b = spec.split("-", 1)
-            if a == "":
-                first, last = max(file_size - int(b), 0), file_size - 1
-            else:
-                first = int(a)
-                last = int(b) if b else file_size - 1
-        else:
-            first, last = 0, file_size - 1
-    except Exception:
-        first, last, partial = 0, file_size - 1, False
-
-    last = min(last, file_size - 1)
-    if first < 0 or last < first:
-        return None
-    return first, last, last - first + 1, partial
 
 
 MAX_CONNS = max(1, int(os.environ.get("STREAM_MAX_CONNS", "30")))
@@ -154,116 +134,59 @@ async def download_handler(request):
     return await media_download(request, mid)
 
 
-async def media_download(request, message_id: int):
+@contextmanager
+def _reserve(ip, mid):
     global _ACTIVE_STREAMS
+    if _ACTIVE_STREAMS >= MAX_CONNS or _ACTIVE_BY_IP.get(ip, 0) >= MAX_CONNS_PER_IP:
+        yield False
+        return
+    counters = ((_ACTIVE_BY_IP, ip), (_ACTIVE_STREAM_MIDS, mid))
+    _ACTIVE_STREAMS += 1
+    for table, key in counters:
+        table[key] = table.get(key, 0) + 1
+    try:
+        _touch_stream(mid)
+        yield True
+    finally:
+        _ACTIVE_STREAMS -= 1
+        for table, key in counters:
+            if table[key] == 1:
+                del table[key]
+            else:
+                table[key] -= 1
+        _touch_stream(mid)
+        if not _ACTIVE_STREAMS:
+            _schedule_trim()
 
+
+async def media_download(request, message_id: int):
     try:
         info = await get_media_info(message_id)
         if not info:
             return web.Response(status=404, text="Media Not Supported or Not Found")
-
-        file_size = info.file_size
-        file_name = info.file_name
-        if not file_name:
-            file_name = (
-                f"video_{secrets.token_hex(3)}.mp4"
-                if info.is_video
-                else f"file_{secrets.token_hex(3)}.bin"
-            )
-
-        declared_type = (info.mime_type or "").split(";", 1)[0].strip().lower()
-        guessed_type = mimetypes.guess_type(file_name)[0]
-        mime_type = (guessed_type or ("video/mp4" if info.is_video else "application/octet-stream")) \
-            if declared_type in ("", "application/octet-stream", "binary/octet-stream") else declared_type
-
-        parsed = parse_range(request.headers.get('Range'), file_size)
-        if parsed is None:
-            return web.Response(
-                status=416,
-                body="416: Range Not Satisfiable",
-                headers={"Content-Range": f"bytes */{file_size}"}
-            )
-        fb, ub, req_len, is_partial = parsed
-
-        ncs    = chunk_size(req_len)
-        offset = offset_fix(fb, ncs)
-
-        first_cut = fb - offset
-        last_cut  = (ub % ncs) + 1
-        parts     = math.ceil((req_len + first_cut) / ncs)
-
-        enc_fn = quote(file_name)
-        disposition = "inline" if request.query.get("inline") == "1" and mime_type.startswith(("video/", "audio/")) else "attachment"
-        headers = {
-            "Content-Type":        mime_type,
-            "Content-Disposition": f'{disposition}; filename="{enc_fn}"; filename*=UTF-8\'\'{enc_fn}',
-            "Accept-Ranges":       "bytes",
-            "Cache-Control":       "private, no-store, no-transform" if request.match_info.route.resource.canonical in PUBLIC_MEDIA_ROUTES else "private, max-age=3600, no-transform",
-            "X-Content-Type-Options": "nosniff",
-            "Content-Length":      str(req_len),
-        }
-        if is_partial:
-            headers["Content-Range"] = f"bytes {fb}-{ub}/{file_size}"
-        status = 206 if is_partial else 200
-
-    except Exception as e:
-        logger.error(f"Stream Setup Error: {e}")
+        span = ByteRange.parse(request.headers.get("Range"), info.file_size)
+        if not span:
+            return web.Response(status=416, headers={"Content-Range": f"bytes */{info.file_size}"})
+        headers = span.headers(info, inline=request.query.get("inline") == "1",
+                               public=request.match_info.route.resource.canonical in PUBLIC_MEDIA_ROUTES)
+        response = web.StreamResponse(status=206 if span.partial else 200, headers=headers)
+    except Exception:
+        logger.exception("Stream setup failed")
         return web.Response(status=500, text="Server Error")
-
-    resp = web.StreamResponse(status=status, headers=headers)
 
     if request.method == "HEAD":
         _touch_stream(message_id)
-        await resp.prepare(request)
-        await resp.write_eof()
-        return resp
+        return response
 
-    client_ip = _client_ip(request)
-    if _ACTIVE_STREAMS >= MAX_CONNS or _ACTIVE_BY_IP.get(client_ip, 0) >= MAX_CONNS_PER_IP:
-        return web.Response(status=503, text="Server busy, please retry in a few seconds",
-                            headers={"Retry-After": "5"})
-
-    mid_int = int(message_id)
-    _ACTIVE_STREAMS += 1
-    _ACTIVE_BY_IP[client_ip] = _ACTIVE_BY_IP.get(client_ip, 0) + 1
-    _ACTIVE_STREAM_MIDS[mid_int] = _ACTIVE_STREAM_MIDS.get(mid_int, 0) + 1
-    _touch_stream(mid_int)
-    agen = None
-    sent_bytes = 0
-    try:
-        await resp.prepare(request)
-        agen = TGCustomYield().yield_file(
-            info.file_id_obj, offset, first_cut, last_cut, parts, ncs
-        )
-        async for chunk in agen:
-            sent_bytes += len(chunk)
-            await resp.write(chunk)
-        if sent_bytes < req_len:
-            raise RuntimeError(f"Incomplete stream for {message_id}: sent {sent_bytes} of {req_len} bytes")
-        await resp.write_eof()
-    except ConnectionError:
-        pass
-    except Exception as e:
-        logger.error(f"Stream Error (mid-body): {e!r}")
-        raise
-    finally:
-        _ACTIVE_STREAMS -= 1
-        rem_mid = _ACTIVE_STREAM_MIDS.get(mid_int, 1) - 1
-        if rem_mid > 0:
-            _ACTIVE_STREAM_MIDS[mid_int] = rem_mid
-        else:
-            _ACTIVE_STREAM_MIDS.pop(mid_int, None)
-        _touch_stream(mid_int)
-        rem_ip = _ACTIVE_BY_IP.get(client_ip, 1) - 1
-        if rem_ip > 0:
-            _ACTIVE_BY_IP[client_ip] = rem_ip
-        else:
-            _ACTIVE_BY_IP.pop(client_ip, None)
-        if agen is not None:
-            try:
-                await agen.aclose()
-            except Exception:
-                pass
-        if _ACTIVE_STREAMS == 0:
-            _schedule_trim()
-    return resp
+    with _reserve(_client_ip(request), int(message_id)) as acquired:
+        if not acquired:
+            return web.Response(status=503, text="Server busy, please retry in a few seconds",
+                                headers={"Retry-After": "5"})
+        try:
+            await response.prepare(request)
+            async with aclosing(TGCustomYield().yield_file(info.file_id_obj, *span.chunks())) as chunks:
+                await transmit(response, chunks, span.length)
+        except ConnectionError:
+            if request.transport is not None and not request.transport.is_closing():
+                raise
+    return response

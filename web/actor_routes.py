@@ -9,7 +9,7 @@ from web.web_assets import build_page, get_auth, fast_json, DIRECTORY_FILTER_CSS
 from web.search_api import catalog_image, actor_search_page, _invalidate_search_caches, _GroupCursorLimitError, _GroupCursorStorageError
 from web.library_components import SEARCH_PANEL_CSS, GROUP_CARD_CSS, GROUP_ENGINE_JS
 from web.catalog_search import catalog_page
-from web.catalog_page import catalog_response, render_catalog
+from web.catalog_page import directory_response, render_catalog
 
 actor_routes = web.RouteTableDef()
 
@@ -22,22 +22,8 @@ async def actors_directory_page(req):
 
 @actor_routes.get('/api/directory/search')
 async def api_directory_search(req):
-    role, tg_id = await get_auth(req)
-    if not role:
-        return web.json_response({"error": "Access denied."}, status=403, dumps=fast_json)
-
-    q = req.query.get("q", "").strip()
-    cat = req.query.get("cat", "all")
-    mode = req.query.get("mode", DEFAULT_CATALOG_MODE)
-    offset = req.query.get("offset", 0)
-
-    query = {}
-    if cat != "all": query["category"] = cat
-    if q:
-        safe_q = re.escape(q)
-        query["$or"] = [{field: {"$regex": safe_q, "$options": "i"}} for field in ("name", "tags")]
-
-    return await catalog_response(catalog_page(actors, query, offset), 'actor', mode, req.query.get("views") == "both")
+    role, _ = await get_auth(req)
+    return await directory_response(req, role, actors, 'actor', catalog_page)
 
 
 def _clean_link(v):
@@ -768,7 +754,7 @@ async def api_actor_search_handler(req):
         return web.json_response({"results": [], "next_offset": "", "is_admin": role == "admin"}, dumps=fast_json)
     if not ObjectId.is_valid(actor_id):
         return web.json_response({"error": "Invalid profile ID"}, status=400, dumps=fast_json)
-    actor = await actors.find_one({"_id": ObjectId(actor_id)})
+    actor = await actors.find_one({"_id": ObjectId(actor_id)}, {"tags": 1})
     if not actor:
         return web.json_response({"results": [], "next_offset": "", "is_admin": role == "admin"}, dumps=fast_json)
 

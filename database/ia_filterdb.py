@@ -17,29 +17,16 @@ from difflib import SequenceMatcher
 from struct import pack
 from bson.objectid import ObjectId
 from bson import BSON
-from pymongo import AsyncMongoClient, DeleteOne, InsertOne, ReturnDocument
+from database.connection import client, database as db
+from pymongo import DeleteOne, InsertOne, ReturnDocument
 from pymongo.errors import DuplicateKeyError, BulkWriteError
 from pyrogram.file_id import FileId
 from pyrogram.errors import FloodWait
-from info import DATABASE_URL, DATABASE_NAME, USE_CAPTION_FILTER, DELETE_CHANNEL
+from info import USE_CAPTION_FILTER, DELETE_CHANNEL
 from utils import temp
 from media_probe import should_probe_media, probe_telegram_file
 
 logger = logging.getLogger(__name__)
-
-client = AsyncMongoClient(
-    DATABASE_URL,
-    maxPoolSize=15,
-    minPoolSize=2,
-    maxIdleTimeMS=300000,
-    waitQueueTimeoutMS=10000,
-    serverSelectionTimeoutMS=5000,
-    connectTimeoutMS=10000,
-    socketTimeoutMS=20000,
-    retryWrites=True,
-    retryReads=True,
-)
-db = client[DATABASE_NAME]
 
 primary = db["Primary"]
 cloud   = db["Cloud"]

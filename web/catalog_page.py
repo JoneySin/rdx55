@@ -84,3 +84,16 @@ async def render_catalog(kind, collection, role):
     </main>
     <script>mountCatalog('{prefix}', '{DEFAULT_CATALOG_MODE}', {CATALOG_PAGE_SIZE}, {str(bool(more)).lower()})</script>'''
     return build_page(title + ' · RdxTv', body, '', title.lower(), role)
+
+
+async def directory_response(request, role, collection, kind, read_page):
+    from web.catalog_search import directory_filter
+    if not role:
+        return web.json_response({"error": "Access denied."}, status=403, dumps=fast_json)
+    params = request.query
+    query = directory_filter(params, kind, role)
+    read = read_page(collection, query, params.get("offset", 0))
+    if kind == "actor":
+        return await catalog_response(read, kind, params.get("mode", DEFAULT_CATALOG_MODE),
+                                      params.get("views") == "both")
+    return await catalog_response(read, kind)

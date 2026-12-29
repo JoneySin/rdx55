@@ -12,7 +12,7 @@ from web.web_assets import build_page, get_auth, fast_json
 from web.post_editor import build_post_editor, post_image_src
 from web.search_api import catalog_image
 from web.catalog_search import catalog_page
-from web.catalog_page import catalog_response, render_catalog
+from web.catalog_page import directory_response, render_catalog
 from web import search_api
 from web.grouping import group_type, order_series
 
@@ -447,28 +447,8 @@ async def posts_directory_page(req):
 
 @post_routes.get('/api/posts/search')
 async def api_posts_search(req):
-    role, tg_id = await get_auth(req)
-    if not role:
-        return web.json_response({"error": "Access denied."}, status=403, dumps=fast_json)
-    q = req.query.get("q", "").strip()
-    category = req.query.get("category", "All").strip()
-
-    offset = req.query.get("offset", 0)
-
-    query = {}
-    if q:
-        safe_q = re.escape(q)
-        query["$or"] = [{"title": {"$regex": safe_q, "$options": "i"}}, {"tags": {"$regex": safe_q, "$options": "i"}}]
-
-    if category == "__needs_details" and role == 'admin':
-        query["$and"] = [{"$or": [{"category": {"$in": ["", None, "Uncategorized"]}},
-                                  {"description": {"$in": ["", None]}}]}]
-    elif category == "Uncategorized":
-        query["category"] = {"$in": ["", None, "Uncategorized"]}
-    elif category and category != "All":
-        query["category"] = category
-
-    return await catalog_response(catalog_page(posts_col, query, offset), 'post')
+    role, _ = await get_auth(req)
+    return await directory_response(req, role, posts_col, 'post', catalog_page)
 
 
 @post_routes.get('/post/{id}')

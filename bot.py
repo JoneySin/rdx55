@@ -37,7 +37,9 @@ from pyrogram.errors import (
 )
 from pyrogram.handlers import MessageHandler, CallbackQueryHandler
 from pyrogram.storage import SQLiteStorage
-from web import web_app
+from pathlib import Path
+from runtime_core import cancel_tasks
+from web import create_app
 from web.search_api import start_group_scan, stop_group_scan
 from web.stream_routes import is_message_streaming, STREAM_IDLE_GRACE
 from info import (
@@ -88,6 +90,17 @@ async def ban_check_middleware(client, message):
                 await message.reply(ACCESS_DENIED)
             except Exception:
                 logger.warning("Could not send access-denied reply", exc_info=True)
+        raise StopPropagation
+
+
+async def ban_check_callback(client, query):
+    user = getattr(query.from_user, "id", None)
+    chat = getattr(getattr(query.message, "chat", None), "id", None)
+    if user in temp.BANNED_USERS or chat in temp.BANNED_CHATS:
+        try:
+            await query.answer("Access denied.", show_alert=True)
+        except Exception:
+            logger.warning("Cannot reply to banned user", exc_info=True)
         raise StopPropagation
 
 
@@ -219,7 +232,7 @@ class Bot(Client):
         if getattr(self, "_runner", None):
             return
         temp.START_TIME = time.time()
-        self._runner = web.AppRunner(web_app, access_log=None)
+        self._runner = web.AppRunner(create_app(), access_log=None)
         await self._runner.setup()
         await web.TCPSite(self._runner, "0.0.0.0", PORT).start()
         logger.info(f"🌐 Web Server & Mini App Stream Live on Port {PORT}")
@@ -293,166 +306,114 @@ class Bot(Client):
             finally:
                 self.plugins = configured_plugins
 
+    async def _load_policy(self):
+        users, chats = await db.get_banned()
+        temp.BANNED_USERS = set(map(int, users))
+        temp.BANNED_CHATS = set(map(int, chats))
+        if not getattr(self, "_policy_registered", False):
+            self.add_handler(MessageHandler(ban_check_middleware), group=-1)
+            self.add_handler(CallbackQueryHandler(ban_check_callback), group=-1)
+            self._policy_registered = True
+
+    async def _restore_settings(self):
+        for load in (load_send_all_setting, load_search_mode):
+            try:
+                await load()
+            except Exception:
+                logger.exception("Could not restore bot setting")
+
+    async def _announce(self, me):
+        now = datetime.now(ZoneInfo(TIME_ZONE))
+        message = (f"<b>Bot Restarted!</b>\n<blockquote>Date: {now:%d %B %Y}\n"
+                   f"Time: {now:%I:%M:%S %p}\nTimezone: {TIME_ZONE}</blockquote>")
+        restart = Path("restart.txt")
+        if restart.is_file():
+            try:
+                chat, mid = map(int, restart.read_text().split())
+                await self.edit_message_text(chat_id=chat, message_id=mid, text=message)
+            except Exception:
+                logger.exception("Failed to update restart message")
+            finally:
+                restart.unlink(missing_ok=True)
+
+        async def send(chat, text):
+            try:
+                try:
+                    await self.send_message(chat, text)
+                except FloodWait as wait:
+                    await asyncio.sleep(wait.value)
+                    await self.send_message(chat, text)
+            except Exception:
+                logger.warning("Startup notification failed", exc_info=True)
+
+        await asyncio.gather(*(send(admin, message) for admin in ADMINS))
+        if LOG_CHANNEL:
+            await send(LOG_CHANNEL, f"<b>{me.mention} ready · {TIME_ZONE}</b>")
+
+    async def _sync_library(self):
+        try:
+            await sync_master_collection()
+        except Exception:
+            logger.exception("Startup backfill failed")
+        if STARTUP_GROUP_SCAN and not self._stopped:
+            start_group_scan()
+
     async def start(self):
         self._stopped = False
-        try:
-            await init_secret()
-        except Exception as e:
-            logger.error(f"Stream secret load failed (will retry after DB sync): {e}")
-
+        self._shutdown_task = None
+        # Load access rules before connecting a client that can receive updates.
+        async with asyncio.TaskGroup() as startup:
+            indexes = startup.create_task(ensure_indexes())
+            startup.create_task(db._ensure_indexes())
+            startup.create_task(self._load_policy())
+            startup.create_task(self._restore_settings())
+        if indexes.result():
+            logger.warning("Database indexes unavailable: %s", indexes.result())
+        await init_secret()
         await self._start_web()
-
         await self._start_telegram()
-
-        # Telegram menu updates run separately so a temporary API failure or
-        # FloodWait cannot block database initialization or the web app.
         self._command_menu_task = asyncio.create_task(sync_command_menu(self))
-
-        failed_indexes = await ensure_indexes()
-        await db._ensure_indexes()
-        try:
-            await load_send_all_setting()
-        except Exception as e:
-            logger.warning(f"Could not load Send All setting: {e}; keeping default ON")
-        try:
-            await load_search_mode()
-        except Exception as e:
-            logger.warning(f"Could not load search mode: {e}; keeping default MASTER")
-        try:
-            await init_secret()
-        except Exception as e:
-            logger.error(f"Stream secret load failed: {e}")
-        if failed_indexes:
-            logger.warning("Database started with index errors: %s", ", ".join(failed_indexes))
-        else:
-            logger.info("Database startup checks complete")
-
-        try:
-            if await master_needs_backfill():
-                logger.info("🌟 Master is empty but source collections have files — starting one-time backfill")
-                async def _master_backfill():
-                    try:
-                        await sync_master_collection()
-                    except Exception:
-                        logger.exception("Startup Master backfill failed")
-                self._master_sync_task = asyncio.create_task(_master_backfill())
-        except Exception:
-            logger.exception("Could not schedule Master backfill")
-
-        try:
-            b_users, b_chats = await db.get_banned()
-            temp.BANNED_USERS = {int(x) for x in b_users}
-            temp.BANNED_CHATS = {int(x) for x in b_chats}
-            logger.info(f"✅ Loaded {len(temp.BANNED_USERS)} banned users and {len(temp.BANNED_CHATS)} banned chats")
-        except Exception as e:
-            logger.error(f"Error loading banned list: {e}")
-
-        async def ban_check_cb_middleware(client, query):
-            uid = query.from_user.id if query.from_user else None
-            cid = query.message.chat.id if getattr(query, "message", None) and query.message.chat else None
-            if (uid and int(uid) in temp.BANNED_USERS) or (cid and int(cid) in temp.BANNED_CHATS):
-                try:
-                    await query.answer("❌ Access denied.", show_alert=True)
-                except Exception:
-                    pass
-                raise StopPropagation
-
-        self.add_handler(MessageHandler(ban_check_middleware), group=-1)
-        self.add_handler(CallbackQueryHandler(ban_check_cb_middleware), group=-1)
-        logger.info("🛡️ Global Security Guard Activated")
-
-        local_tz = ZoneInfo(TIME_ZONE)
-
-        def build_status_msg():
-            now = datetime.now(local_tz)
-            return (
-                "🤖 <b>Bot Restarted!</b>\n\n"
-                "<blockquote>"
-                f"📅 <b>Date:</b> {now.strftime('%d %B %Y')}\n"
-                f"🕐 <b>Time:</b> {now.strftime('%I:%M:%S %p')}\n"
-                f"🌏 <b>Timezone:</b> {TIME_ZONE}"
-                "</blockquote>"
-            )
-
-        if os.path.exists("restart.txt"):
-            try:
-                with open("restart.txt", "r") as f:
-                    content = f.read().strip().split()
-                    if len(content) == 2:
-                        chat_id, msg_id = map(int, content)
-                        await self.edit_message_text(chat_id=chat_id, message_id=msg_id, text=build_status_msg())
-            except Exception as e:
-                logger.error(f"Restart message error: {e}")
-            finally:
-                try: os.remove("restart.txt")
-                except: pass
-
-        temp.BOT = self
+        self._delete_task = asyncio.create_task(auto_delete_worker(self))
         me = await self.get_me()
         temp.U_NAME = me.username
-
-        if STARTUP_GROUP_SCAN:
-            try:
-                if start_group_scan():
-                    logger.info("🗂️ Startup group scan scheduled in background")
-            except Exception as e:
-                logger.error(f"Could not schedule startup group scan: {e}")
-        else:
-            logger.info("🗂️ Startup group scan disabled (set STARTUP_GROUP_SCAN=true to enable)")
-
-        self._delete_task = asyncio.create_task(auto_delete_worker(self))
-        logger.info("⏳ Persistent Auto-Delete RAM Guard Activated")
-
-        startup_msg = build_status_msg()
-
-        async def _safe_send(admin_id):
-            try:
-                await self.send_message(admin_id, startup_msg)
-            except FloodWait as e:
-                await asyncio.sleep(e.value)
-                await self.send_message(admin_id, startup_msg)
-            except Exception:
-                pass
-
-        await asyncio.gather(*[_safe_send(aid) for aid in ADMINS])
-
-        if LOG_CHANNEL:
-            try:
-                await self.send_message(LOG_CHANNEL, f"<b>⚡ {me.mention} System Rebuilt & Synced Successfully on {TIME_ZONE}! 🚀</b>")
-            except Exception as e:
-                logger.warning(f"Failed to send log to LOG_CHANNEL: {e}")
-
-        logger.info(f"@{me.username} is Smoothly Operational!")
+        try:
+            backfill = await master_needs_backfill()
+        except Exception:
+            logger.exception("Backfill check failed")
+            backfill = False
+        if backfill:
+            self._master_sync_task = asyncio.create_task(self._sync_library())
+        elif STARTUP_GROUP_SCAN:
+            start_group_scan()
+        self._announcement_task = asyncio.create_task(self._announce(me))
+        logger.info("Telegram and HTTP services ready")
 
     async def stop(self, *args):
-        if getattr(self, "_stopped", False):
-            return
+        if getattr(self, "_shutdown_task", None) is None:
+            self._shutdown_task = asyncio.create_task(self._shutdown())
+        await asyncio.shield(self._shutdown_task)
+
+    async def _shutdown(self):
         self._stopped = True
-        logger.info("Initiating Graceful Shutdown Pipeline...")
         temp.BOT_READY = False
-
-        if getattr(self, '_runner', None):
-            await self._runner.cleanup()
-            self._runner = None
-            logger.info("✅ Web App Runner Cleaned Up")
-
-        await stop_group_scan()
-
-        if getattr(self, '_command_menu_task', None):
-            self._command_menu_task.cancel()
-            try: await self._command_menu_task
-            except asyncio.CancelledError: pass
-            self._command_menu_task = None
-
-        if getattr(self, '_delete_task', None):
-            self._delete_task.cancel()
-            try: await self._delete_task
-            except asyncio.CancelledError: pass
-            logger.info("✅ Auto-Delete Engine Flushed & Stopped")
-
-        if getattr(self, "is_connected", False):
-            await super().stop()
-        logger.info("System Halted Gracefully. All Memory Freed ✅")
+        try:
+            if self._runner:
+                await self._runner.cleanup()
+                self._runner = None
+        finally:
+            from web.search_api import stop_backend_jobs
+            await stop_backend_jobs()
+            names = ("_announcement_task", "_master_sync_task", "_delete_task", "_command_menu_task")
+            await cancel_tasks(*(getattr(self, key, None) for key in names))
+            for key in names:
+                setattr(self, key, None)
+            try:
+                await stop_group_scan()
+            finally:
+                if temp.BOT is self:
+                    temp.BOT = None
+                if getattr(self, "is_connected", False):
+                    await super().stop()
 
     async def iter_messages(self, chat_id: Union[int, str], limit: int, offset: int = 0) -> AsyncGenerator["types.Message", None]:
         current = offset
@@ -506,8 +467,8 @@ async def main():
         try:
             await bot.stop()
         finally:
-            # Both pools are shared for the process lifetime, including bot restarts.
-            await asyncio.gather(media_client.close(), db.client.close())
+            clients = {id(pool): pool for pool in (media_client, db.client)}
+            await asyncio.gather(*(pool.close() for pool in clients.values()))
 
 if __name__ == "__main__":
     try:

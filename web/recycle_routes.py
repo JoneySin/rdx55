@@ -6,6 +6,7 @@ import uuid
 from urllib.parse import quote
 
 from bson import BSON
+from web.catalog_search import recycle_window
 from aiohttp import web
 
 from database import ia_filterdb as recycle_db
@@ -606,8 +607,7 @@ async def _active_list(req, *, view):
                    _short_duration_query() if view == 'short' else None)
         if special:
             flt = {'$and': [flt, special]} if flt else special
-        offset = max(0, int(req.query.get('offset', 0)))
-        limit = max(1, min(int(req.query.get('limit', 24)), 100))
+        offset, limit = recycle_window(req.query)
         cursor = col.find(flt).sort('_id', -1).skip(offset).limit(limit)
         total, docs = await asyncio.gather(col.count_documents(flt), cursor.to_list(length=limit))
         items = []
@@ -787,8 +787,7 @@ async def api_recycle_list(req):
         return web.json_response({'error': 'Core Admin Authorization Required!'},
                                  status=403, dumps=fast_json)
     try:
-        offset = max(0, int(req.query.get('offset', 0)))
-        limit = max(1, min(int(req.query.get('limit', 24)), 100))
+        offset, limit = recycle_window(req.query)
     except (TypeError, ValueError):
         return web.json_response({'error': 'Invalid page.'}, status=400, dumps=fast_json)
     q = str(req.query.get('q', '') or '').strip()[:120]

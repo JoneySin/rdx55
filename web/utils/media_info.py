@@ -1,5 +1,4 @@
-import asyncio
-import logging
+from runtime_core import SharedJobs
 import time
 from collections import OrderedDict
 
@@ -8,12 +7,12 @@ from pyrogram.file_id import FileId
 from info import BIN_CHANNEL
 from utils import temp
 
-logger = logging.getLogger(__name__)
+
 
 _TTL = 300
 _MAX = 256
 _CACHE = OrderedDict()
-_INFLIGHT = {}
+_INFLIGHT = SharedJobs()
 
 
 class MediaInfo:
@@ -63,9 +62,4 @@ async def get_media_info(message_id):
         _CACHE.move_to_end(message_id)
         return hit[1]
 
-    task = _INFLIGHT.get(message_id)
-    if task is None:
-        task = asyncio.ensure_future(_fetch(message_id))
-        _INFLIGHT[message_id] = task
-        task.add_done_callback(lambda _t, _m=message_id: _INFLIGHT.pop(_m, None))
-    return await asyncio.shield(task)
+    return await _INFLIGHT.read(message_id, lambda: _fetch(message_id))
