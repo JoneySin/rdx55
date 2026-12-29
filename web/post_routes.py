@@ -287,13 +287,36 @@ async def edit_post_page(req):
     return build_page("Edit Post", body, "", "posts", role)
 
 
-async def process_multipart_post(req, action="publish"):
+async def _upload_post_images(post_data, pending_uploads):
+    cover_bytes = pending_uploads.get("cover_bytes")
+    if cover_bytes is not None:
+        with io.BytesIO(cover_bytes) as img_buf:
+            img_buf.name = "cover.jpg"
+            msg = await temp.BOT.send_photo(chat_id=MEDIA_STORAGE_CHANNEL, photo=img_buf)
+        if not msg or not msg.photo:
+            raise RuntimeError('Cover image upload failed. Please retry.')
+        tg_id = msg.photo.sizes[-1].file_id if hasattr(msg.photo, "sizes") and msg.photo.sizes else msg.photo.file_id
+        post_data["cover_image"] = f"TG_ID:{tg_id}"
+
+    for img_bytes in pending_uploads.get("screenshot_bytes", ()):
+        with io.BytesIO(img_bytes) as img_buf:
+            img_buf.name = f"ss_{int(time.time())}.jpg"
+            msg = await temp.BOT.send_photo(chat_id=MEDIA_STORAGE_CHANNEL, photo=img_buf)
+        if not msg or not msg.photo:
+            raise RuntimeError('Screenshot upload failed. Please retry.')
+        tg_id = msg.photo.sizes[-1].file_id if hasattr(msg.photo, "sizes") and msg.photo.sizes else msg.photo.file_id
+        post_data["screenshots"].append(f"TG_ID:{tg_id}")
+
+
+async def process_multipart_post(req, action="publish", *, pending_uploads=None):
     reader = await req.multipart()
     post_data = {"title": "", "description": "", "cover_image": "", "category": "Movies", "screenshots": [], "videos": [], "tags": []}
     if action == "publish": post_data["created_at"] = int(time.time())
 
     screenshot_urls_raw = ""
-    uploaded_screenshots = []
+    cover_uploaded = False
+    cover_bytes = None
+    screenshot_bytes = []
     temp_v_ids, temp_v_headings, temp_v_names = [], [], []
     post_id = None
 
@@ -314,33 +337,41 @@ async def process_multipart_post(req, action="publish"):
 
         elif p_name == 'cover_url':
             url = (await part.read()).decode().strip()
-            if url: post_data["cover_image"] = url
+            if url and not cover_uploaded: post_data["cover_image"] = url
         elif p_name == 'cover_file' and part.filename:
             img_bytes = await part.read()
             if not img_bytes:
                 raise ValueError('The selected cover image is empty.')
-            with io.BytesIO(img_bytes) as img_buf:
-                img_buf.name = "cover.jpg"
-                msg = await temp.BOT.send_photo(chat_id=MEDIA_STORAGE_CHANNEL, photo=img_buf)
-            if not msg or not msg.photo:
-                raise RuntimeError('Cover image upload failed. Please retry.')
-            tg_id = msg.photo.sizes[-1].file_id if hasattr(msg.photo, "sizes") and msg.photo.sizes else msg.photo.file_id
-            post_data["cover_image"] = f"TG_ID:{tg_id}"
+            cover_bytes = img_bytes
+            cover_uploaded = True
         elif p_name == 'screenshot_urls': screenshot_urls_raw = (await part.read()).decode().strip()
         elif p_name == 'screenshot_files' and part.filename:
             img_bytes = await part.read()
             if not img_bytes:
                 raise ValueError('A selected screenshot is empty.')
-            with io.BytesIO(img_bytes) as img_buf:
-                img_buf.name = f"ss_{int(time.time())}.jpg"
-                msg = await temp.BOT.send_photo(chat_id=MEDIA_STORAGE_CHANNEL, photo=img_buf)
-            if not msg or not msg.photo:
-                raise RuntimeError('Screenshot upload failed. Please retry.')
-            tg_id = msg.photo.sizes[-1].file_id if hasattr(msg.photo, "sizes") and msg.photo.sizes else msg.photo.file_id
-            uploaded_screenshots.append(f"TG_ID:{tg_id}")
+            screenshot_bytes.append(img_bytes)
+
+    category = post_data["category"]
+    if category and category not in POST_CATEGORIES:
+        raise ValueError('Choose a valid category.')
+    if action == 'publish' and not category:
+        raise ValueError('Choose a valid category.')
+
+    if not post_data["title"] or (action == 'publish' and not post_data["description"]):
+        raise ValueError('Title and description are required.')
+    if not (len(temp_v_ids) == len(temp_v_headings) == len(temp_v_names)):
+        raise ValueError('A selected video is incomplete. Check its episode and label.')
+    for vid, vheading, vname in zip(temp_v_ids, temp_v_headings, temp_v_names):
+        if not vid or not vname:
+            raise ValueError('Each selected video needs a file and button label.')
+        post_data["videos"].append({"file_id": vid, "heading": vheading or "Download Links", "custom_name": vname})
+
+    uploads = {"cover_bytes": cover_bytes, "screenshot_bytes": screenshot_bytes}
+    if pending_uploads is not None:
+        pending_uploads.update(uploads)
 
     tasks = []
-    if post_data["cover_image"] and "ibb.co" in post_data["cover_image"]:
+    if not cover_uploaded and post_data["cover_image"] and "ibb.co" in post_data["cover_image"]:
         tasks.append(convert_all_ibb_links([post_data["cover_image"]]))
 
     raw_urls = []
@@ -358,15 +389,8 @@ async def process_multipart_post(req, action="publish"):
         elif len(tasks) == 1 and not screenshot_urls_raw:
              if all_results[0]: post_data["cover_image"] = all_results[0][0]
 
-    post_data["screenshots"].extend(uploaded_screenshots)
-    if not post_data["title"] or (action == 'publish' and not post_data["description"]):
-        raise ValueError('Title and description are required.')
-    if not (len(temp_v_ids) == len(temp_v_headings) == len(temp_v_names)):
-        raise ValueError('A selected video is incomplete. Check its episode and label.')
-    for vid, vheading, vname in zip(temp_v_ids, temp_v_headings, temp_v_names):
-        if not vid or not vname:
-            raise ValueError('Each selected video needs a file and button label.')
-        post_data["videos"].append({"file_id": vid, "heading": vheading or "Download Links", "custom_name": vname})
+    if pending_uploads is None:
+        await _upload_post_images(post_data, uploads)
 
     return post_data, post_id
 
@@ -384,9 +408,13 @@ async def api_publish_post(req):
     role, _ = await get_auth(req)
     if role != 'admin': return web.json_response({"error": "Unauthorized"}, status=403, dumps=fast_json)
     try:
-        post_data, _ = await process_multipart_post(req, "publish")
+        pending = {}
+        post_data, _ = await process_multipart_post(req, "publish", pending_uploads=pending)
+        await _upload_post_images(post_data, pending)
         await posts_col.insert_one(post_data)
         return _post_result(req, '/posts?msg=Post+published+successfully!')
+    except ValueError as e:
+        return _post_result(req, '/admin/create_post', str(e), 400)
     except Exception as e:
         return _post_result(req, '/admin/create_post', str(e) or 'Could not publish the post.', 500)
 
@@ -399,31 +427,45 @@ async def api_update_post(req):
             return _post_result(req, '/dashboard', 'Unauthorized', 403)
         return web.HTTPFound('/dashboard')
     try:
-        post_data, post_id = await process_multipart_post(req, "update")
-        if not post_id: return _post_result(req, '/posts', 'Missing post ID.')
+        pending = {}
+        post_data, post_id = await process_multipart_post(req, "update", pending_uploads=pending)
+        if not post_id or not ObjectId.is_valid(post_id):
+            return _post_result(req, '/posts', 'Missing or invalid post ID.')
         oid = ObjectId(post_id)
         old_post = await posts_col.find_one({"_id": oid})
         if not old_post: return _post_result(req, '/posts', 'Post not found.', 404)
         if not old_post.get('source_group_id') and not post_data.get('description'):
             return _post_result(req, '/posts', 'Title and description are required.')
+        if not old_post.get('source_group_id') and not post_data.get('category'):
+            return _post_result(req, '/posts', 'Choose a valid category.')
+        await _upload_post_images(post_data, pending)
         if not post_data.get("cover_image") and old_post.get("cover_image"):
             post_data["cover_image"] = old_post["cover_image"]
         result = await posts_col.update_one({"_id": oid}, {"$set": post_data})
         if not result.matched_count:
             return _post_result(req, '/posts', 'Post not found.', 404)
         return _post_result(req, f'/post/{post_id}?msg=Post+updated+successfully!')
+    except ValueError as e:
+        return _post_result(req, '/posts', str(e), 400)
     except Exception as e:
         return _post_result(req, '/posts', str(e) or 'Could not update the post.', 500)
 
 @post_routes.post('/api/post/delete')
 async def api_delete_post(req):
     role, _ = await get_auth(req)
-    if role != 'admin': return web.json_response({"success": False})
+    if role != 'admin':
+        return web.json_response({"success": False, "error": "Unauthorized"}, status=403, dumps=fast_json)
     try:
         data = await req.json()
-        await posts_col.delete_one({"_id": ObjectId(data.get('post_id'))})
-        return web.json_response({"success": True})
-    except: return web.json_response({"success": False})
+        post_id = data.get('post_id') if isinstance(data, dict) else None
+        if not isinstance(post_id, str) or not ObjectId.is_valid(post_id):
+            return web.json_response({"success": False, "error": "Invalid post ID"}, status=400, dumps=fast_json)
+        result = await posts_col.delete_one({"_id": ObjectId(post_id)})
+        if not result.deleted_count:
+            return web.json_response({"success": False, "error": "Post not found"}, status=404, dumps=fast_json)
+        return web.json_response({"success": True}, dumps=fast_json)
+    except Exception:
+        return web.json_response({"success": False, "error": "Could not delete post"}, status=500, dumps=fast_json)
 
 @post_routes.get('/api/post/photo')
 async def get_post_photo(req):
@@ -620,7 +662,11 @@ async def posts_directory_page(req):
     }});
     </script>'''
 
-    return build_page("Posts Catalog", f'<div class="main" style="padding-top:20px; max-width:1100px; margin:0 auto; padding-left:20px; padding-right:20px;">{search_ui}{initial_grid}{js_logic}</div>', "", "posts", role)
+    flash = (
+        (f'<div class="err-box" role="alert">{html.escape(req.query["err"])}</div>' if req.query.get('err') else '')
+        + (f'<div class="success-box" role="status">{html.escape(req.query["msg"])}</div>' if req.query.get('msg') else '')
+    )
+    return build_page("Posts Catalog", f'<div class="main" style="padding-top:20px; max-width:1100px; margin:0 auto; padding-left:20px; padding-right:20px;">{flash}{search_ui}{initial_grid}{js_logic}</div>', "", "posts", role)
 
 @post_routes.get('/api/posts/search')
 async def api_posts_search(req):
@@ -733,6 +779,10 @@ async def single_post_display(req):
         </script>
     ''' if role == 'admin' else ""
 
+    post_flash = (
+        (f'<div class="err-box" role="alert">{html.escape(req.query["err"])}</div>' if req.query.get('err') else '')
+        + (f'<div class="success-box" role="status">{html.escape(req.query["msg"])}</div>' if req.query.get('msg') else '')
+    )
     page_body = f'''
     <style>
     .post-page{{max-width:1100px;margin:auto;padding:8px clamp(12px,3vw,24px) 60px;color:var(--text);overflow-wrap:anywhere}}
@@ -769,6 +819,7 @@ async def single_post_display(req):
     @media(min-width:820px){{.post-hero:has(.post-art:not([hidden])){{display:grid;grid-template-columns:58% 1fr;align-items:center}}}}
     </style>
     <main class="post-page">
+        {post_flash}
         <nav class="post-tools" aria-label="Post actions">
             <a href="/posts" aria-label="Back to posts" title="Back to posts" onclick="return backToPosts(event)">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>

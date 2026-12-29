@@ -136,11 +136,12 @@ async def media_watch(message_id, query="", *, public=False):
                     .replace("__BRAND_MARKUP__", BRAND_MARKUP)
                     .replace("__FAVICON_LINKS__", FAVICON_LINKS)
                     .replace("__PLAYER_CSS__", PLAYER_CSS)
-                    .replace("__PLAYER_CARD__", card_html)
                     .replace("__PLAYER_JS__", PLAYER_JS)
-                    .replace("__WATCH_CONFIG__", config_json))
+                    .replace("__WATCH_CONFIG__", config_json)
+                    .replace("__PLAYER_CARD__", card_html))
 
-        return f'<body style="background:#000;color:#fff;display:flex;align-items:center;justify-content:center;height:100vh;font-family:\'DM Sans\',sans-serif;"><div style="text-align:center;background:#141414;padding:40px;border-radius:12px;border:1px solid rgba(255,255,255,.08);"><h2>⚠️ Unsupported File</h2><br><a href="{src}" style="background:#e50914;color:#fff;padding:12px 24px;border-radius:6px;text-decoration:none;font-weight:bold;">Download Direct</a></div></body>'
+        safe_src = html.escape(src, quote=True)
+        return f'<body style="background:#000;color:#fff;display:flex;align-items:center;justify-content:center;height:100vh;font-family:\'DM Sans\',sans-serif;"><div style="text-align:center;background:#141414;padding:40px;border-radius:12px;border:1px solid rgba(255,255,255,.08);"><h2>⚠️ Unsupported File</h2><br><a href="{safe_src}" style="background:#e50914;color:#fff;padding:12px 24px;border-radius:6px;text-decoration:none;font-weight:bold;">Download Direct</a></div></body>'
 
     except Exception as e:
         logger.error(f"Watch Error: {e}")

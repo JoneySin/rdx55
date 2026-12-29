@@ -215,8 +215,8 @@ async def start(client, message):
         if not await db.get_chat(message.chat.id):
             total = await client.get_chat_members_count(message.chat.id)
             await client.send_message(LOG_CHANNEL, script.NEW_GROUP_TXT.format(
-                message.chat.title, message.chat.id,
-                f"@{message.chat.username or 'Private'}", total
+                html.escape(str(message.chat.title or ""), quote=False), message.chat.id,
+                f"@{message.chat.username}" if message.chat.username else "Private", total
             ))
             await db.add_chat(message.chat.id, message.chat.title)
         return await message.reply(
@@ -573,7 +573,7 @@ async def stats(_, message):
         await msg.edit(stats_text, reply_markup=ui_keyboard(buttons))
 
     except Exception as ex:
-        await msg.edit(f"❌ **System Error during Stats generation:**\n\n<code>{ex}</code>\n\n_Please check your script.py placeholders._")
+        await msg.edit(f"❌ **System Error during Stats generation:**\n\n<code>{html.escape(str(ex), quote=False)}</code>\n\n_Please check your script.py placeholders._")
 
 
 # Confirmations are intentionally process-local: a restart invalidates them safely.
@@ -758,15 +758,19 @@ async def link_generator(client, message):
             ],
             [ui_button("❌ CLOSE ❌", callback_data=f"close_{message.from_user.id}")]
         ]
-        coros = [
-            msg.edit_text(
-                f"<b>Public link</b> · Anyone with this link can watch or download this file.\n⏳ <b>Valid for:</b> <code>{valid_txt}</code>",
-                reply_markup=ui_keyboard(btn)
-            )
-        ]
         if ttl is not None:
-            coros.append(db.add_to_delete_queue(BIN_CHANNEL, copied.id, ttl))
-        await asyncio.gather(*coros)
+            try:
+                await db.add_to_delete_queue(BIN_CHANNEL, copied.id, ttl)
+            except Exception:
+                try:
+                    await client.delete_messages(BIN_CHANNEL, copied.id)
+                except Exception:
+                    pass
+                raise
+        await msg.edit_text(
+            f"<b>Public link</b> · Anyone with this link can watch or download this file.\n⏳ <b>Valid for:</b> <code>{valid_txt}</code>",
+            reply_markup=ui_keyboard(btn)
+        )
     except Exception as e:
         logger.warning("Public link creation failed: %s", type(e).__name__)
         await msg.edit_text("Could not create the public link. Please try again.")

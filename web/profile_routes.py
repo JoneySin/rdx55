@@ -1,9 +1,13 @@
 import html
+import logging
+from urllib.parse import urlencode
 
 from aiohttp import web
+from utils import temp
 from web.web_assets import build_page, get_auth
 from database.users_chats_db import web_db, hash_password, _password_work
 
+logger = logging.getLogger(__name__)
 profile_routes = web.RouteTableDef()
 
 _PROFILE_CSS = """<style>
@@ -97,7 +101,7 @@ async def api_update_profile(req):
     if not role: return web.HTTPFound('/login')
 
     d = await req.post()
-    new_email = d.get('new_email', '').strip()
+    new_email = d.get('new_email', '').strip().lower()
     new_pass = d.get('new_pass') or ''
 
     if not new_email: return web.HTTPFound('/profile?err=Email cannot be empty!')
@@ -111,6 +115,15 @@ async def api_update_profile(req):
 
     try:
         await web_db.col.update_one({"tg_id": tg_id}, {"$set": update_data})
-        return web.HTTPFound('/profile?msg=Profile updated successfully!')
-    except Exception as e:
-        return web.HTTPFound(f'/profile?err=Update failed: {str(e)}')
+        if new_pass:
+            for k in [k for k, v in temp.USER_SESSIONS.items() if v.get('tg_id') == tg_id]:
+                temp.USER_SESSIONS.pop(k, None)
+            try:
+                await web_db.delete_user_sessions(tg_id)
+            except Exception:
+                pass
+            return web.HTTPFound('/login?' + urlencode({'msg': 'Password updated successfully! Please login.'}))
+        return web.HTTPFound('/profile?' + urlencode({'msg': 'Profile updated successfully!'}))
+    except Exception:
+        logger.exception("Profile update failed for tg_id=%s", tg_id)
+        return web.HTTPFound('/profile?' + urlencode({'err': 'Update failed. Please try again.'}))

@@ -774,8 +774,10 @@ async def api_recycle_active_execute(req):
                 if await col.find_one({'_id': fid}, {'_id': 1}):
                     failed += 1  # A changed, failed or newly added source remains.
                     break
-        for name in recycle_db.FILE_COLLECTIONS:
-            search_api.thumb_cache.pop(f'{name}:{fid}', None)
+        prefixes = [f'{name}:{fid}' for name in recycle_db.FILE_COLLECTIONS]
+        for key in list(search_api.thumb_cache.keys()):
+            if any(key == prefix or key.startswith(prefix + ':') for prefix in prefixes):
+                search_api.thumb_cache.pop(key, None)
         search_api._invalidate_search_caches()
         if failed:
             return web.json_response({'error': 'Some copies or group cleanup could not be completed. Check the library and bin before retrying.', 'moved': moved}, status=409, dumps=fast_json)

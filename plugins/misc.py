@@ -16,8 +16,13 @@ async def restart_bot(c, m):
     with open('restart.txt', 'w') as f:
         f.write(f"{m.chat.id} {msg.id}")
 
+    try:
+        await c.stop()
+    except Exception:
+        pass
+    bot_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "bot.py"))
     gc.collect()
-    os.execl(sys.executable, sys.executable, "bot.py")
+    os.execl(sys.executable, sys.executable, bot_path)
 
 
 def get_media_file_id(msg):

@@ -1246,7 +1246,7 @@ async def _send_permanent_delete_backup(doc):
 
 
 async def _move_to_recycle(source_col, docs, deleted_by=None, group_snapshot=None,
-                           group_snapshots=None):
+                           group_snapshots=None, out_bin_ids=None):
     """Save new bin entries without ever overwriting an earlier deleted version."""
     if not docs:
         return []
@@ -1270,6 +1270,8 @@ async def _move_to_recycle(source_col, docs, deleted_by=None, group_snapshot=Non
         return []
     try:
         await recycle_bin.insert_many(payloads, ordered=False)
+        if out_bin_ids is not None:
+            out_bin_ids.extend(p["_id"] for p in payloads)
         return [p["original"]["_id"] for p in payloads]
     except Exception as e:
         # An unordered batch may have partly succeeded, including on timeout.
@@ -1278,6 +1280,8 @@ async def _move_to_recycle(source_col, docs, deleted_by=None, group_snapshot=Non
         try:
             stored = {doc["_id"] async for doc in recycle_bin.find(
                 {"_id": {"$in": [p["_id"] for p in payloads]}}, {"_id": 1})}
+            if out_bin_ids is not None:
+                out_bin_ids.extend(p["_id"] for p in payloads if p["_id"] in stored)
             return [p["original"]["_id"] for p in payloads if p["_id"] in stored]
         except Exception:
             logger.exception("Could not verify Recycle Bin batch; no source files will be removed")
@@ -1465,16 +1469,19 @@ async def hide_from_master(file_id, deleted_by=None, *, expected_doc=None):
         if not original:
             return False
         group_snapshot = await groups.find_one({"file_ids": file_id})
+        bin_ids = []
         saved = await _move_to_recycle("master", [original], deleted_by,
-                                       group_snapshot=group_snapshot)
+                                       group_snapshot=group_snapshot, out_bin_ids=bin_ids)
         if not saved:
             return False
-        await propagate_file_fields(file_id, set_fields={"master_hidden": True},
-                                    skip_collections=["master"], strict=True)
         if mcol is not None and master_doc is not None:
             result = await mcol.delete_one({"_id": file_id, "$expr": {"$eq": ["$$ROOT", {"$literal": master_doc}]}})
             if not result.deleted_count:
+                if bin_ids:
+                    await recycle_bin.delete_many({"_id": {"$in": bin_ids}})
                 return False
+        await propagate_file_fields(file_id, set_fields={"master_hidden": True},
+                                    skip_collections=["master"], strict=True)
         return True
     except Exception as e:
         logger.error(f"hide_from_master error: {e}")
@@ -2109,7 +2116,7 @@ async def group_tag_gids(raw_query, regex=None, limit=400):
         return _done(out)
     except Exception as e:
         logger.warning(f"group_tag_gids failed: {e}")
-        return _done([])
+        return []
 
 
 async def group_tag_or_clause(raw_query, regex=None):
@@ -2245,9 +2252,12 @@ async def get_files_by_ids(ids):
         for name, found_ids in copies:
             for fid in found_ids:
                 presence.setdefault(fid, set()).add(name)
+        source_names = set(source_file_collections())
         for d in out:
             copies = set(presence.get(d["_id"], ()))
-            copies.add(d.get("source_col") or "primary")
+            src = d.get("source_col")
+            if src in source_names:
+                copies.add(src)
             d["copies"] = sorted(copies)
     return out
 

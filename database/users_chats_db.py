@@ -7,6 +7,7 @@ import time
 import weakref
 from datetime import datetime, timedelta, timezone
 from pymongo import ReturnDocument
+from pymongo.errors import DuplicateKeyError
 from zoneinfo import ZoneInfo
 from pymongo import AsyncMongoClient
 from info import (DATABASE_URL, DATABASE_NAME, FILE_CAPTION,
@@ -71,6 +72,7 @@ class WebAuthDB:
         self.sessions = db["web_sessions"]
 
     async def create_user(self, tg_id, email, password):
+        email = email.strip().lower() if isinstance(email, str) else email
         if await self.col.find_one({"$or": [{"tg_id": tg_id}, {"email": email}]}, {"_id": 1}):
             return False, "Telegram ID or Email already registered!"
 
@@ -80,13 +82,21 @@ class WebAuthDB:
             "password": await _password_work(hash_password, password),
             "joined_date": get_local_now()
         }
-        await self.col.insert_one(user_data)
+        try:
+            await self.col.insert_one(user_data)
+        except DuplicateKeyError:
+            return False, "Telegram ID or Email already registered!"
         return True, "Account Created Successfully!"
 
     async def verify_login(self, email, password):
         if not isinstance(email, str) or not isinstance(password, str):
             return None
-        user = await self.col.find_one({"email": email})
+        norm = email.strip().lower()
+        user = await self.col.find_one({"email": norm})
+        matched_email = norm
+        if not user and email != norm:
+            user = await self.col.find_one({"email": email})
+            matched_email = email
         if not user or not await _password_work(verify_password, password, user.get("password")):
             return None
         old_hash = user["password"]
@@ -96,7 +106,7 @@ class WebAuthDB:
                 {"_id": user["_id"], "password": old_hash}, {"$set": {"password": new_hash}}
             )
             if not result.matched_count:
-                user = await self.col.find_one({"_id": user["_id"], "email": email})
+                user = await self.col.find_one({"_id": user["_id"], "email": matched_email})
                 if not user or not await _password_work(verify_password, password, user.get("password")):
                     return None
             else:

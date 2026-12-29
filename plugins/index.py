@@ -355,10 +355,10 @@ async def auto_index(bot, message):
 
     buttons = [
         [
-            ui_button('⚡ START INDEXING (Skip 0)', callback_data=f'index#yes#{chat_id}#{last_msg_id}#0')
+            ui_button('⚡ START INDEXING (Skip 0)', callback_data=f'index#yes#{chat.id}#{last_msg_id}#0')
         ],
         [
-            ui_button('📝 CUSTOM SKIP', callback_data=f'index#ask_skip#{chat_id}#{last_msg_id}')
+            ui_button('📝 CUSTOM SKIP', callback_data=f'index#ask_skip#{chat.id}#{last_msg_id}')
         ],
         [
             ui_button('❌ CANCEL', callback_data='close_data')

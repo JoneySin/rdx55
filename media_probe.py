@@ -202,8 +202,11 @@ def parse_mp4_tail(tail):
         idx = 0
         while True:
             i = tail.find(b"moov", idx)
-            if i < 4:
+            if i == -1:
                 return (0, 0, None)
+            if i < 4:
+                idx = i + 4
+                continue
             size = int.from_bytes(tail[i - 4:i], "big")
             if size == 1:
                 if i + 12 > end:
@@ -303,7 +306,7 @@ def _walk_ebml(buf, pos, end, st, depth=0):
         size, ln2 = r
         pos += ln2
         elem_end = end if size < 0 else min(pos + size, end)
-        if size >= 0 and elem_end <= pos:
+        if size > 0 and elem_end <= pos:
             return
         if eid in _MASTER_IDS and size != 0:
             if eid == _VIDEO:
@@ -317,7 +320,7 @@ def _walk_ebml(buf, pos, end, st, depth=0):
                 _walk_ebml(buf, pos, elem_end, st, depth + 1)
                 st["in_video"] = in_video
                 st["video_done"] = True
-                if st.get("dur") is not None:
+                if st.get("dur") is not None and st.get("scale") is not None:
                     st["done"] = True
                     return
             else:
@@ -348,7 +351,7 @@ def _ebml_leaf(eid, buf, start, end, st, in_video):
             st["scale"] = _ebml_uint(buf[start:end]) or 1000000
     except Exception:
         pass
-    if st.get("video_done") and st.get("dur") is not None:
+    if st.get("video_done") and st.get("dur") is not None and st.get("scale") is not None:
         st["done"] = True
 
 
@@ -378,7 +381,7 @@ def parse_mkv(data):
             pos += ln2
             if eid == _SEGMENT:
                 seg_end = end if size < 0 else min(pos + size, end)
-                st = {"scale": 1000000, "dur": None}
+                st = {"scale": None, "dur": None}
                 _walk_ebml(data, pos, seg_end, st)
                 dw, dh = st.get("dw", 0), st.get("dh", 0)
                 if dw and dh:

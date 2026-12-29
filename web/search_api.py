@@ -2102,7 +2102,8 @@ def _switch_quality(doc):
     return height if height > 0 else 10 ** 9, label
 
 
-def _series_episodes(rows, member_docs, current_id):
+def _series_episodes(rows, member_docs, current_id, quality_labels=None):
+    quality_labels = quality_labels or {}
     buckets, order = {}, []
     for row in rows:
         member = row["file_id"]
@@ -2118,6 +2119,7 @@ def _series_episodes(rows, member_docs, current_id):
         if row.get("episode_label") and not bucket["label"]:
             bucket["label"] = str(row["episode_label"])
         height, quality = _switch_quality(doc)
+        quality = quality_labels.get(member) or quality
         bucket["items"].append((height, str(doc.get("file_name") or "").lower(), member, quality))
 
     episodes = []
@@ -2158,6 +2160,7 @@ async def _switches_for(fid, *, admin=False):
         return None
 
     gtype = group_type(group)
+    quality_labels = _quality_labels(group)
     group_info = {"id": str(group["_id"]), "num": str(group.get("num") or group["_id"]),
                   "name": _display_group_name(group, member_docs.values()), "type": gtype, "count": len(live)}
 
@@ -2166,7 +2169,7 @@ async def _switches_for(fid, *, admin=False):
             group_info["episode_meta"] = _episode_cards(group)
         ordered = order_series([{"file_id": member, "name": str(member_docs[member].get("file_name") or "")}
                                 for member in live], group)
-        episodes, current_episode, total = _series_episodes(ordered, member_docs, fid)
+        episodes, current_episode, total = _series_episodes(ordered, member_docs, fid, quality_labels=quality_labels)
         group_info.update({"episode_count": total, "truncated": total > SWITCH_EPISODE_LIMIT})
         return {"group": group_info, "episodes": episodes, "current_episode": current_episode}
 
@@ -2174,6 +2177,7 @@ async def _switches_for(fid, *, admin=False):
     for member in live:
         member_doc = member_docs[member]
         height, quality = _switch_quality(member_doc)
+        quality = quality_labels.get(member) or quality
         variants.append((height, str(member_doc.get("file_name") or "").lower(), member, quality))
     variants.sort(key=lambda row: (row[0], row[1]))
     items = [_switch_item(member, member_docs[member], quality) for _, _, member, quality in variants]
@@ -2183,6 +2187,7 @@ async def _switches_for(fid, *, admin=False):
         items = items[:SWITCH_ITEM_LIMIT]
         if fid not in {item["file_id"] for item in items}:
             height, quality = _switch_quality(member_docs[fid])
+            quality = quality_labels.get(fid) or quality
             items[-1] = _switch_item(fid, member_docs[fid], quality)
     for item in items:
         item["current"] = item["file_id"] == fid
@@ -3583,8 +3588,14 @@ async def api_group_merge(req):
         if src.get("excluded"):
             add["excluded"] = {"$each": src["excluded"]}
         updates = {"updated_at": int(time.time()), "scanned_at": 0}
-        if src.get("quality_labels"):
-            updates.update(_quality_updates({"quality_labels": src["quality_labels"]}, src["file_ids"], tgt))
+        if src.get("quality_labels") or tgt.get("quality_labels"):
+            tgt_q = _quality_labels(tgt)
+            src_members = set(src.get("file_ids") or [])
+            for fid, label in _quality_labels(src).items():
+                if fid in src_members and fid not in tgt_q:
+                    tgt_q[fid] = label
+            if tgt_q:
+                updates["quality_labels"] = [{"id": fid, "label": label} for fid, label in tgt_q.items()]
         if group_type(tgt) == "series":
             if tgt.get("episode_order") or src.get("episode_order"):
                 def complete_order(group):
@@ -3617,6 +3628,7 @@ async def api_group_merge(req):
 
 
 @search_routes.post("/api/group/upload_thumb")
+@_serialize_group_writes
 async def api_group_upload_thumb(req):
     role, _ = await get_user_role(req)
     if role != "admin":
@@ -3637,11 +3649,11 @@ async def api_group_upload_thumb(req):
         if not gid or not image_bytes:
             return web.json_response({"error": "Missing required assets!"}, status=400, dumps=fast_json)
         group = await groups.find_one({"_id": gid})
+        if not group:
+            return web.json_response({"error": "Group not found."}, status=404, dumps=fast_json)
         if episode is not None and (not episode or group_type(group) != "series" or not any(
                 row["episode_detected_label"] == episode for row in await _episode_rows(group))):
             return _target_changed_response()
-        if not group:
-            return web.json_response({"error": "Group not found."}, status=404, dumps=fast_json)
 
         with io.BytesIO(image_bytes) as buf:
             buf.name = "group_poster.jpg"
@@ -3662,7 +3674,7 @@ async def api_group_upload_thumb(req):
             fields = {"episode_meta": _with_episode_meta(group, meta)}
             cache_key += f":ep:{episode}"
         fields["updated_at"] = int(time.time())
-        result = await groups.update_one(_preview_write_filter(group, bool(episode)), {"$set": fields})
+        result = await groups.update_one(_preview_write_filter(group, True), {"$set": fields})
         if not result.matched_count:
             return _target_changed_response()
         thumb_cache.pop(cache_key, None)

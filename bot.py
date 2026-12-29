@@ -122,6 +122,7 @@ async def process_expired_delete_tasks(bot):
             logger.error(f"auto_delete giving up on {chat_id}/{message_id}: {tg_err}")
 
         await db.remove_from_delete_queue(chat_id, message_id)
+        temp.PM_FILES.pop(message_id, None)
 
 
 async def auto_delete_worker(bot):
@@ -409,8 +410,11 @@ class Bot(Client):
             try:
                 await self.send_message(admin_id, startup_msg)
             except FloodWait as e:
-                await asyncio.sleep(e.value)
-                await self.send_message(admin_id, startup_msg)
+                try:
+                    await asyncio.sleep(e.value)
+                    await self.send_message(admin_id, startup_msg)
+                except Exception:
+                    pass
             except Exception:
                 pass
 
@@ -425,6 +429,13 @@ class Bot(Client):
         logger.info(f"@{me.username} is Smoothly Operational!")
 
     async def stop(self, *args):
+        stop_task = getattr(self, "_stop_task", None)
+        if stop_task is None:
+            stop_task = asyncio.create_task(self._shutdown())
+            self._stop_task = stop_task
+        await asyncio.shield(stop_task)
+
+    async def _shutdown(self):
         if getattr(self, "_stopped", False):
             return
         self._stopped = True
@@ -437,6 +448,14 @@ class Bot(Client):
             logger.info("✅ Web App Runner Cleaned Up")
 
         await stop_group_scan()
+
+        if getattr(self, '_master_sync_task', None):
+            self._master_sync_task.cancel()
+            try:
+                await self._master_sync_task
+            except (asyncio.CancelledError, Exception):
+                pass
+            self._master_sync_task = None
 
         if getattr(self, '_command_menu_task', None):
             self._command_menu_task.cancel()

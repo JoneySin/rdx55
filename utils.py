@@ -74,10 +74,10 @@ async def get_settings(group_id):
     return data
 
 async def save_group_settings(group_id, key, value):
-    data = await get_settings(group_id)
+    data = dict(await get_settings(group_id))
     data[key] = value
-    _settings_cache[group_id] = (data, time.time())
     await db.update_settings(group_id, data)
+    _settings_cache[group_id] = (data, time.time())
 
 def get_size(size):
     units = ["Bytes", "KB", "MB", "GB", "TB"]

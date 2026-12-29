@@ -316,9 +316,12 @@ function showErr(type,extra=''){
 }
 
 function thumbErr(id){
-  let b=Q1('#pb-'+id);if(!b||b.querySelector('.te'))return;
+  let b=document.getElementById('pb-'+id);if(!b||b.querySelector('.te'))return;
   let overlay=document.createElement('div');overlay.className='te';
-  overlay.innerHTML=`<span>Could not load thumbnail</span><button class="rb" onclick="event.stopPropagation();retryThumb('${id}')">🔄 Retry</button>`;
+  let label=document.createElement('span');label.textContent='Could not load thumbnail';
+  let btn=document.createElement('button');btn.type='button';btn.className='rb';btn.textContent='🔄 Retry';
+  btn.addEventListener('click',function(ev){ev.stopPropagation();retryThumb(id);});
+  overlay.append(label,btn);
   b.appendChild(overlay);
 }
 let miniThumbObserver=null;
@@ -367,7 +370,7 @@ function loadMiniThumbnails(container){
   }else imgs.forEach(img=>loadMiniThumb(img,img.dataset.thumbUrl));
 }
 function retryThumb(id){
-  let b=Q1('#pb-'+id),img=b&&b.querySelector('.fp');if(!img)return;
+  let b=document.getElementById('pb-'+id),img=b&&b.querySelector('.fp');if(!img)return;
   let overlay=b.querySelector('.te');if(overlay)overlay.remove();
   loadMiniThumb(img,'/api/thumb?file_id='+encodeURIComponent(id)+'&col='+encodeURIComponent(img.dataset.col||'primary')+'&retry=true&t='+Date.now());
 }
@@ -409,7 +412,7 @@ async function doSearch(off,allowEmpty){
     if(!r.ok)return showErr('generic','Error '+r.status);
     let d=await r.json();
     if(myReq!==searchReqId)return;
-    if(d.error){return showErr(d.error.includes('Unauthorized')?'auth':d.error.includes('fast')?'rate':'generic',d.error);}
+    if(d.error){return showErr(d.error.includes('Unauthorized')?'auth':d.error.includes('fast')?'rate':'generic',esc(d.error));}
     if(!d.results?.length){
       state('#results','#pgBox','🔎', q?'No results found':'No files yet', q?`No matches for "${esc(q)}"`:'');
       return;

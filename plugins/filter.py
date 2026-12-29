@@ -58,7 +58,7 @@ async def start_auto_delete_timer(client, chat_id, message_id, delay=300):
 async def get_spell_suggestions(query, limit=5, collection_type="all"):
     return await get_db_spell_suggestions(query, limit=limit, collection_type=collection_type)
 
-def get_filter_ui(search, files, total, act_src, offset, chat_id, req_id, key, next_off, delay=300):
+def get_filter_ui(search, files, total, act_src, offset, chat_id, req_id, key, next_off, delay=300, nav_src=None):
     list_items = [
         f"📁 <a href='https://t.me/{temp.U_NAME}?start=file_{chat_id}_{f['_id']}'>[{get_size(f['file_size'])}] {html.escape(str(f['file_name']), quote=False)}</a>"
         for f in files
@@ -78,7 +78,7 @@ def get_filter_ui(search, files, total, act_src, offset, chat_id, req_id, key, n
 
     btn = []
 
-    act_src_lower = act_src.lower()
+    act_src_lower = (nav_src or act_src).lower()
     act_src_short = SRC_TO_SHORT.get(act_src_lower, "all")
 
     nav = []
@@ -109,7 +109,7 @@ async def group_settings_panel(client, message):
     if not await is_check_admin(client, message.chat.id, message.from_user.id): return
     settings = await get_settings(message.chat.id)
     await message.reply(
-        f"⚙️ <b>Welcome to Inline Control Center!</b>\n\nConfigure settings for <b>{message.chat.title}</b> 👇",
+        f"⚙️ <b>Welcome to Inline Control Center!</b>\n\nConfigure settings for <b>{html.escape(str(message.chat.title or ''), quote=False)}</b> 👇",
         reply_markup=get_settings_markup(settings)
     )
 
@@ -121,7 +121,7 @@ async def toggle_settings_callback(client, query):
         await query.answer()
 
         key = query.data.replace("set_toggle_", "")
-        settings = await get_settings(query.message.chat.id)
+        settings = dict(await get_settings(query.message.chat.id))
 
         settings[key] = not settings.get(key, True)
         await save_group_settings(query.message.chat.id, key, settings[key])
@@ -217,7 +217,7 @@ async def auto_filter(client, msg, collection_type="all", settings=None):
     key = f"{msg.chat.id}-{msg.id}"
     BUTTONS[key] = {"query": search, "counts": {collection_type: counts_out}}
 
-    cap, markup = get_filter_ui(search, files, total, act_src, 0, msg.chat.id, msg.from_user.id, key, next_offset, delay=300 if auto_delete else 0)
+    cap, markup = get_filter_ui(search, files, total, act_src, 0, msg.chat.id, msg.from_user.id, key, next_offset, delay=300 if auto_delete else 0, nav_src=collection_type)
 
     try:
         res = await msg.reply(cap, reply_markup=markup, link_preview_options=LinkPreviewOptions(is_disabled=True))
@@ -300,7 +300,7 @@ async def spell_check_handler(client, query):
 
         settings = await get_settings(query.message.chat.id)
 
-        cap, markup = get_filter_ui(suggestion, files, total, act_src, 0, query.message.chat.id, query.from_user.id, key, next_offset, delay=300 if settings.get("auto_delete", True) else 0)
+        cap, markup = get_filter_ui(suggestion, files, total, act_src, 0, query.message.chat.id, query.from_user.id, key, next_offset, delay=300 if settings.get("auto_delete", True) else 0, nav_src=temp.SEARCH_MODE)
         await query.message.edit_text(cap, reply_markup=markup, link_preview_options=LinkPreviewOptions(is_disabled=True))
 
         if settings.get("auto_delete", True):
@@ -355,7 +355,7 @@ async def pagination_handler(client, query):
         settings = await get_settings(query.message.chat.id)
         auto_delete = settings.get("auto_delete", True)
         cap, markup = get_filter_ui(search, files, total, act_src, offset, query.message.chat.id,
-                                    req, key, next_off, delay=300 if auto_delete else 0)
+                                    req, key, next_off, delay=300 if auto_delete else 0, nav_src=coll_type)
         await query.message.edit_text(cap, reply_markup=markup, link_preview_options=LinkPreviewOptions(is_disabled=True))
         if auto_delete:
             await start_auto_delete_timer(client, query.message.chat.id, query.message.id, delay=300)

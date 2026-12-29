@@ -3,6 +3,7 @@ import re
 import secrets
 import time
 from collections import deque
+from urllib.parse import urlencode
 from aiohttp import web
 from web.web_assets import build_page, form_wrapper, get_auth, get_client_ip
 from utils import temp
@@ -83,7 +84,7 @@ async def api_login_user(req):
     email = str(d.get('email') or '').strip().lower()
     if _is_throttled(f"login_ip:{ip}", 30, 300) or (email and _is_throttled(f"login:{ip}:{email}", 10, 300)):
         return web.HTTPFound('/login?err=Too many login attempts. Please try again later.')
-    user = await web_db.verify_login(d.get('email'), d.get('password'))
+    user = await web_db.verify_login(email, d.get('password'))
     if user:
         if not is_bot_admin(int(user['tg_id']), ADMINS):
             return web.HTTPFound('/login?err=Only bot admins can sign in.')
@@ -139,7 +140,9 @@ async def api_register_step1(req):
         return web.HTTPFound('/register?err=Too many registration attempts. Please try again later.')
     _record_hit(f"reg_ip:{ip}", 600)
     _record_hit(f"reg_tg:{tg_id}", 600)
-    email, password = d.get('email'), d.get('password')
+    email, password = str(d.get('email') or '').strip().lower(), d.get('password')
+    if not email:
+        return web.HTTPFound('/register?err=Email+is+required')
     if not password or len(password) < MIN_PASSWORD_LEN:
         return web.HTTPFound(f'/register?err=Password must be at least {MIN_PASSWORD_LEN} characters')
 
@@ -202,7 +205,7 @@ async def api_register_step2(req):
         return web.HTTPFound('/register?err=Could not complete registration. Please try again.')
     if success:
         return web.HTTPFound('/login?msg=Account created successfully! Please login.')
-    return web.HTTPFound(f'/register?err={msg}')
+    return web.HTTPFound('/register?' + urlencode({'err': msg}))
 
 @login_routes.get('/forgot_password')
 async def forgot_password(req):
