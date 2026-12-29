@@ -5,18 +5,20 @@ FOCUS_STYLE = ':focus-visible{outline:2px solid var(--accent);outline-offset:2px
 THEME_TOKENS = r'''
 :root {
   color-scheme: dark;
-  --bg:#0b101a; --bg2:#101724; --bg3:#1b2536; --bg4:#253249;
-  --card:#131c2b; --text:#f6f8ff; --muted:#aab9cf; --border:#2a384e;
-  --accent:#e50914; --accent-hover:#b20710;
-  --header-bg:rgba(15,22,36,.98); --surface-wash:rgba(255,255,255,.025);
-  --surface-shadow:0 12px 32px rgba(0,0,0,.28); --focus-ring:rgba(229,9,20,.25);
+  --brand:#ff7000; --brand-ink:#ff963f; --brand-action:#b94400;
+  --bg:#101010; --bg2:#171717; --bg3:#262524; --bg4:#363330;
+  --card:#1d1c1b; --text:#fff; --muted:#c3bdb8; --border:#393532;
+  --accent:var(--brand); --accent-hover:#ff923a;
+  --header-bg:#101010; --surface-wash:rgba(255,255,255,.025);
+  --surface-shadow:0 12px 32px rgba(0,0,0,.28); --focus-ring:rgba(255,112,0,.24);
 }
 html.light, body.light {
-  color-scheme: light;
-  --bg:#f4f6fb; --bg2:#ffffff; --bg3:#edf1f8; --bg4:#e2e8f2;
-  --card:#ffffff; --text:#141e34; --muted:#53627b; --border:#d9e0ec;
-  --header-bg:rgba(255,255,255,.95); --surface-wash:rgba(0,0,0,.025);
-  --surface-shadow:0 10px 26px rgba(0,0,0,.08); --focus-ring:rgba(229,9,20,.18);
+  color-scheme:light;
+  --brand-ink:#a83e00; --accent:var(--brand-action); --accent-hover:#923400;
+  --bg:#faf9f7; --bg2:#fff; --bg3:#f1eeea; --bg4:#e9e4de;
+  --card:#fff; --text:#121110; --muted:#635d56; --border:#e1dcd7;
+  --header-bg:#fff; --surface-wash:rgba(0,0,0,.025);
+  --surface-shadow:0 10px 26px rgba(38,22,8,.08); --focus-ring:rgba(255,112,0,.18);
 }
 
 @keyframes cardEnter{
@@ -113,20 +115,23 @@ WEB_SKIN = r'''
 .sidebar .sb-link.active{background:rgba(245,24,52,.12);color:#ff7684;font-weight:750}
 .light .sidebar .sb-link.active{background:#ffebee;color:#bd0b21}
 .sb-footer{padding:10px 18px max(16px,env(safe-area-inset-bottom))}
-.sb-logout{justify-content:center;gap:10px;background:var(--accent);color:#fff;font-weight:700;transition:background-color .18s}
+.sb-logout{justify-content:center;gap:10px;background:var(--brand);color:#15100a;font-weight:700;transition:background-color .18s}
 @media(max-height:540px){.sb-brand{padding:12px 24px;font-size:15px}.sb-footer{padding-block:8px}}
-.sb-logout:hover{background:var(--accent-hover);border-color:var(--accent-hover)}
+.sb-logout:hover{background:#ff963f;border-color:#ff963f}
 .theme-btn{border-radius:6px;transition:background .18s,border-color .18s}
 .theme-btn:hover{border-color:var(--muted)}
 .search-box{background:linear-gradient(145deg,var(--surface-wash),transparent 70%),var(--card);box-shadow:var(--surface-shadow)}
 .search-input:focus,.s-input:focus,.login-card input:focus,.em-input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--focus-ring)}
 .search-btn,.s-btn,.submit-btn,.em-save-btn{transition:background .18s,box-shadow .18s}
-.search-btn:hover,.s-btn:hover,.submit-btn:hover,.em-save-btn:hover{box-shadow:0 5px 18px rgba(229,9,20,.25)}
+.search-btn:hover,.s-btn:hover,.submit-btn:hover,.em-save-btn:hover{box-shadow:0 5px 18px rgba(255,112,0,.25)}
 .scard,.big-stat,.file-card,.act-card{box-shadow:var(--surface-shadow)}
 .file-card:hover,.act-card:hover{box-shadow:0 16px 34px rgba(0,0,0,.35)}
-.login-bg{background:radial-gradient(ellipse at 75% 15%,rgba(229,9,20,.18),transparent 38%),linear-gradient(145deg,#090909 0%,#1b1b1b 52%,#090909 100%);background-attachment:fixed}
-.light .login-bg{background:radial-gradient(ellipse at 75% 15%,rgba(229,9,20,.08),transparent 38%),linear-gradient(145deg,#f8f8f8,#e9e9e9);background-attachment:fixed}
+.login-bg{background:radial-gradient(ellipse at 75% 15%,rgba(255,112,0,.18),transparent 38%),linear-gradient(145deg,#090909 0%,#1b1b1b 52%,#090909 100%);background-attachment:fixed}
+.light .login-bg{background:radial-gradient(ellipse at 75% 15%,rgba(255,112,0,.08),transparent 38%),linear-gradient(145deg,#f8f8f8,#e9e9e9);background-attachment:fixed}
 .login-card{box-shadow:0 22px 64px rgba(0,0,0,.28)}
+body :is(.em-save-btn,.gm-btn:not(.alt),.pg-btn:not(:disabled):hover,.inline-player-next,.pl-btn.primary,.actor-btn:not(.ghost),.btn-primary,.auth-btn){background-color:var(--brand-action);color:#fff}
+body .nav-edge:before{background:var(--brand)}
+body .sb-link.active{color:var(--brand-ink);background:var(--focus-ring)}
 ''' + FOCUS_STYLE + r'''
 @media(prefers-reduced-motion:reduce){.topbar,.theme-btn,.sidebar,.sidebar.open,.nav-shade,.nav-edge,.nav-edge::before,.sb-logout,.file-card,.act-card{transition:none}}
 
@@ -162,7 +167,7 @@ WEB_SKIN = r'''
 .pagination .pg-btn:not(:disabled){min-height:40px;border-radius:8px}
 @media(min-width:600px) and (max-width:899px){:is(#results,#actor_video_results).res-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(hover:hover) and (prefers-reduced-motion:no-preference){
-  :is(#results,#actor_video_results) :is(.file-card,.grp-card,.fc):hover{border-color:#e50914;box-shadow:0 8px 24px #0003}
+  :is(#results,#actor_video_results) :is(.file-card,.grp-card,.fc):hover{border-color:#b94400;box-shadow:0 8px 24px #0003}
   :is(#results,#actor_video_results) :is(.fc-poster,.fp){transition:transform .32s ease}
   :is(#results,#actor_video_results) :is(.poster-box,.pb):hover :is(.fc-poster,.fp){transform:scale(1.04)}
 }

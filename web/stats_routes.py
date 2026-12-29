@@ -305,4 +305,4 @@ async def stats(req):
   </section>
   <p class="stats-footnote">File and thumbnail counts may be cached for up to a minute. Group counts include legacy records.</p>
 </main>{_STATS_JS}'''
-    return build_page("Stats - YourX", body, "", "stats", role)
+    return build_page("Stats - DeleteFlix", body, "", "stats", role)

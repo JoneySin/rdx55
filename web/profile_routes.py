@@ -62,7 +62,7 @@ async def profile_page(req):
 
     user = await web_db.col.find_one({"tg_id": tg_id}, {"email": 1})
     email = user.get('email', '') if user else ''
-    st_txt, exp_txt, st_clr = "👑 Admin (Lifetime Access)", "Never (Lifetime)", "#e50914"
+    st_txt, exp_txt, st_clr = "👑 Admin (Lifetime Access)", "Never (Lifetime)", "#b94400"
     err_h = f'<div class="err-box">{html.escape(req.query.get("err", ""))}</div>' if req.query.get('err') else ''
     msg_h = f'<div class="success-box">{html.escape(req.query.get("msg", ""))}</div>' if req.query.get('msg') else ''
     email = html.escape(str(email or ''), quote=True)
@@ -88,7 +88,7 @@ async def profile_page(req):
       </div>
       <div class="prof-save-row"><button class="search-btn" type="submit" style="display:inline-flex;align-items:center;gap:8px;padding:11px 24px;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>Save Changes</button></div>
     </form></div></div>{_PROFILE_JS}'''
-    return build_page("Profile - YourX", b, "", "profile", role)
+    return build_page("Profile - DeleteFlix", b, "", "profile", role)
 
 
 @profile_routes.post('/api/update_profile')

@@ -1,4 +1,4 @@
-"""Public, static browser icons for the YourX brand."""
+"""Public, static browser icons for the DeleteFlix brand."""
 from pathlib import Path
 
 from aiohttp import web

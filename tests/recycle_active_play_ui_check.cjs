@@ -18,7 +18,7 @@ const assert=require('node:assert/strict');
    await panel.waitFor();
    assert.equal(await panel.locator('.yx-option').count(),4);
    assert.equal(await panel.locator('[aria-pressed=true]').innerText(),'Recycle Bin');
-   assert.equal(await panel.evaluate(e=>getComputedStyle(e).backgroundColor),light?'rgb(255, 255, 255)':'rgb(28, 28, 35)');
+   assert.equal(await panel.evaluate(e=>getComputedStyle(e).backgroundColor),light?'rgb(255, 255, 255)':'rgb(29, 28, 27)');
    await panel.locator('[autofocus]').tap();
    await panel.waitFor({state:'detached'});
    assert.equal(await page.locator('#rbViewFilter').inputValue(),'bin');

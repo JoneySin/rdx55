@@ -44,11 +44,11 @@ const assert = require('node:assert/strict');
       for (const theme of ['dark', 'light']) {
         await page.evaluate(t => document.documentElement.classList.toggle('light', t === 'light'), theme);
         const colors = await logout.evaluate(el => ({background: getComputedStyle(el).backgroundColor, color: getComputedStyle(el).color}));
-        assert.deepEqual(colors, {background: 'rgb(229, 9, 20)', color: 'rgb(255, 255, 255)'}, `${theme} sign out colors`);
+        assert.deepEqual(colors, {background: 'rgb(255, 112, 0)', color: 'rgb(21, 16, 10)'}, `${theme} sign out colors`);
       }
       await logout.hover();
       await page.waitForTimeout(220);
-      assert.equal(await logout.evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(178, 7, 16)', 'sign out hover color');
+      assert.equal(await logout.evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(255, 150, 63)', 'sign out hover color');
       await page.mouse.move(1, 1);
       await page.evaluate(() => document.documentElement.classList.remove('light'));
       for (const [href, label] of expected) {
