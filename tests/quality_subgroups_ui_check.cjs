@@ -4,14 +4,15 @@ const {JSDOM} = require('jsdom');
 const path = require('node:path');
 const engine = execFileSync('python', ['-c', `
 import ast
-module = ast.parse(open("web/dashboard_routes.py").read())
-print(next(ast.literal_eval(n.value) for n in module.body if isinstance(n, ast.Assign)
-           and getattr(n.targets[0], "id", "") == "GROUP_ENGINE_JS"))
+for path, name in [('web/media_cards.py','MEDIA_CARD_JS'), ('web/dashboard_routes.py','GROUP_ENGINE_JS')]:
+    module = ast.parse(open(path).read())
+    print(next(ast.literal_eval(n.value) for n in module.body if isinstance(n, ast.Assign)
+               and getattr(n.targets[0], "id", "") == name))
 `], {cwd:path.join(__dirname,'..'), encoding:'utf8'});
 const dom = new JSDOM('<main></main>', {runScripts:'dangerously'});
 const w = dom.window, grid = w.document.querySelector('main');
-w.renderMediaFile = f => '<div class="file-card">'+f.file_id+'</div>';
 w.eval(engine.slice(0,engine.indexOf('async function grpPost')));
+w.renderMediaFile = f => '<div class="file-card">'+f.file_id+'</div>';
 w.isAdminView = true;
 w.setGroupMenu = () => {};
 const labels = ['360p','480p',...Array(5).fill('720p'),...Array(5).fill('1080p')];

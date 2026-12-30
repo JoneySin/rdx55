@@ -13,7 +13,7 @@ const assert = require('node:assert/strict');
  async function update(body){const r=await page.request.post(base+'/api/group/update',{data:body});assert.equal(r.status(),200,await r.text());}
  async function openFile(fid,mode='tg'){
    let f=page.locator('.file-card[data-fid="'+fid+'"]').first();await f.waitFor();
-   if(!await f.evaluate(e=>e.classList.contains('admin-active')))await f.locator(mode==='tg'?'.file-poster-trigger':'.fc-text-info').click();
+   if(!await f.evaluate(e=>e.classList.contains('admin-active')))await f.locator(mode==='tg'?'.file-poster-trigger':'.fc-text-info .row-details').click();
    let b=f.locator(mode==='tg'?'.poster-admin button':'.text-admin-row button').filter({hasText:'Merge'});await b.click();
    await page.locator('#mergeModal').waitFor();return b;
  }

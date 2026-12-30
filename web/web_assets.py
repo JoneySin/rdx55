@@ -207,27 +207,13 @@ CSS = """
 .file-card.text-file-trigger:is(:hover,:active){transform:none}
 
 
-.poster-box{position:relative;padding-top:56.25%;background:var(--bg3);overflow:hidden;width:100%}
+.poster-box{background:var(--bg3)}
 
 
 .fc-poster{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:transform .5s cubic-bezier(.25,1,.5,1)}
 .file-card:hover .fc-poster{transform:scale(1.08)}
 
 .thumb-error{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#1f1f1f;z-index:2}
-.poster-top{position:absolute;top:0;left:0;right:0;display:flex;align-items:center;gap:5px;padding:8px;z-index:3}
-.type-chip{background:#500724;color:#f9a8d4;border:1px solid #ec4899;border-radius:5px;padding:3px 9px;font-size:10px;font-weight:800;letter-spacing:.8px;line-height:1.4}
-.size-chip{background:#2e1065;color:#c4b5fd;border:1px solid #8b5cf6;border-radius:5px;padding:3px 8px;font-size:10px;font-weight:800;line-height:1.4}.dur-chip{background:#042f2e;color:#5eead4;border:1px solid #14b8a6;border-radius:5px;padding:3px 8px;font-size:10px;font-weight:800;letter-spacing:.3px;line-height:1.4;font-variant-numeric:tabular-nums}.dur-chip::before{content:"\\23F1\\00a0";font-size:9px;opacity:.75}.tc-dur{background:#042f2e;color:#5eead4;border:1px solid #14b8a6;border-radius:5px;padding:2px 8px;font-size:11px;font-weight:800;line-height:1.5;font-variant-numeric:tabular-nums}.tc-dur::before{content:"\\23F1\\00a0";font-size:10px}.res-chip{background:#082f49;color:#7dd3fc;border-radius:5px;padding:3px 8px;font-size:10px;font-weight:800;letter-spacing:.3px;border:1px solid #0ea5e9;line-height:1.4}.tc-res{background:#082f49;color:#7dd3fc;border:1px solid #0ea5e9;border-radius:5px;padding:2px 8px;font-size:11px;font-weight:800;line-height:1.5}
-.res-chip,.tc-res{max-width:100%;min-width:0;overflow-wrap:anywhere}
-.source-pill{margin-left:auto;border-radius:20px;padding:3px 8px;font-size:9px;font-weight:700;letter-spacing:.4px;display:inline-flex;align-items:center;gap:4px}
-.source-pill.primary{background:#14532d;color:#4ade80;border:1px solid #22c55e}
-.source-pill.cloud{background:#1e3a5f;color:#93c5fd;border:1px solid #60a5fa}
-.source-pill.archive{background:#7c2d12;color:#fdba74;border:1px solid #fb923c}
-.source-dot{width:5px;height:5px;border-radius:50%;flex-shrink:0}
-.primary .source-dot{background:#22c55e;box-shadow:0 0 4px #22c55e}
-.cloud .source-dot{background:#60a5fa;box-shadow:0 0 4px #60a5fa}
-.archive .source-dot{background:#fb923c;box-shadow:0 0 4px #fb923c}
-.source-pill.master{background:#3b0764;color:#d8b4fe;border:1px solid #a855f7}
-.master .source-dot{background:#a855f7;box-shadow:0 0 4px #a855f7}
 .show-group-btn{display:none;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:3;padding:8px 14px;border-radius:10px;border:0;background:#7c3aed;color:#fff;font-size:12px;font-weight:700;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.45);white-space:nowrap}
 .file-card.group-peek .show-group-btn{display:block}
 .file-card.admin-active .show-group-btn{display:block;top:34%}
@@ -253,8 +239,6 @@ CSS = """
 .fc-name:hover{color:var(--accent);text-decoration:underline;text-decoration-color:var(--accent);text-underline-offset:2px}
 
 .fc-text-info{display:flex;align-items:center;gap:6px;padding:10px 11px 0;flex-wrap:wrap;margin-bottom:4px}
-.tc-type{background:#500724;color:#f9a8d4;border:1px solid #ec4899;border-radius:5px;padding:2px 8px;font-size:10px;font-weight:800;letter-spacing:.8px}
-.tc-size{background:#2e1065;color:#c4b5fd;border:1px solid #8b5cf6;border-radius:5px;padding:2px 8px;font-size:11px;font-weight:800;line-height:1.5}
 
 .spin-wrap{display:flex;flex-direction:column;align-items:center;gap:16px;padding:60px 20px;color:var(--muted);grid-column:1/-1}
 .spinner{width:36px;height:36px;border:3px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite}

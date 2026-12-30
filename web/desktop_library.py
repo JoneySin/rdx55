@@ -2,11 +2,9 @@
 
 DESKTOP_CSS = r'''
 .desk-nav{display:none}
-.row-details,.row-versions{display:contents}
 #results{
   --library-columns:1;
   --subtle:color-mix(in srgb,var(--text) 9%,transparent);
-  --calm:color-mix(in srgb,var(--text) 74%,var(--bg));
   --rose:#ff5367;--iris:#b69bff;--sky:#7eb6ff;
 }
 .light #results{--rose:#c3193d;--iris:#7346c4;--sky:#2564b5}
@@ -67,9 +65,6 @@ DESKTOP_CSS = r'''
 
 /* Both view modes keep the same cards and cursor when the grid reflows. */
 #results.mode-tg>:is(.grp-card,.file-card) :is(.grp-body,.fc-body){padding:15px 16px}
-#results.mode-tg>:is(.file-card,.grp-card:not(.open)) :is(.poster-top,.grp-bottom){gap:5px;padding:10px}
-#results.mode-tg>:is(.file-card,.grp-card:not(.open)) :is(.poster-top,.grp-bottom)>span{
-  background:rgba(12,14,19,.84);color:#fff;border:1px solid #ffffff30;border-radius:6px;font-size:10px}
 #results.mode-none>:is(.file-card,.grp-card:not(.open)){
   border:1px solid var(--subtle);border-radius:12px;background:var(--card);min-width:0;
   transition:border-color .16s,background-color .16s;transform:none;box-shadow:none}
@@ -94,31 +89,11 @@ DESKTOP_CSS = r'''
   --symbol:var(--iris);--art:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23b69bff' stroke-width='1.7' stroke-linejoin='round' stroke-linecap='round'%3E%3Crect x='2.5' y='6' width='19' height='15' rx='3'/%3E%3Cpath d='m8 2 4 4 4-4m-6 9.5v-5l4.5 2.5z'/%3E%3C/svg%3E")}
 
 #results.mode-none>:is(.file-card,.grp-card:not(.open)) :is(.grp-textinfo,.fc-text-info){
-  display:flex;flex-wrap:wrap;gap:8px;margin:auto 0 0;padding:0 14px 13px;align-items:center}
-#results.mode-none>:is(.file-card,.grp-card:not(.open)) :is(.row-details,.row-versions){
-  display:flex;align-items:center;flex-wrap:wrap;gap:5px;max-width:100%;min-width:0}
-#results.mode-none>:is(.file-card,.grp-card:not(.open)) .row-details{
-  flex-basis:100%;border-bottom:1px solid var(--subtle);padding-bottom:10px}
-#results.mode-none>:is(.file-card,.grp-card:not(.open)) .row-details span{
-  font-size:11px;font-weight:500;line-height:1.4;padding:0;background:none;border:0;color:var(--calm);
-  white-space:normal;overflow-wrap:anywhere}
-#results.mode-none .row-details .grp-badge{text-transform:lowercase}
-#results.mode-none>:is(.file-card,.grp-card:not(.open)) .row-details :is(.tc-size,.group-id-chip){color:var(--muted);font-variant-numeric:tabular-nums;text-transform:none}
-#results.mode-none>.grp-card:not(.open) .row-details .group-id-chip{letter-spacing:.035em;font-size:11px;font-weight:650}
-#results.mode-none>:is(.file-card,.grp-card:not(.open)) .row-details span+span::before{
-  content:"·";margin-right:5px;color:var(--muted);font-weight:800}
-#results.mode-none>:is(.file-card,.grp-card:not(.open)) .row-versions :is(.tc-res,.grp-chip,.episode-chip){font-size:11px;padding:4px 8px;border-radius:6px;font-weight:600;
-  color:var(--sky);background:color-mix(in srgb,currentColor 10%,transparent);border:0}
-#results.mode-none>:is(.file-card,.grp-card:not(.open)) .row-versions .episode-chip{color:var(--iris)}
-#results.mode-none>:is(.file-card,.grp-card:not(.open)) .row-versions:empty::before{content:"—";color:var(--muted)}
-#results.mode-none>:is(.file-card,.grp-card:not(.open)) .source-pill{
-  margin-left:auto;border:none;padding:0;font-size:11px;font-weight:650;color:var(--calm);background:none;gap:7px}
-#results.mode-none>.file-card .source-pill .source-dot{width:7px;height:7px;box-shadow:none}
-
-#results.mode-none:not(.sel-mode)>.file-card.text-file-trigger .source-pill::after,
-#results.mode-none>.grp-card:not(.open) .grp-textinfo[role=button] .source-pill::after{
+  display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0 14px 13px;align-items:center}
+#results.mode-none:not(.sel-mode)>.file-card.text-file-trigger>.fc-text-info::after,
+#results.mode-none>.grp-card:not(.open) .grp-textinfo[role=button]::after{
   content:"";width:3px;height:3px;background:currentColor;border-radius:50%;
-  margin:7px 2px 7px 5px;color:var(--muted);box-shadow:0 -5px,0 5px}
+  margin:7px 3px 7px auto;color:var(--muted);box-shadow:0 -5px,0 5px}
 #results.mode-none>.file-card>.text-admin-row,#results.mode-none>.grp-card>.grp-master .grp-textadmin{
   border-top:1px solid var(--border);padding:10px;gap:6px;flex-wrap:wrap}
 #results.mode-none .show-group-btn{position:static;transform:none}

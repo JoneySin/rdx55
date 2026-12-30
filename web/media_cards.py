@@ -181,29 +181,46 @@ function toggleMiniPlaylistMenu(trigger, event) {
     document.querySelectorAll('.mini-playlist-active').forEach(function(item){item.classList.remove('mini-playlist-active');var b=item.querySelector('.mini-playlist-trigger');if(b)b.setAttribute('aria-expanded','false');});
     if(card && open){card.classList.add('mini-playlist-active');trigger.setAttribute('aria-expanded','true');}
 }
+// The same metadata is rendered once per card. Only placement changes with the view.
+function mediaChip(kind, label, count=1) {
+    if (label == null || label === '') return '';
+    let tone = '';
+    if (kind === 'episode-chip') {
+        const number = String(label).match(/\d+/g)?.pop();
+        // Use the episode number, not its position in the currently filtered list.
+        const seed = number ? Number(number.slice(-4)) : String(label).codePointAt(0);
+        tone = ['aqua', 'indigo', 'violet', 'pink'][seed % 4];
+    } else if (kind === 'grp-chip' || kind === 'res-chip') {
+        const value = String(label).toLowerCase();
+        tone = /2160|4k|uhd/.test(value) ? 'gold' : /1440|2k|qhd/.test(value) ? 'violet'
+            : /1080|fhd/.test(value) ? 'aqua' : /720|hd/.test(value) ? 'green'
+            : /480/.test(value) ? 'indigo' : /360/.test(value) ? 'pink' : 'blue';
+    }
+    const extra = count>1 ? ' <i>×'+mediaEscape(count)+'</i>' : '';
+    const attr = tone ? ' data-tone="'+tone+'"' : '';
+    return '<span class="media-chip '+kind+'"'+attr+'>'+mediaEscape(label)+extra+'</span>';
+}
+function mediaChipRows(details, versions, source, text) {
+    const pill = '<span class="media-chip source-pill '+source+'"><span class="source-dot"></span>'+
+        (source==='master'?'ALL':source.toUpperCase())+'</span>';
+    const row = (placement, html) => '<div class="chip-row '+placement+'">'+html+'</div>';
+    return row(text?'row-details':'poster-top', details+pill) +
+        (versions ? row(text?'row-versions':'grp-bottom',versions) : '');
+}
 function renderMediaFile(f, mode, opts) {
     opts = opts || {};
     var mini = !!opts.mini, text = mode === 'none';
     var sc = String(f.raw_collection || f.source || 'primary').toLowerCase();
     if (!['primary','cloud','archive','master'].includes(sc)) sc = 'primary';
-    var fid = mediaEscape(f.file_id), name = mediaEscape(f.name), size = mediaEscape(f.size || '');
+    var fid = mediaEscape(f.file_id), name = mediaEscape(f.name);
     var ep = f.group_type === 'series' ? (f.episode_label || (f.episode_position ? 'File ' + f.episode_position : '')) : '';
-    var episode = ep ? '<span class="episode-chip">' + mediaEscape(ep) + '</span>' : '';
-    var sizeClass = mini ? (text ? 'ts' : 'sc') : (text ? 'tc-size' : 'size-chip');
-    var durClass = mini ? (text ? 'td' : 'dc') : (text ? 'tc-dur' : 'dur-chip');
-    var resClass = mini ? (text ? 'tr' : 'rc') : (text ? 'tc-res' : 'res-chip');
-    var sourceClass = mini ? (text ? 'tp' : 'sp') : 'source-pill';
-    var dot = mini ? 'sd' : 'source-dot';
-    var details = '<span class="'+sizeClass+'">'+size+'</span>' +
-        (f.duration ? '<span class="'+durClass+'">'+mediaEscape(f.duration)+'</span>' : '');
-    var resolution = f.res ? '<span class="'+resClass+'">'+mediaEscape(f.res)+'</span>' : '';
-    var badges = (!mini && text ? '<span class="row-details">'+details+'</span><span class="row-versions">'+episode+resolution+'</span>'
-        : episode+details+resolution) +
-        '<span class="'+sourceClass+' '+sc+'"><span class="'+dot+'"></span>'+(sc==='master'?'ALL':sc.toUpperCase())+'</span>';
+    var episode = mediaChip('episode-chip',ep);
+    const badges = mediaChipRows(mediaChip('size-chip',f.size)+mediaChip('dur-chip',f.duration),
+        episode+mediaChip('res-chip',f.res), sc, text);
     var playlist = (opts.playlist || (!mini && window.PLAYLIST_ADMIN)) && !text ? '<button type="button" class="btn-edit playlist-thumb-add" aria-label="Add video to playlist" title="Add to playlist" onclick="openPlaylistPicker(this,event)">＋ Playlist</button>' : '';
     if (mini) {
         var visual = text ? '<div class="ti">'+badges+'</div>' :
-            '<div class="pb" id="pb-'+fid+'"><img data-thumb-url="'+mediaEscape(f.tg_thumb || '')+'" data-col="'+sc+'" class="fp" decoding="async" onload="miniThumbLoaded(this)" onerror="miniThumbFailed(this)"><div class="pt">'+badges+'</div>'+(playlist?'<button type="button" class="mini-playlist-trigger" aria-label="Show video options" aria-expanded="false" onclick="toggleMiniPlaylistMenu(this,event)"></button><div class="mini-playlist-actions">'+playlist+'</div>':'')+'</div>';
+            '<div class="pb" id="pb-'+fid+'"><img data-thumb-url="'+mediaEscape(f.tg_thumb || '')+'" data-col="'+sc+'" class="fp" decoding="async" onload="miniThumbLoaded(this)" onerror="miniThumbFailed(this)">'+badges+(playlist?'<button type="button" class="mini-playlist-trigger" aria-label="Show video options" aria-expanded="false" onclick="toggleMiniPlaylistMenu(this,event)"></button><div class="mini-playlist-actions">'+playlist+'</div>':'')+'</div>';
         return '<div class="fc" data-fid="'+fid+'" onclick="miniPlayFile(this)">'+visual+'<div class="fb"><div class="fn">'+name+'</div></div></div>';
     }
     var actions = opts.actions || '';
@@ -218,7 +235,7 @@ function renderMediaFile(f, mode, opts) {
     }
     if(playlist) actions += '<div class="admin-row">'+playlist+'</div>';
     var visual = text ? '<div class="fc-text-info">'+badges+showGroupBtn+'</div>'+(opts.admin?'<div class="text-admin-row">'+actions+'</div>':'') :
-        '<div class="poster-box"><img src="'+mediaEscape(f.tg_thumb || '')+'" class="fc-poster" onerror="handleThumbError(this)" loading="lazy" decoding="async"><div class="poster-top">'+badges+'</div>'+trigger+showGroupBtn+((opts.admin||playlist)?'<div class="poster-admin">'+actions+'</div>':'')+'</div>';
+        '<div class="poster-box"><img src="'+mediaEscape(f.tg_thumb || '')+'" class="fc-poster" onerror="handleThumbError(this)" loading="lazy" decoding="async">'+badges+trigger+showGroupBtn+((opts.admin||playlist)?'<div class="poster-admin">'+actions+'</div>':'')+'</div>';
     var control = opts.admin && text ? ' role="button" tabindex="0" aria-label="Show file editing options" aria-expanded="false" onclick="textFileClick(this,event)" onkeydown="textFileKey(this,event)"' : '';
     return '<div class="file-card'+(opts.selected?' sel':'')+(control?' text-file-trigger':'')+'" data-fid="'+fid+'"'+control+'>'+visual+'<div class="fc-body"><button type="button" class="fc-name" onclick="'+opts.play+'">'+name+'</button></div></div>';
 }

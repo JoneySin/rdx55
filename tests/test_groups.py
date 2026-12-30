@@ -40,7 +40,7 @@ class GroupingUnitTests(unittest.TestCase):
     def test_ui_rules_master_pill_show_group_and_server_side_source_gate(self):
         root = Path(__file__).resolve().parents[1]
         dash = (root / 'web' / 'dashboard_routes.py').read_text()
-        self.assertIn('source-pill master', dash)
+        self.assertIn("mediaChipRows(details,chips,'master',text)", dash)
         self.assertNotIn('mixed', dash)
         media = (root / 'web' / 'media_cards.py').read_text()
         self.assertIn("'primary','cloud','archive','master'", media)
@@ -57,12 +57,13 @@ class GroupingUnitTests(unittest.TestCase):
         search_src = (root / 'web' / 'search_api.py').read_text()
         self.assertIn('doc_resolution_text(doc)', search_src)
         self.assertIn('.show-group-btn', assets)
-        self.assertIn('.source-pill.master', assets)
+        theme = (root / 'web' / 'theme.py').read_text()
+        self.assertIn('.source-pill.master', theme)
         search = (root / 'web' / 'search_api.py').read_text()
         self.assertIn('col in ("all", "master")', search)
         mini = (root / 'web' / 'miniapp.html').read_text()
-        self.assertIn('.sp.master{', mini)
-        self.assertIn('.tp.master{', mini)
+        self.assertIn('__THEME_TOKENS__', mini)
+        self.assertIn('__MEDIA_CARD_JS__', mini)
         self.assertNotIn('Master<', mini)
         self.assertNotIn('Master\'', dash)
         media_js = media

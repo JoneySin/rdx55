@@ -19,6 +19,40 @@ html.light, body.light {
   --surface-shadow:0 10px 26px rgba(0,0,0,.08); --focus-ring:rgba(229,9,20,.18);
 }
 
+/* One palette and one set of chip metrics for text, poster and Mini App cards.
+   Opaque fills preserve contrast over artwork without changing the theme. */
+.chip-row{display:flex;flex-wrap:wrap;align-items:center;gap:5px;min-width:0;max-width:100%}
+/* Keep a 16:9 cover, expanding only if wrapped labels would overlap. */
+.poster-box,.pb{position:relative;display:flex;flex-direction:column;width:100%;overflow:hidden;
+  aspect-ratio:16/9;min-height:min-content}
+.chip-row:is(.poster-top,.grp-bottom){flex:none;padding:8px;z-index:3;pointer-events:none}
+.chip-row.grp-bottom{margin-top:auto}
+.chip-row.row-details{flex-basis:100%}
+.media-chip{
+  --ink:#d4dae5;--wash:#232937;--day:#404960;--tint:#edf0f5;
+  display:inline-flex;align-items:center;gap:4px;flex:0 0 auto;max-width:100%;
+  border:1px solid transparent;border-color:color-mix(in srgb,currentColor 28%,transparent);
+  background:var(--wash);color:var(--ink);border-radius:6px;padding:3px 6px;
+  font-size:10px;line-height:1.35;font-weight:700;font-variant-numeric:tabular-nums;
+  text-shadow:none;white-space:normal;overflow-wrap:anywhere}
+.light .media-chip{background:var(--tint);color:var(--day)}
+.media-chip i{font-style:normal}
+.media-chip:is(.group-id-chip,[data-tone=gold],.archive){--ink:#ffd580;--wash:#39290f;--day:#824500;--tint:#fff2ce}
+.media-chip.grp-badge{--ink:#ffa3af;--wash:#411923;--day:#a71332;--tint:#ffe5ec}
+.media-chip:is(.grp-file-count,.size-chip,[data-tone=blue],.cloud){--ink:#91caff;--wash:#102d49;--day:#11519d;--tint:#e0efff}
+.media-chip[data-tone=violet]{--ink:#d6b4ff;--wash:#301d4b;--day:#7020ac;--tint:#f1e5ff}
+.media-chip[data-tone=indigo]{--ink:#bdc8ff;--wash:#25275a;--day:#3d3ba3;--tint:#e5e9ff}
+.media-chip[data-tone=pink]{--ink:#ffbdeb;--wash:#471c40;--day:#9b236c;--tint:#ffe5f7}
+.media-chip:is(.dur-chip,[data-tone=aqua]){--ink:#64e2d4;--wash:#0a3436;--day:#00675f;--tint:#d8f8f4}
+.media-chip:is([data-tone=green],.primary){--ink:#90e9ac;--wash:#103523;--day:#106333;--tint:#def9e8}
+.media-chip.source-pill.master{--ink:#ffb39c;--wash:#452015;--day:#a43210;--tint:#ffeadf}
+.media-chip.pending{--ink:#ded5e6;--wash:#302a35;--day:#594964;--tint:#eee9f4}
+.source-pill{margin-left:auto}
+.source-dot{width:6px;height:6px;border-radius:50%;background:currentColor}
+.dur-chip::before{content:"";width:9px;height:9px;box-sizing:border-box;border-radius:50%;
+  border:1px solid currentColor;background:linear-gradient(currentColor 0 0) 50% 25%/1px 3px no-repeat,
+  linear-gradient(currentColor 0 0) 75% 55%/3px 1px no-repeat}
+
 @keyframes cardEnter{
   0%  {opacity:0;transform:translateY(36px) scale(0.93)}
   55% {opacity:1;transform:translateY(-5px) scale(1.015)}
@@ -37,7 +71,9 @@ html.light, body.light {
   transform-origin:center top;
   animation:libraryEnter .54s cubic-bezier(.25,.65,.35,1) both;
 }
-.scroll-entries>.card-enter:focus-within{opacity:1;animation:none}
+/* Only keyboard focus should snap a card into place. Moving a pointer target
+   between press and release can swallow a click on the title. */
+.scroll-entries>.card-enter:is(:focus-visible,:has(:focus-visible)){opacity:1;animation:none}
 @media (pointer:coarse){
   body :is(.topbar,.tb){-webkit-backdrop-filter:none;backdrop-filter:none}
 }
@@ -134,7 +170,6 @@ WEB_SKIN = r'''
 ''' + FOCUS_STYLE + r'''
 @media(prefers-reduced-motion:reduce){.topbar,.theme-btn,.sidebar,.sidebar.open,.nav-shade,.nav-edge,.nav-edge::before,.sb-logout,.file-card,.act-card{transition:none}}
 
-#results.mode-none .grp-chip i{color:inherit}
 .search-zone{padding-inline:clamp(14px,4vw,50px);padding-bottom:12px}
 .search-zone .home-search-panel{padding:12px}
 .home-search-panel :is(.search-wrap,.cdd-wrap){min-height:42px;border-radius:8px}
@@ -147,24 +182,6 @@ WEB_SKIN = r'''
   content:"";display:inline-block;margin-right:9px;width:10px;height:12px;
   background:#fa2536;clip-path:polygon(0 0,100% 50%,0 100%);vertical-align:-1px}
 #results.mode-none .grp-title-button:before{clip-path:polygon(0 22%,50% 65%,100% 22%,100% 51%,50% 94%,0 51%)}
-/* Text view: retain the compact badge sizes, distinguish each kind by colour. */
-#results.mode-none .group-id-chip{--ink:#ffd580;--wash:#39290f;--day:#854600;--tint:#fff3d6}
-#results.mode-none .grp-badge{--ink:#ffa3af;--wash:#411923;--day:#a71332;--tint:#ffe8ed}
-#results.mode-none :is(.grp-file-count,.tc-size){--ink:#91caff;--wash:#102d49;--day:#11519d;--tint:#e6f2ff}
-#results.mode-none .episode-chip{--ink:#d6b4ff;--wash:#301d4b;--day:#7020ac;--tint:#f3eaff}
-#results.mode-none :is(.dur-chip,.tc-dur){--ink:#64e2d4;--wash:#0a3436;--day:#00675f;--tint:#def9f4}
-#results.mode-none :is(.grp-chip,.tc-res){--ink:#90e9ac;--wash:#103523;--day:#106333;--tint:#e4f8e9}
-#results.mode-none :is(.tc-size,.tc-dur,.tc-res,.grp-chip,.dur-chip,.episode-chip,.grp-badge,.group-id-chip){
-  background:var(--wash);color:var(--ink);border:1px solid transparent;
-  border-color:color-mix(in srgb,currentColor 32%,transparent);text-shadow:none;
-  font-size:11px;line-height:1.35;font-weight:700;letter-spacing:0;padding:3px 6px;border-radius:6px;
-  font-variant-numeric:tabular-nums;max-width:100%;overflow-wrap:anywhere}
-.light #results.mode-none :is(.tc-size,.tc-dur,.tc-res,.grp-chip,.dur-chip,.episode-chip,.grp-badge,.group-id-chip){
-  background:var(--tint);color:var(--day)}
-#results.mode-none .source-pill{background:transparent;border-color:var(--border);color:var(--muted)}
-#results .source-pill.master{background:#480b10;color:#ffaaaa;border-color:#f04750}
-.light #results.mode-none .source-pill.master{background:#fff0f0;color:#b0000b;border-color:#ef777d}
-#results .source-pill.master .source-dot{background:#ff2635;box-shadow:0 0 4px #ff263580}
 #results :is(.poster-box,.pb){background-color:var(--bg3)}
 .pagination .pg-btn:not(:disabled){min-height:40px;border-radius:8px}
 @media(hover:hover) and (prefers-reduced-motion:no-preference){
