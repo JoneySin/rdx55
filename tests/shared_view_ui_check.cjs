@@ -29,7 +29,14 @@ const assert=require('node:assert/strict');
  const beforeMode=postSearches;
  await page.locator('#post_view_lbl').click();await page.locator('#post_view_menu .cdd-item').filter({hasText:'Text'}).click();
  assert.equal(await page.evaluate(()=>localStorage.getItem('ff_view_mode')),'text');
- assert.equal(await page.locator('#post_grid_container').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length),1);
+ async function checkGrid(selector,mobile,desktop){
+   for(const [width,expected] of [[360,mobile],[959,mobile],[960,desktop],[1280,desktop]]){
+     await page.setViewportSize({width,height:800});
+     const columns=await page.locator(selector).evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length);
+     assert.equal(columns,expected,selector+' at '+width);
+   }
+ }
+ await checkGrid('#post_grid_container',1,4);
  for(const mode of ['poster','text']){
    await page.evaluate(value=>{
      localStorage.setItem('ff_view_mode',value);
@@ -40,6 +47,7 @@ const assert=require('node:assert/strict');
  assert.equal(postSearches,beforeMode,'post view toggle must not refetch results');
  await page.goto(base+'/actors');await page.locator('.act-text-card').waitFor();
  assert.equal((await page.locator('#dir_mode_lbl').innerText()).trim(),'📄 Text');
+ await checkGrid('#dir_grid_container',2,5);
  const beforeDirectory=modeCalls;
  const original=await page.locator('.act-text-card').first().elementHandle();
  for(const mode of ['poster','text','poster','text']){

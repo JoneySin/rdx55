@@ -126,6 +126,19 @@ DIRECTORY_CSS = """
         .catalog-poster-title .act-name { font-size:14.5px; font-weight:900; color:#fff; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; letter-spacing:.5px; text-shadow:0 1px 3px #000,0 0 5px #000; }
         .catalog-poster-title[data-kind="actor"] .act-name { -webkit-text-stroke:1px #000; paint-order:stroke fill; text-shadow:-1px -1px 0 #000,1px -1px 0 #000,-1px 1px 0 #000,1px 1px 0 #000,0 1px 3px #000; }
         .card-body { display: none; }
+        .dir-grid.grid-text-mode {
+            --columns:1;
+            grid-template-columns:repeat(var(--columns),minmax(0,1fr));
+            gap:12px;
+        }
+        #dir_grid_container.grid-text-mode { --columns:2; }
+        @media(min-width:960px) {
+            .dir-grid.grid-text-mode { --columns:4; }
+            #dir_grid_container.grid-text-mode { --columns:5; }
+        }
+        .dir-grid .empty { grid-column:1/-1; }
+        .grid-text-mode .act-text-card { flex-direction:column; align-items:flex-start; gap:8px; min-width:0; }
+        .grid-text-mode .act-text-card .act-name { overflow-wrap:anywhere; }
         .grid-text-mode .poster-wrap { display: none !important; }
         .grid-text-mode .act-card { display:flex; align-items:center; padding:5px; background:var(--card); }
         .grid-text-mode .card-body { display: block !important; text-align:left !important; padding:10px 15px !important; flex:1; }

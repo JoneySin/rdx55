@@ -73,11 +73,7 @@ function initCatalog(prefix,limit,hasNext,defaultMode){
     function display(switching=false){
         el(viewKey+'_lbl').textContent=mode==='text'?'📄 Text':'🖼️ Poster';
         if(!views)return;
-        if(profiles){
-            grid.style.display=mode==='text'?'flex':'grid';
-            grid.style.flexDirection=mode==='text'?'column':'';
-            grid.style.gap=mode==='text'?'10px':'';
-        }else grid.classList.toggle('grid-text-mode',mode==='text');
+        grid.classList.toggle('grid-text-mode',mode==='text');
         if(profiles||!switching)grid.replaceChildren(...views[mode]);
         animateLibrary(grid,null,switching);
     }

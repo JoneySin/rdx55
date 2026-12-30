@@ -486,7 +486,6 @@ async def posts_directory_page(req):
     #post_grid_container .catalog-poster-title{display:none}
     #post_grid_container:not(.grid-text-mode) .card-body{display:block;padding:12px 14px}
     #post_grid_container:not(.grid-text-mode) .card-body>div+div{display:none}
-    #post_grid_container.grid-text-mode{grid-template-columns:minmax(0,1fr);gap:10px}
     #post_grid_container.grid-text-mode .card-body{min-width:0}
     #post_grid_container .act-card{min-width:0;border-radius:14px}
     #post_grid_container .poster-wrap>div:first-of-type{max-width:85%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
