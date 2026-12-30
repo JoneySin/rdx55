@@ -19,6 +19,7 @@ from mongomock_motor import AsyncMongoMockClient
 import library_maintenance as state
 from database import ia_filterdb as db
 from web import recycle_routes as recycle
+from utils import temp
 
 if (Path(__file__).resolve().parents[1] / "plugins/temp/repair_library_TEMP.py").is_file():
     from plugins.temp import repair_library_TEMP as worker
@@ -137,6 +138,47 @@ class RepairTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([d["stage"] for d in state.failure_details(await self.source.find_one({}))], ["Thumbnail"])
         await self.run_scope("failed")
         self.assertEqual(await self.source.count_documents(state.FAILED_QUERY), 0)
+
+    async def test_failed_page_actions_require_admin_and_current_revision(self):
+        await self.source.insert_one({**self.item, state.RETRY_FIELD: "first"})
+        records = await (await self.api.get("/api/failed-files")).json()
+        payload = {"id": "video", "col": "all", "revision": records["items"][0]["revision"]}
+        self.auth.return_value = ("user", 2)
+        page = await self.api.get("/admin/failed-files", allow_redirects=False)
+        self.assertEqual(page.status, 302)
+        self.assertEqual((await self.api.get("/api/failed-files")).status, 403)
+        for action in ("retry", "resolve", "delete"):
+            response = await self.api.post("/api/failed-files/" + action, json=payload)
+            self.assertEqual(response.status, 403)
+        self.auth.return_value = ("admin", 1)
+        await self.source.update_one({}, {"$set": {state.RETRY_FIELD: "later"}})
+        for action in ("retry", "resolve", "delete"):
+            response = await self.api.post("/api/failed-files/" + action, json=payload)
+            self.assertEqual(response.status, 409)
+        await self.source.update_one({}, {"$unset": {state.RETRY_FIELD: ""}})
+        self.assertEqual((await self.api.post("/api/failed-files/delete", json=payload)).status, 409)
+        self.assertEqual(await self.source.count_documents({}), 1)
+        self.bot.send_cached_media.assert_not_awaited()
+
+    async def test_web_retry_shares_worker_and_only_repairs_the_selected_file(self):
+        await self.source.insert_many([{**self.item, state.RESOLUTION_FAILURE_FIELD: True},
+                                      {**self.item, "_id": "other", state.RETRY_FIELD: "old"}])
+        rows = (await (await self.api.get("/api/failed-files")).json())["items"]
+        item = next(i for i in rows if i["id"] == "video")
+        path = "/api/failed-files/retry"
+        payload = {"id": "video", "col": "all", "revision": item["revision"]}
+        with (patch.object(temp, "BOT", self.bot, create=True), patch.object(temp, "BOT_READY", True),
+              patch.object(worker, "probe_telegram_file", AsyncMock(return_value={"w": 1280, "h": 720}))):
+            self.assertTrue(state.try_begin_repair("running:telegram"))
+            self.assertEqual((await self.api.post(path, json=payload)).status, 409)
+            state.end_repair()
+            response = await self.api.post(path, json=payload)
+            self.assertEqual(response.status, 200, await response.text())
+            self.assertTrue((await response.json())["resolved"])
+        self.bot.send_cached_media.assert_awaited_once()
+        self.bot.delete_messages.assert_awaited_once()
+        rows = (await (await self.api.get("/api/failed-files")).json())["items"]
+        self.assertEqual([i["id"] for i in rows], ["other"])
 
     async def test_source_only_error_admin_review_and_stale_guard(self):
         await self.source.insert_one(self.item)

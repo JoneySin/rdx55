@@ -587,7 +587,7 @@ For active-file browser coverage start `ACTIVE_BULK_FIXTURE=1 ALL2_UI_PORT=8779
 `ALL2_UI_URL=http://127.0.0.1:8779 NODE_PATH=/path/to/node_modules
 CHROMIUM_PATH=/path/to/chromium node tests/recycle_active_bulk_ui_check.cjs`.
 
-**Recycle Bin → Failed Files** lists active files with a failed probe or
+**Admin → Failed Files** (`/admin/failed-files`) lists active files with a failed probe or
 unfinished repair. All combines matching source and Master copies by file ID.
 Individual source filters review only the selected copy. New failures show
 the stage, reason, time and affected copies. Older markers can lack details.
@@ -600,6 +600,13 @@ failures remain until a successful retry or **Mark resolved**. Confirming
 resolution clears the reviewed errors and skips those copies in future new-file
 runs. It leaves the media active and does not set a verified resolution.
 Refresh a stale entry before confirming it.
+
+**Retry repair** runs the Telegram worker for this file only. If the bot is
+offline or a repair is already running, try again later. **Delete** confirms
+the affected sources and moves their copies to the Recycle Bin. The derived
+Master record follows the existing source cleanup rules. A Master-only failure
+can be hidden from All and restored without deleting its sources. These actions
+check the failure revision, so an old card cannot delete a repaired file.
 
 The Recycle Bin page's **Under 2 minutes** view lists active records with a
 stored duration from zero up to (but not including) 120 seconds. A stored zero

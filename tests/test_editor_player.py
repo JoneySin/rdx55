@@ -1503,12 +1503,13 @@ class EditorPlayerTests(unittest.IsolatedAsyncioTestCase):
         user = build_page('Home', '', active_tab='dash', role='user').text
         for href, label in (('/dashboard', 'Home'), ('/posts', 'Posts'),
                                   ('/playlists', 'Playlists'), ('/actors', 'Actors'),
-                                  ('/stats', 'Database Stats'), ('/admin/recycle', 'Recycle Bin'),
+                                  ('/stats', 'Database Stats'), ('/admin/failed-files', 'Failed Files'), ('/admin/recycle', 'Recycle Bin'),
                                   ('/profile', 'Profile Settings')):
             self.assertIn(f'<a href="{href}" class="sb-link', admin)
             self.assertIn(f'</svg><span class="sb-label">{label}</span>', admin)
         self.assertIn('class="sb-logout"><svg class="sb-icon"', admin)
         self.assertNotIn('href="/playlists"', user)
+        self.assertNotIn('href="/admin/failed-files"', user)
         self.assertNotIn('href="/admin/recycle"', user)
         self.assertNotIn('href="/stats"', user)
         self.assertNotIn('id="sidebar"', user)

@@ -42,12 +42,16 @@ if os.environ.get('RESOLUTION_FAILED_FIXTURE') == '1':
     from unittest.mock import AsyncMock
 
     async def fixture_send_cached_media(**_kwargs):
-        return SimpleNamespace(id=123, video=SimpleNamespace(thumbs=[]), document=None)
+        return SimpleNamespace(id=123, media=SimpleNamespace(value="video"),
+                               video=SimpleNamespace(thumbs=[]), document=None)
 
     search_api.db.add_to_delete_queue = AsyncMock()
     search_api._schedule_thumb_backfill = AsyncMock()
-    search_api.temp.BOT = SimpleNamespace(send_photo=fixture_send_photo,
+    search_api.temp.BOT = SimpleNamespace(send_photo=fixture_send_photo, delete_messages=AsyncMock(),
                                          send_cached_media=fixture_send_cached_media)
+    search_api.temp.BOT_READY = True
+    from plugins.temp import repair_library_TEMP as repair_worker
+    repair_worker.probe_telegram_file = AsyncMock(return_value={"w": 1280, "h": 720})
 
 if os.environ.get('ACTIVE_PLAY_FIXTURE') == '1':
     async def fixture_tunnel(_ref, _mode, **_kwargs):

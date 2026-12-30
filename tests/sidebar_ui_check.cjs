@@ -16,7 +16,7 @@ const assert = require('node:assert/strict');
     const expected = [
       ['/dashboard', 'Home'], ['/posts', 'Posts'], ['/playlists', 'Playlists'],
       ['/actors', 'Actors'], ['/stats', 'Database Stats'],
-      ['/admin/recycle', 'Recycle Bin'], ['/profile', 'Profile Settings'],
+      ['/admin/failed-files', 'Failed Files'], ['/admin/recycle', 'Recycle Bin'], ['/profile', 'Profile Settings'],
     ];
     for (const [path, width] of [['/dashboard', 320], ['/playlists', 390], ['/posts', 1200]]) {
       await page.setViewportSize({width, height: 700});

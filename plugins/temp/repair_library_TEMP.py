@@ -160,7 +160,7 @@ def _summary(run, heading):
         if run.cleanup_errors:
             lines.append(f"🧹 Cleanup failures: <code>{run.cleanup_errors:,}</code>")
         if not heading.endswith("running") and (run.probe_failed or run.errors):
-            lines.append("\nReview Recycle Bin → Failed Files or choose Retry failed files in /repair_library.")
+            lines.append("\nReview Admin → Failed Files or choose Retry failed files in /repair_library.")
     return "\n".join(lines)
 
 
@@ -339,8 +339,8 @@ async def _repair_file(client, collection, doc, run, pending):
                 need_thumb = False
             return None
         except FloodWait as exc:
-            if attempt == 3:
-                return _error(stage, f"Telegram rate limit after four attempts. Last wait was {exc.value}s.")
+            if run.status is None or attempt == 3:
+                return _error(stage, f"Telegram rate limit. Wait {exc.value}s before retrying.")
             await _show(run, _summary(run, f"⏳ Telegram rate limit: waiting {exc.value + 10}s"))
             await _pause(run, exc.value + 10)
             if run.stop.is_set():
@@ -389,6 +389,49 @@ async def _read_repair_page(collection, phase_query, run, *, last_id=None, has_l
             return []
 
 
+async def _process_record(client, run, collection, fid, phase_query, pending):
+    # Claim before Telegram work so cancellation or a crash
+    # also defers this record to a future run.
+    claimed = await collection.find_one_and_update(
+        {"$and": [{"_id": fid}, phase_query]},
+        {"$set": {RETRY_FIELD: run.claim}},
+        projection=_REPAIR_PROJECTION, return_document=ReturnDocument.AFTER)
+    if claimed is None:
+        return False
+    run.scanned += 1
+    error = await _repair_file(client, collection, claimed, run, pending)
+    # Probe failures have a separate flag shared with the file editor.
+    # Other failures retain the retry marker until a successful retry.
+    if error:
+        run.errors += 1
+        update = {"$set": {RETRY_FIELD: run.token, ERROR_FIELD: error}}
+    else:
+        update = {"$unset": {RETRY_FIELD: "", ERROR_FIELD: ""}}
+    await collection.update_one({"_id": fid, RETRY_FIELD: run.claim}, update)
+    return True
+
+
+async def retry_file(client, fid, copies):
+    """Run the same repair steps for the reviewed copies, without a library scan."""
+    run = RepairRun(scope="failed")
+    if not library_maintenance.try_begin_repair(run.claim):
+        return False
+    pending = []
+    try:
+        for source, snapshot in copies.items():
+            # A preceding source can fix a mirror. Recheck eligibility, and
+            # never take over a different retry claim.
+            marker = snapshot.get(RETRY_FIELD, {"$exists": False})
+            query = {"$and": [_scope_query(run.scope, run.token), {RETRY_FIELD: marker}]}
+            await _process_record(client, run, FILE_COLLECTIONS[source], fid, query, pending)
+        return True
+    finally:
+        try:
+            await _flush_messages(client, pending, run)
+        finally:
+            library_maintenance.end_repair()
+
+
 async def run_repair(client, run):
     phase_query = _scope_query(run.scope, run.token)
     pending = []
@@ -414,24 +457,8 @@ async def run_repair(client, run):
                     if run.stop.is_set():
                         break
                     last_id, has_last = doc["_id"], True
-                    # Claim before Telegram work so cancellation or a crash
-                    # also defers this record to a future run.
-                    claimed = await collection.find_one_and_update(
-                        {"$and": [{"_id": doc["_id"]}, phase_query]},
-                        {"$set": {RETRY_FIELD: run.claim}},
-                        projection=_REPAIR_PROJECTION, return_document=ReturnDocument.AFTER)
-                    if claimed is None:
+                    if not await _process_record(client, run, collection, last_id, phase_query, pending):
                         continue
-                    run.scanned += 1
-                    error = await _repair_file(client, collection, claimed, run, pending)
-                    # Probe failures have a separate flag shared with the file editor.
-                    # Other failures retain the retry marker until a successful retry.
-                    if error:
-                        run.errors += 1
-                        update = {"$set": {RETRY_FIELD: run.token, ERROR_FIELD: error}}
-                    else:
-                        update = {"$unset": {RETRY_FIELD: "", ERROR_FIELD: ""}}
-                    await collection.update_one({"_id": last_id, RETRY_FIELD: run.claim}, update)
                     if run.scanned % 10 == 0 or run.scanned == run.total:
                         await _show(run, _summary(run, "🔄 Library repair running"))
                     if not run.stop.is_set():

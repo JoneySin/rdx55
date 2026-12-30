@@ -78,7 +78,7 @@ async function checkBrand(logo){
  assert.notEqual(dark.subColor,light.subColor,'subtitle adapts to theme');
  await page.setViewportSize({width:320,height:800});
  await page.locator('#navEdge').click();
- for(const [href,name] of [['/dashboard','Home'],['/posts','Posts'],['/playlists','Playlists'],['/actors','Actors'],['/stats','Database Stats'],['/admin/recycle','Recycle Bin'],['/profile','Profile Settings']]){
+ for(const [href,name] of [['/dashboard','Home'],['/posts','Posts'],['/playlists','Playlists'],['/actors','Actors'],['/stats','Database Stats'],['/admin/failed-files','Failed Files'],['/admin/recycle','Recycle Bin'],['/profile','Profile Settings']]){
    const link=page.locator(`.sb-link[href="${href}"]`);
    assert.equal(await link.locator('svg.sb-icon path').count(),1);
    assert.equal(await link.locator('.sb-icon').getAttribute('aria-hidden'),'true');

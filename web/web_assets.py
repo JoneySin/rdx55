@@ -441,7 +441,7 @@ document.addEventListener('DOMContentLoaded',function(){
         const t=e.touches[0],open=drawer.classList.contains('open');
         if(!open){
             if(document.body.style.overflow==='hidden'||(innerWidth>768&&t.clientX>260))return;
-            if(e.target.closest('input,textarea,select,video,button:not(#navEdge,.grp-title,.group-poster-trigger,.file-poster-trigger,.text-file-trigger),[contenteditable],dialog,[role=dialog],.inline-player-backdrop,.cdd-menu,.cropper-container'))return;
+            if(e.target.closest('input,textarea,select,video,button:not(#navEdge,.grp-title,.fc-name,.group-poster-trigger,.file-poster-trigger,.text-file-trigger),[contenteditable],dialog,[role=dialog],.inline-player-backdrop,.cdd-menu,.cropper-container'))return;
             for(let el=e.target;el&&el!==document.body;el=el.parentElement){
                 if(el.scrollWidth>el.clientWidth&&/auto|scroll/.test(getComputedStyle(el).overflowX))return;
             }
@@ -1306,6 +1306,7 @@ NAV_MENU = (
     ("playlists", "/playlists", "M3 5h18M3 10h11M3 15h7m5-2 7 4-7 4Z", "Playlists"),
     ("actors", "/actors", "M15 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM3 21v-1a6 5 0 0 1 6-5h4a6 5 0 0 1 6 5v1M18 5a4 4 0 0 1 0 7m2 4q2 1 2 4", "Actors"),
     ("stats", "/stats", "M4 20V10m8 10V4m8 16v-7", "Database Stats"),
+    ("failed", "/admin/failed-files", "M10 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h6M10 3l5 5h-5V3m7 9a5 5 0 1 0 0 10 5 5 0 1 0 0-10Zm0 3v2m0 2h.01", "Failed Files"),
     ("recycle", "/admin/recycle", "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15m-9 4v7m4-7v7", "Recycle Bin"),
     ("profile", "/profile", "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM6 18.5q6-7 12 0", "Profile Settings"),
 )
