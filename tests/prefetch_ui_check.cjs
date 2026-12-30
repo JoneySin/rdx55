@@ -7,7 +7,7 @@ const assert=require('node:assert/strict');
  await page.route('**/*',r=>{
    if(!r.request().url().startsWith(base+'/'))return r.abort();
    const u=new URL(r.request().url());
-   if(u.pathname==='/api/search'&&u.searchParams.get('gf')==='single'&&u.searchParams.get('offset')==='21'){
+   if(u.pathname==='/api/search'&&u.searchParams.get('gf')==='single'&&u.searchParams.get('offset')!=='0'){
      count++;if(count===1)return r.fulfill({status:503,contentType:'application/json',body:'{"error":"temporary"}'});
    }
    return r.continue();
@@ -17,8 +17,10 @@ const assert=require('node:assert/strict');
  await page.locator('#cddGfBtn').click();
  await page.locator('#cddGfMenu [data-val=single]').click();
  await page.waitForFunction(()=>!activeSearch && nextPagePrefetch?.url.includes('gf=single'));
+ const nextUrl=await page.evaluate(()=>new URL(nextPagePrefetch.url,location.origin).href);
+ assert.equal(new URL(nextUrl).searchParams.get('offset'),String(await page.locator('#results > .file-card').count()));
  assert.equal(count,0);
- await Promise.all([page.waitForResponse(r=>r.url().includes('gf=single')&&r.url().includes('offset=21')),page.locator('#nBtn').focus()]);
+ await Promise.all([page.waitForResponse(r=>r.url()===nextUrl),page.locator('#nBtn').focus()]);
  await page.locator('#nBtn').click();await page.locator('#pgInfo').filter({hasText:'Page 2'}).waitFor();
  assert.equal(count,2);assert.ok(await page.locator('#results > .file-card').count()>0);assert.deepEqual(errors,[]);
  // A slow response must not replace the current query during the debounce window.

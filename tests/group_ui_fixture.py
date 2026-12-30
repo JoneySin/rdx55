@@ -140,6 +140,18 @@ async def seed_scan_examples(_req):
     return web.json_response({"ok": True})
 
 
+async def seed_grid(_req):
+    # 44 standalone videos plus the existing two groups and three singles.
+    await cols["primary"].insert_many([
+        {"_id": f"grid{i:02}", "file_ref": f"grid{i:02}", "file_type": "video",
+         "file_name": f"Voyage {i:02} 1080p.mp4", "file_size": 421234567,
+         "duration": 4500 + i, "meta": {"w": 1920, "h": 1080}, "added_on": 1000 - i}
+        for i in range(44)
+    ])
+    api._invalidate_search_caches()
+    return web.json_response({"ok": True})
+
+
 async def seed_mixed_recent(_req):
     now = int(time.time()) + 10000
     members = [f'oldgroup{i:02}' for i in range(27)]
@@ -225,6 +237,7 @@ app.router.add_get("/fixture/landing", stream.root_route_handler)
 app.router.add_get("/fixture/actor-cards", actor_cards)
 app.router.add_post("/fixture/seed_auto", seed_automatic_examples)
 app.router.add_post("/fixture/seed_scan", seed_scan_examples)
+app.router.add_post("/fixture/seed_grid", seed_grid)
 app.router.add_post("/fixture/seed_mixed_recent", seed_mixed_recent)
 app.router.add_get("/api/thumb", thumb)
 app.router.add_get("/fixture/source-card", source_card)

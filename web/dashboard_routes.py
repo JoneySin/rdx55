@@ -357,8 +357,6 @@ function resetMediaPage(grid){
 }
 function paintMediaRows(grid,rows,switching=false){
     grid._modeRows=rows;
-    const counter=document.getElementById('libraryCount');
-    if(counter)counter.textContent=rows.length+(rows.length===1?' item':' items')+' on this page';
     grid.className='res-grid mode-'+pMode+(selMode?' sel-mode':'');
     grid.innerHTML=rows.map(f=>f.group?groupHtml(f):cardHtml(f,false)).join('');
     renderSelBar();
@@ -1418,7 +1416,6 @@ document.addEventListener('DOMContentLoaded',function(){
 
 SEARCH_ZONE = (
     '<div class="search-zone">'
-      '<div class="library-heading"><h1>Media library</h1><span id="libraryCount"></span></div>'
       '<div class="search-box home-search-panel">'
         '<div class="search-row1">'
             '<div class="search-wrap" id="qWrap">'
@@ -1466,8 +1463,6 @@ SEARCH_ZONE = (
     '</div>'
     '<div class="main" style="padding-top:4px;">'
         '<div style="padding:0 2px">'
-            '<div class="library-columns" aria-hidden="true"><span>Title</span><span>Details</span>'
-                '<span>Quality &amp; episodes</span><span>Source</span></div>'
             '<div id="results" class="res-grid">'
                 '<div class="empty"><div class="empty-icon">&#8981;</div>'
                 '<p>Find your favorite movies and TV shows.</p></div>'

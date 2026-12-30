@@ -139,7 +139,6 @@ WEB_SKIN = r'''
 .search-zone .home-search-panel{padding:12px}
 .home-search-panel :is(.search-wrap,.cdd-wrap){min-height:42px;border-radius:8px}
 .home-search-panel .gf-wrap{box-shadow:none}
-#results.res-grid{gap:12px}
 #results :is(.file-card,.grp-card):not(.sel){border-radius:12px;box-shadow:none}
 #results :is(.fc-name,.grp-title){font-size:15px;font-weight:700;letter-spacing:-.015em}
 #results.mode-none .file-card:has(>.fc-text-info)>.fc-body{order:-1;padding:13px 13px 4px;flex:none}
@@ -168,7 +167,6 @@ WEB_SKIN = r'''
 #results .source-pill.master .source-dot{background:#ff2635;box-shadow:0 0 4px #ff263580}
 #results :is(.poster-box,.pb){background-color:var(--bg3)}
 .pagination .pg-btn:not(:disabled){min-height:40px;border-radius:8px}
-@media(min-width:600px) and (max-width:899px){#results.res-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(hover:hover) and (prefers-reduced-motion:no-preference){
   #results :is(.file-card,.grp-card,.fc):hover{border-color:#e50914;box-shadow:0 8px 24px #0003}
   #results :is(.fc-poster,.fp){transition:transform .32s ease}
