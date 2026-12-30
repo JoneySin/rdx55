@@ -112,5 +112,30 @@ const assert=require('node:assert/strict');
      assert.deepEqual(await styles(page.locator(menu+' .cdd-item').nth(1)),homeItem,theme+' '+path+' option');
    }
  }
+ const baseline=new Map();
+ for(const path of ['/dashboard','/actors','/posts','/playlists']){
+   await page.goto(base+path);
+   for(const width of [320,390,768,959,960,1536,1920]){
+     await page.setViewportSize({width,height:800});
+     const bar=page.locator('.search-box').first();
+     const rect=await bar.boundingBox();
+     const field=await bar.locator('.search-wrap').boundingBox();
+     if(path==='/dashboard')baseline.set(width,rect);
+     const home=baseline.get(width);
+     const label=path+' '+width;
+     if(width>=960){
+       for(const key of ['x','width','height'])assert.ok(Math.abs(rect[key]-home[key])<1,label+' '+key+' '+rect[key]+' vs '+home[key]);
+       if(path!=='/dashboard'){
+         const grid=await page.locator('.dir-grid,#plGrid').boundingBox();
+         if(grid)assert.ok(Math.abs(grid.width-home.width)<1,label+' grid');
+       }
+     }
+     for(const control of await bar.locator('.cdd-wrap,.s-row-2>button').all()){
+       const r=await control.boundingBox();
+       assert.ok(r.x>=rect.x && r.x+r.width<=rect.x+rect.width+1,label+' overflow');
+       if(width>=960)assert.ok(Math.abs(field.y-r.y)<1,label+' inline');
+     }
+   }
+ }
  assert.deepEqual(errors,[]);await browser.close();console.log('Home search panel: shared style, themes, filters and responsive menus OK');
 })().catch(e=>{console.error(e);process.exit(1)});

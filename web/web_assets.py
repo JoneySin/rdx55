@@ -99,16 +99,6 @@ DIRECTORY_CSS = """
 
     <style>
         .dir-grid { display:grid; }
-        .s-row-1 { display: flex; gap: 10px; margin-bottom: 12px; position: relative; }
-        .s-input { flex: 1; background:var(--bg3); border:1px solid var(--border); padding:12px 16px; color:var(--text); border-radius:8px; outline:none; font-family:inherit; font-weight:600; font-size:14px; transition:0.2s; }
-        .s-input:focus { border-color:var(--accent); }
-        .s-spinner { display:none; position:absolute; right:14px; top:50%; transform:translateY(-50%); width:16px; height:16px; border:2px solid var(--border); border-top-color:var(--accent); border-radius:50%; animation:sSpin .6s linear infinite; }
-        .s-row-1.loading .s-spinner { display:block; }
-        @keyframes sSpin { to { transform:translateY(-50%) rotate(360deg); } }
-        .s-btn { background:var(--accent); color:#fff; border:none; padding:0 24px; border-radius:8px; font-weight:800; cursor:pointer; transition:0.2s; white-space:nowrap; }
-        .s-btn:hover { background:var(--accent-hover); transform:scale(1.02); }
-
-        .s-row-2 { display: flex; gap: 10px; flex-wrap:wrap; align-items:center; }
     </style>
 """ + DIRECTORY_FILTER_CSS + """
     <style>

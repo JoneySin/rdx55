@@ -47,22 +47,27 @@ DESKTOP_CSS = r'''
     mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='black' stroke-width='1.8' fill='none' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='4'/%3E%3Cpath d='M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5'/%3E%3C/svg%3E") center/contain no-repeat}
   .light .desk-nav+.topbar-right .theme-btn:not(.sel-fab)::before{
     mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M20 15A9 9 0 0 1 9 3a9.4 9.4 0 1 0 11 12Z' fill='none' stroke='black' stroke-width='2'/%3E%3C/svg%3E")}
-  body .search-zone,.search-zone+.main{padding-inline:var(--gutter);max-width:none}
+  body .search-zone,.search-zone+.main,body .list-page,body .pl-page{padding-inline:var(--gutter);max-width:none}
   body .search-zone{padding-block:22px 12px}
   .search-zone+.main>div:first-child{padding-inline:0!important}
-  .search-zone .home-search-panel.search-box{display:flex;align-items:center;gap:10px}
-  .home-search-panel #qWrap{flex:1;background:var(--bg);border-width:1px}
-  .home-search-panel #q{font-size:14px}
-  .home-search-panel .cdd-wrap{flex:none;width:clamp(145px,14vw,180px)}
+  body .list-page{padding-top:22px}
+  .list-search .s-row-2{display:contents}
+  .list-search .s-row-2>button{flex:0 0 auto!important}
+  .list-search .filter-label{display:inline;font-size:12px;font-weight:500;color:var(--muted);margin-right:5px}
+  .list-search .filter-value{flex:1}
+  .search-box:is(.home-search-panel,.actor-search-panel,.list-search){display:flex;flex-direction:row;align-items:center;gap:10px}
+  .search-box .search-wrap{flex:1;background:var(--bg);border-width:1px}
+
+  .search-box .cdd-wrap{flex:none;width:clamp(145px,14vw,180px)}
   .home-search-panel #cddColWrap{width:clamp(171px,15vw,198px)}
   .home-search-panel #cddGfWrap:not(.filter-active){background:var(--bg3);color:var(--text);border-color:var(--border);box-shadow:none}
   .home-search-panel #cddGfWrap:not(.filter-active) :is(.cdd-kicker,.cdd-arrow){color:var(--muted)}
   .home-search-panel #cddGfWrap:not(.filter-active) .cdd-btn:focus-visible{outline-color:var(--accent)}
-  .home-search-panel .cdd-wrap .cdd-arrow{font-size:0;width:7px;height:7px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
-  .home-search-panel .cdd-btn[aria-expanded=true]+.cdd-arrow{transform:rotate(225deg)}
-  .home-search-panel .cdd-wrap:hover{border-color:var(--muted)}
-  .home-search-panel .cdd-btn .cdd-kicker{font-size:12px;font-weight:500}
-  .home-search-panel .cdd-wrap .cdd-btn{font-size:13px}
+  .search-box .cdd-wrap .cdd-arrow{font-size:0;width:7px;height:7px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
+  .search-box .cdd-btn[aria-expanded=true]+.cdd-arrow{transform:rotate(225deg)}
+  .search-box .cdd-wrap:hover{border-color:var(--muted)}
+  .search-box .cdd-btn .cdd-kicker{font-size:12px;font-weight:500}
+  .search-box .cdd-wrap .cdd-btn{font-size:13px}
 }
 
 /* Both view modes keep the same cards and cursor when the grid reflows. */

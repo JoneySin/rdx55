@@ -26,30 +26,6 @@ SEARCH_PANEL_CSS = """
 }
 @media(max-width:767px){.search-row2 .cdd-wrap{flex:1 1 0;min-width:0}.search-row1 .gf-wrap{flex:0 0 100px}}
 
-.search-wrap{flex:1;min-width:0;display:flex;align-items:center;background:var(--bg3);border:1.5px solid var(--border);border-radius:12px;padding:0 8px 0 16px;gap:8px;overflow:hidden;min-height:38px;transition:border-color .18s,box-shadow .18s}
-.search-wrap:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px rgba(229,9,20,.12)}
-.search-clear{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;flex-shrink:0;border:0;border-radius:999px;background:transparent;color:var(--muted);font-size:16px;line-height:1;cursor:pointer;transition:background .15s,color .15s}
-.search-clear[hidden]{display:none}
-.search-clear:hover{background:var(--bg4);color:var(--text)}
-.search-clear:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
-.search-spinner{display:none;width:15px;height:15px;flex-shrink:0;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:searchSpin .6s linear infinite}
-.search-wrap.loading .search-spinner{display:inline-block}
-@keyframes searchSpin{to{transform:rotate(360deg)}}
-.search-input{flex:1;min-width:0;width:100%;background:transparent;border:none;outline:none;color:var(--text);caret-color:var(--accent);font-size:14px;font-weight:600;padding:6px 0;font-family:inherit;-webkit-tap-highlight-color:transparent}
-.search-wrap .search-input:focus{box-shadow:none}
-.search-input::placeholder{color:var(--muted);font-weight:400}
-.search-input:-webkit-autofill,
-.search-input:-webkit-autofill:hover,
-.search-input:-webkit-autofill:focus,
-.search-input:-webkit-autofill:active{
-  -webkit-box-shadow:0 0 0 100px var(--bg3) inset !important;
-  box-shadow:0 0 0 100px var(--bg3) inset !important;
-  -webkit-text-fill-color:var(--text) !important;
-  caret-color:var(--accent) !important;
-  border-radius:999px;
-  transition:background-color 9999s ease-in-out 0s;
-}
-
 .home-search-panel .cdd-btn,.actor-search-panel .cdd-btn{background:none;border:0;padding:0;color:inherit;font:inherit;text-align:left;min-width:0;flex:1;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center}
 .home-search-panel .cdd-kicker,.actor-search-panel .cdd-kicker{font-size:11px;font-weight:600;color:var(--muted);margin-right:5px;flex-shrink:0}
 @media(max-width:767px){.home-search-panel .cdd-kicker,.actor-search-panel .cdd-kicker{display:none}}

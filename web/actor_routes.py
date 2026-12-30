@@ -31,7 +31,7 @@ async def actors_directory_page(req):
 
     js_logic = catalog_navigation('dir', has_next_init)
 
-    page_body = f'''<div class="main" style="padding-top:20px; max-width:1100px; margin:0 auto; padding-left:20px; padding-right:20px;">{search_ui}{initial_grid}{js_logic}</div>'''
+    page_body = f'''<div class="list-page">{search_ui}{initial_grid}{js_logic}</div>'''
     return build_page("Directory Catalog - YourX", flash_message(req) + page_body, "", "actors", role)
 
 @actor_routes.get('/api/directory/search')

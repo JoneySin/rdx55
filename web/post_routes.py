@@ -483,7 +483,7 @@ async def posts_directory_page(req):
 
     js_logic = catalog_navigation('post', has_next_init)
 
-    return build_page("Posts Catalog", flash_message(req) + f'<div class="main" style="padding-top:20px; max-width:1100px; margin:0 auto; padding-left:20px; padding-right:20px;">{search_ui}{initial_grid}{js_logic}</div>', "", "posts", role)
+    return build_page("Posts Catalog", flash_message(req) + f'<div class="list-page">{search_ui}{initial_grid}{js_logic}</div>', "", "posts", role)
 
 @post_routes.get('/api/posts/search')
 async def api_posts_search(req):
