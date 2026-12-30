@@ -2669,7 +2669,9 @@ async def _group_cleanup(pull_ids=None, strict=False, dissolve_ids=()):
             if deleted.deleted_count:
                 await _mark_files(members, "", expected_gid=gid, strict=True)
                 thumb_cache.pop(f"g:{gid}", None)
-        await groups.delete_many({"file_ids": {"$size": 0}})
+        # Targeted cleanup already removed all affected empty groups above.
+        if not dissolve_ids and not pull_ids:
+            await groups.delete_many({"file_ids": {"$size": 0}})
     except Exception as e:
         logger.warning(f"group cleanup failed: {e}")
         if strict:
@@ -3269,6 +3271,21 @@ async def _check_episode_add(target, items, episode):
     return None
 
 
+def _group_cover_fields(data, members):
+    fields = {}
+    if "thumb_file_id" in data:
+        fid = str(data.get("thumb_file_id") or "").strip()
+        col = str(data.get("thumb_col") or "").strip().lower()
+        if fid and (col not in FILE_COLLECTIONS or fid not in members):
+            raise ValueError("Thumbnail must be a file in this group and in a file collection.")
+        fields.update(thumb_fid=fid, thumb_col=col if fid else "")
+    if data.get("clear_custom"):
+        fields["thumb_url"] = ""
+    if fields:
+        fields["thumb_revision"] = uuid.uuid4().hex
+    return fields
+
+
 @search_routes.post("/api/group/save")
 @_serialize_group_writes
 async def api_group_save(req):
@@ -3315,6 +3332,7 @@ async def api_group_save(req):
                 return web.json_response({"error": problem}, status=409, dumps=fast_json)
         auto_keys = sorted(set().union(*(_file_auto_keys(name) for _, name in items)))
         try:
+            cover = _group_cover_fields(data, set(file_ids).union((target or {}).get("file_ids") or []))
             episode_data = _episode_updates(data, file_ids) if not target else {}
             if not target:
                 episode_data.update(_quality_updates(data, file_ids))
@@ -3331,7 +3349,7 @@ async def api_group_save(req):
                 add["files"] = {"$each": [{"id": i, "name": n} for i, n in fresh]}
             if auto_keys:
                 add["auto_keys"] = {"$each": auto_keys}
-            changes = {"updated_at": now, "scanned_at": 0}
+            changes = {"updated_at": now, "scanned_at": 0, "manual_edit": True, **cover}
             if episode and episode.get("create") and target.get("episode_order"):
                 # Insert a missing episode without reordering the admin's other entries.
                 rank = episode_sort_key(episode["key"])
@@ -3373,8 +3391,10 @@ async def api_group_save(req):
                 "files": members,
                 "auto_keys": auto_keys, "excluded": [], "group_type": saved_type, **episode_data,
                 "thumb_fid": "", "thumb_col": "", "thumb_url": "", "scanned_at": 0,
-                "created_at": now, "updated_at": now})
+                "created_at": now, "updated_at": now, "manual_edit": True, **cover})
 
+        if cover:
+            thumb_cache.pop(f"g:{gid}", None)
         other = {"_id": {"$ne": gid}, "file_ids": {"$in": file_ids}}
         affected = [str(group["_id"]) async for group in groups.find(other, {"_id": 1})]
         await groups.update_many(other, {
@@ -3386,7 +3406,10 @@ async def api_group_save(req):
         try:
             await _mark_files(file_ids, gid, strict=True)
         finally:
-            await _group_cleanup(dissolve_ids=affected, strict=True)
+            if affected:
+                await _group_cleanup(dissolve_ids=affected, strict=True)
+            else:
+                _invalidate_search_caches()
         return web.json_response({"success": True, "group_id": gid, "num": num,
                                   "group_name": name, "group_type": saved_type}, dumps=fast_json)
     except Exception as e:
@@ -3443,8 +3466,10 @@ async def api_group_update(req):
             _invalidate_search_caches()
             return web.json_response({"success": True})
         upd = {"updated_at": int(time.time())}
-        if "thumb_file_id" in data or data.get("clear_custom"):
-            upd["thumb_revision"] = uuid.uuid4().hex
+        try:
+            upd.update(_group_cover_fields(data, g.get("file_ids") or []))
+        except ValueError as exc:
+            return web.json_response({"error": str(exc)}, status=400, dumps=fast_json)
         if "group_type" in data:
             kind = data["group_type"]
             if not isinstance(kind, str) or kind not in GROUP_TYPES:
@@ -3473,17 +3498,7 @@ async def api_group_update(req):
                 upd["actors"] = clean_actors
             if clean_caption is not None:
                 upd["caption"] = clean_caption
-        if "thumb_file_id" in data:
-            tf = str(data.get("thumb_file_id") or "").strip()
-            tc = str(data.get("thumb_col") or "").strip().lower()
-            if tf:
-                if tc not in FILE_COLLECTIONS or tf not in (g.get("file_ids") or []):
-                    return web.json_response({"error": "Thumbnail must be a file in this group and in a file collection."}, status=400, dumps=fast_json)
-                upd["thumb_fid"], upd["thumb_col"] = tf, tc
-            else:
-                upd["thumb_fid"], upd["thumb_col"] = "", ""
         if data.get("clear_custom"):
-            upd["thumb_url"] = ""
             thumb_cache.pop(f"g:{gid}", None)
         upd["manual_edit"] = True
         result = await groups.update_one(_preview_write_filter(g, "files" in upd), {"$set": upd})

@@ -855,6 +855,23 @@ class GroupingIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(cards[0]["gid"], "")
         self.assertEqual(await self.groups.count_documents({}), 0)
 
+    async def test_single_save_validates_cover_before_moving_and_keeps_metadata(self):
+        await self.insert_files(doc('a', 'Episode 1'), doc('b', 'Episode 2', 'cloud'))
+        data = {'name': 'Series', 'group_type': 'series', 'items': [{'id': 'a'}, {'id': 'b'}],
+                'actors': ['Example'], 'caption': 'Caption', 'thumb_col': 'cloud',
+                'episode_labels': [{'id': 'b', 'label': 'BTS'}], 'thumb_file_id': 'missing'}
+        status, _ = await self.post('/api/group/save', data)
+        self.assertEqual(status, 400)
+        self.assertEqual(await self.groups.count_documents({}), 0)
+        data['thumb_file_id'] = 'b'
+        status, result = await self.post('/api/group/save', data)
+        self.assertEqual(status, 200, result)
+        saved = await self.groups.find_one({'_id': result['group_id']})
+        self.assertEqual((saved['thumb_fid'], saved['thumb_col']), ('b', 'cloud'))
+        self.assertTrue(saved['thumb_revision'])
+        for field in ('actors', 'caption', 'episode_labels'):
+            self.assertEqual(saved[field], data[field])
+
     async def test_saved_group_stats_follow_create_type_change_and_removal(self):
         await self.insert_files(doc('a', 'Episode 1'), doc('b', 'Episode 2', 'cloud'))
         status, result = await self.post('/api/group/save', {

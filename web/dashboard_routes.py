@@ -328,6 +328,42 @@ function paintMediaRows(grid,rows,switching=false){
     renderSelBar();
     animateLibrary(grid,null,switching);
 }
+// Apply only confirmed moves. The fresh search reconciles counts and fills page gaps.
+function reconcileMovedFiles(ids,destination,sourceCollection){
+    const grid=document.getElementById('results')||document.getElementById('actor_video_results');
+    if(!grid?._modeRows)return;
+    if(sourceCollection){
+        const filter=grid.id==='results'?curCol:actCol;
+        if(filter!==sourceCollection)return; // All still contains the file.
+    }
+    const moved=new Set(ids);
+    const retained=[];
+    for(const row of grid._modeRows){
+        if(row.group){
+            if(String(row.gid)!==String(destination)||sourceCollection){
+                const left=row.variants.filter(v=>!moved.has(v.file_id));
+                if(left.length!==row.variants.length){
+                    if(!left.length)continue;
+                    row.variants=left;
+                    row.count=left.length;
+                }
+            }
+        }else if(moved.has(row.file_id))continue;
+        retained.push(row);
+    }
+    grid._modeRows=retained;
+    for(const card of grid.querySelectorAll('.file-card[data-fid]')){
+        if(!moved.has(card.dataset.fid))continue;
+        const parent=card.closest('.grp-card');
+        if(parent&&!sourceCollection&&String(GROUP_DATA[parent.dataset.gk]?.gid)===String(destination))continue;
+        card.remove();
+    }
+    for(const card of grid.querySelectorAll('.grp-card[data-gk]')){
+        const group=GROUP_DATA[card.dataset.gk];
+        if(group&&group.variants.every(v=>moved.has(v.file_id)) &&
+           (sourceCollection||String(group.gid)!==String(destination)))card.remove();
+    }
+}
 function repaintMediaRows(id){
     const grid=document.getElementById(id);
     if(!grid?._modeRows||!grid.querySelector(':scope > .file-card,:scope > .grp-card'))return;
@@ -523,12 +559,21 @@ function renderSelBar(){
         if(fab)fab.style.display=selMode?'none':'inline-flex';
     }
     if(!selMode){if(bar)bar.remove();return;}
-    if(!bar){bar=document.createElement('div');bar.id='selBar';bar.className='sel-bar';document.body.appendChild(bar);}
+    if(!bar){
+        bar=document.createElement('div');bar.id='selBar';bar.className='sel-bar';
+        bar.innerHTML='<span aria-live="polite"></span>'+
+            '<button onclick="openSelectedGroup()">&#128279; Group</button>'+
+            '<button class="sel-scan" type="button" aria-label="Scan all and build groups" title="Scan all and build groups" onclick="scanAllGroups(event)">&#9881; Scan</button>'+
+            '<button class="alt" onclick="toggleSelMode()">Cancel</button>';
+        document.body.appendChild(bar);
+    }
+    updateSelectedCount(bar);
+}
+function updateSelectedCount(bar){
+    if(!bar)return;
     var n=selCount();
-    bar.innerHTML='<span>'+n+' selected</span>'+
-        '<button onclick="openSelectedGroup()"'+(n?'':' disabled style="opacity:.5"')+'>&#128279; Group</button>'+
-        '<button class="sel-scan" type="button" aria-label="Scan all and build groups" title="Scan all and build groups" onclick="scanAllGroups(event)">&#9881; Scan</button>'+
-        '<button class="alt" onclick="toggleSelMode()">Cancel</button>';
+    bar.firstElementChild.textContent=n+' selected';
+    bar.querySelector('button').disabled=!n;
 }
 function toggleSelMode(on){
     selMode=(typeof on==='boolean')?on:!selMode;
@@ -541,7 +586,7 @@ function toggleSel(card){
     var fid=card.getAttribute('data-fid');if(!fid)return;
     if(SEL[fid]){delete SEL[fid];card.classList.remove('sel');}
     else{SEL[fid]=FILE_DATA[fid]||{file_id:fid};card.classList.add('sel');}
-    renderSelBar();
+    updateSelectedCount(document.getElementById('selBar'));
 }
 function quickGroup(fid){
     toggleSelMode(true);
@@ -788,6 +833,7 @@ async function submitMerge(){
         var d=source.kind==='group'&&source.manual?
             await grpPost('/api/group/merge',{source:source.gid,target:target.id,expected_target:target.signature}):
             await grpPost('/api/group/save',payload);
+        reconcileMovedFiles(source.items.map(item=>item.id),target.id);
         state.saving=false;closeMergeModal(true);
         showToast('Moved to group #'+(d.num||target.id)+' · '+(d.group_name||target.name));refreshGridAfterEdit();
     }catch(e){
@@ -824,7 +870,10 @@ function gmSetBusy(busy){
 }
 function gmCancelPickLookup(){++gmPickRequest;if(gmPickAbort){gmPickAbort.abort();gmPickAbort=null;}}
 function closeGroupModal(){if(gmSaveInProgress){showToast('Please wait for the save to finish.');return;}clearTimeout(gmSearchTimer);++gmSearchRequest;gmCancelPickLookup();if(gmCropper){gmCropper.destroy();gmCropper=null;}var m=document.getElementById('grpModal');if(m)m.remove();}
-function gmThumbUrl(f){return '/api/thumb?file_id='+encodeURIComponent(f.file_id)+'&col='+encodeURIComponent(f.raw_collection||'primary')+'&v='+encodeURIComponent(GM.ts);}
+function gmThumbUrl(f){
+    if(typeof f.tg_thumb==='string'&&f.tg_thumb.startsWith('/api/thumb?'))return esc(f.tg_thumb);
+    return '/api/thumb?file_id='+encodeURIComponent(f.file_id)+'&col='+encodeURIComponent(f.raw_collection||'primary')+'&v='+encodeURIComponent(GM.ts);
+}
 function openGroupModal(o){
     if(gmSaveInProgress)return;
     gmImageReading=false;
@@ -1093,13 +1142,6 @@ async function saveGroupModal(){
             blob=gmCropper?await exportThumbCrop(gmCropper):file;
             if(!blob)throw new Error('Could not prepare the group cover');
         }
-        if(create){
-            var body={items:GM.files.map(function(f){return {id:f.file_id,name:f.name};}),group_id:GM.pick||'',name:name};
-            if(joining)body.expected_target=GM.pickTarget.signature;
-            else Object.assign(body,{group_type:GM.type},episodes);
-            var d=await grpPost('/api/group/save',body);
-            gid=d.group_id;num=d.num;GM.savedGid=gid;savedAny=true;
-        }
         var upd={group_id:gid};
         if(!joining){upd.name=name;upd.group_type=GM.type;Object.assign(upd,episodes);
             upd.actors=GM.actors.slice();upd.caption=(document.getElementById('gmCaption')||{}).value||'';}
@@ -1116,7 +1158,16 @@ async function saveGroupModal(){
             if(tm==='auto'||tm==='member')change.thumb_file_id=upd.thumb_file_id;
             upd={group_id:gid,rename_episode:change};
         }
-        await grpPost('/api/group/update',upd);savedAny=true;
+        if(create){
+            var body=Object.assign({},upd,{items:GM.files.map(f=>({id:f.file_id})),group_id:GM.pick||''});
+            if(joining)body.expected_target=GM.pickTarget.signature;
+            var d=await grpPost('/api/group/save',body);
+            gid=d.group_id;num=d.num;GM.savedGid=gid;
+            reconcileMovedFiles(GM.files.map(f=>f.file_id),gid);
+        }else{
+            await grpPost('/api/group/update',upd);
+        }
+        savedAny=true;
         if(tm==='newupload'){
             if(blob){
                 showToast('Uploading thumbnail…');

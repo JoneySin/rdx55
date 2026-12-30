@@ -902,6 +902,7 @@ async function moveFileFromEditor(){
     try{
         var r=await fetch('/api/group/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({group_id:target.id,items:[{id:activeFid}],expected_target:target.signature})});
         var d=await r.json().catch(function(){return {};});if(!r.ok||!d.success)throw new Error(d.code==='target_changed'?'Destination changed. Check the group again.':(d.error||'Move failed.'));
+        if(typeof reconcileMovedFiles==='function')reconcileMovedFiles([activeFid],target.id);
         fileEditorGroup=String(d.group_id||target.id);document.getElementById('emCurrentGroup').textContent='Current group: #'+fileEditorGroup;
         document.getElementById('emGroupId').value='';fileGroupChanged();fileGroupStatus('Moved to group #'+fileEditorGroup+'. Other edits still need to be saved.',false);refreshGridAfterEdit();
     }catch(e){
@@ -1003,7 +1004,12 @@ async function saveAllChanges(){
     try{
         // A move collision must be rejected before an optional thumbnail upload
         // can update other copies. After a successful move, retries use its new source.
-        if(moveCol!==col){await saveMetadata();moved=true;col=moveCol;activeCol=moveCol;}
+        if(moveCol!==col){
+            await saveMetadata();
+            const previous=col;
+            moved=true;col=moveCol;activeCol=moveCol;
+            if(typeof reconcileMovedFiles==='function')reconcileMovedFiles([fid],null,previous);
+        }
         if(fileInput.files&&fileInput.files[0]){
             var blob=fileInput.files[0];
             if(cropperInstance){
