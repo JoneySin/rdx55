@@ -2209,13 +2209,16 @@ class GroupingIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(api._stream_jobs)
 
     async def test_index_conflict_isolated(self):
-        create = AsyncMock(side_effect=[RuntimeError("IndexOptionsConflict"), None, None, None])
+        create = AsyncMock(side_effect=[RuntimeError("IndexOptionsConflict")] + [None] * 5)
         with (patch.object(db.primary, "create_index", create),
               patch.object(db, "db", self.db), patch.object(db, "actors", self.db.Actors),
               patch.object(db, "posts", self.db.Posts), patch.object(db, "recycle_bin", self.db.RecycleBin),
               patch.object(db, "group_search_cursors", self.db.GroupSearchCursors)):
             self.assertIn("primary_text", await db.ensure_indexes())
-        self.assertEqual(create.await_count, 4)
+        self.assertEqual(create.await_count, 6)
+        for call, marker in zip(create.await_args_list[-2:], (db.RESOLUTION_FAILURE_FIELD, db.RETRY_FIELD)):
+            self.assertEqual(call.args[0], marker)
+            self.assertTrue(call.kwargs["sparse"])
         self.assertEqual(create.await_args_list[2].args[0], db.RECENT_ORDER)
         indexes = await self.db.RecycleBin.index_information()
         self.assertEqual(indexes["recycle_recent_idx"]["key"], db.RECYCLE_ORDER)

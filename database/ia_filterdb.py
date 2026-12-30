@@ -23,6 +23,7 @@ from pyrogram.file_id import FileId
 from pyrogram.errors import FloodWait
 from info import DATABASE_URL, DATABASE_NAME, USE_CAPTION_FILTER, DELETE_CHANNEL
 from utils import temp
+from library_maintenance import ERROR_FIELD, PROBE_ERROR_FIELD, RESOLUTION_FAILURE_FIELD, RETRY_FIELD
 from media_probe import should_probe_media, probe_telegram_file
 
 logger = logging.getLogger(__name__)
@@ -191,6 +192,8 @@ async def ensure_indexes():
         await ensure(col, "file_name", f"{name}_filename_idx")
         await ensure(col, RECENT_ORDER, f"{name}_recent_idx")
         await ensure(col, "group_id", f"{name}_group_idx", sparse=True)
+        for marker in (RESOLUTION_FAILURE_FIELD, RETRY_FIELD):
+            await ensure(col, marker, f"{name}{marker}_idx", sparse=True)
 
     await ensure(db["Playlists"], [("updated_at", -1), ("_id", -1)], "playlist_recent_idx")
     for catalog in (actors, posts):
@@ -339,7 +342,6 @@ def media_true_type(media):
             return real
     return obj_type
 
-RESOLUTION_FAILURE_FIELD = "_resolution_probe_failure"
 RESOLUTION_PROBE_VERSION = 1
 # This is an admin decision, not evidence that dimensions were probed.
 RESOLUTION_MANUAL_FIELD = "_resolution_manual_complete"
@@ -379,16 +381,23 @@ async def reconcile_manual_resolution(file_id, *, clear_quality=False):
                              "quality_override": {"$type": "string", "$regex": r"\S"},
                              "thumb_url": {"$type": "string", "$regex": r"^(?!NO_THUMB$)\S"},
                              "$or": [{"thumb_admin_set": True}, {"thumb_source": "web"}]}
+            # Older workers left a retry token on probe failures. Keep unrelated
+            # repair errors and any live claim when the admin fixes the resolution.
+            await col.update_one(
+                {**manual_fields, RESOLUTION_FAILURE_FIELD: True, ERROR_FIELD: {"$exists": False},
+                 RETRY_FIELD: {"$exists": True, "$not": re.compile("^running:")}},
+                {"$unset": {RETRY_FIELD: ""}},
+            )
             await col.update_one(
                 {**manual_fields, "meta.resolution_probe_v": {"$ne": RESOLUTION_PROBE_VERSION}},
-                {"$set": {RESOLUTION_MANUAL_FIELD: True}, "$unset": {RESOLUTION_FAILURE_FIELD: ""}},
+                {"$set": {RESOLUTION_MANUAL_FIELD: True}, "$unset": {RESOLUTION_FAILURE_FIELD: "", PROBE_ERROR_FIELD: ""}},
             )
             # A verified copy can still contain an old inconsistent failure
             # flag. Clear it without replacing verified status with manual.
             await col.update_one(
                 {**manual_fields, "meta.resolution_probe_v": RESOLUTION_PROBE_VERSION,
                  RESOLUTION_FAILURE_FIELD: True},
-                {"$unset": {RESOLUTION_FAILURE_FIELD: "", RESOLUTION_MANUAL_FIELD: ""}},
+                {"$unset": {RESOLUTION_FAILURE_FIELD: "", PROBE_ERROR_FIELD: "", RESOLUTION_MANUAL_FIELD: ""}},
             )
 
 
@@ -433,7 +442,7 @@ async def apply_media_meta_update(col, file_id, media, current_type=None, probed
 
     unset_fields = ["meta.err"]
     if clear_resolution_failure:
-        unset_fields.extend([RESOLUTION_FAILURE_FIELD, RESOLUTION_MANUAL_FIELD])
+        unset_fields.extend([RESOLUTION_FAILURE_FIELD, PROBE_ERROR_FIELD, RESOLUTION_MANUAL_FIELD])
     guard = {RESOLUTION_MANUAL_FIELD: {"$ne": True}} if repair and clear_resolution_failure else {}
     result = await col.update_one(
         {"_id": file_id, **guard},

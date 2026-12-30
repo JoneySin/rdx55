@@ -534,7 +534,7 @@ def probe_bytes(head, tail=None, file_name=""):
 
 
 async def fetch_file_range(client, file_ref, file_size, offset_mb, chunks_mb,
-                           timeout=FETCH_TIMEOUT):
+                           timeout=FETCH_TIMEOUT, *, diagnostics=None):
     if not client or not file_ref or chunks_mb <= 0:
         return b""
     try:
@@ -545,6 +545,8 @@ async def fetch_file_range(client, file_ref, file_size, offset_mb, chunks_mb,
     try:
         fid = FileId.decode(file_ref)
     except Exception:
+        if diagnostics is not None:
+            diagnostics["reason"] = "The Telegram media reference is invalid."
         return b""
     out = bytearray()
     cap = chunks_mb * 1024 * 1024
@@ -564,6 +566,9 @@ async def fetch_file_range(client, file_ref, file_size, offset_mb, chunks_mb,
     except FloodWait:
         raise
     except Exception as e:
+        if diagnostics is not None:
+            part = "end" if offset_mb else "start"
+            diagnostics["reason"] = f"Could not read the {part} of the video ({type(e).__name__})."
         logger.debug(f"[PROBE] range fetch fail (offset={offset_mb}MB): {str(e)[:80]}")
     return bytes(out)
 
@@ -620,20 +625,23 @@ def ffprobe_head(head):
 
 
 async def probe_telegram_file(client, file_ref, file_size=0, file_name="",
-                              head_mb=HEAD_MB, tail_mb=TAIL_MB):
+                              head_mb=HEAD_MB, tail_mb=TAIL_MB, *, diagnostics=None):
     if not client or not file_ref:
         return {}
     try:
         from pyrogram.errors import FloodWait
     except Exception:
         FloodWait = ()
+    opts = {"diagnostics": diagnostics} if diagnostics is not None else {}
     try:
-        head = await fetch_file_range(client, file_ref, file_size, 0, head_mb)
+        head = await fetch_file_range(client, file_ref, file_size, 0, head_mb, **opts)
     except FloodWait:
         raise
     except Exception:
         return {}
     if not head:
+        if diagnostics is not None:
+            diagnostics.setdefault("reason", "Telegram returned no video data.")
         return {}
     out = probe_bytes(head, None, file_name)
     if out.get("w") and out.get("h"):
@@ -650,7 +658,7 @@ async def probe_telegram_file(client, file_ref, file_size=0, file_name="",
             tail_off = max(0, total_mb - tail_mb)
             try:
                 tail = await fetch_file_range(
-                    client, file_ref, file_size, tail_off, tail_mb)
+                    client, file_ref, file_size, tail_off, tail_mb, **opts)
             except FloodWait:
                 raise
             except Exception:

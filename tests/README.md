@@ -369,18 +369,20 @@ limits must be measured in the deployment environment.
 `plugins/temp/repair_library_TEMP.py` is an optional, admin-only one-off tool
 (grouped with `plugins/temp/check_db_TEMP.py` so the whole `plugins/temp/`
 folder can be removed cleanly at any time).
-After deploying and restarting the bot, run `/repair_library` in Telegram. It
+After deploying and restarting the bot, run `/repair_library` in Telegram.
+Choose **New files only** for pending records with no recorded failure, or
+**Retry failed files** for failures and interrupted work. Cancel closes the menu.
+The chosen run
 scans Primary, Cloud, Archive and Master for pending metadata, video-resolution
 probes and thumbnails. Existing `TG_ID:`, `NO_THUMB`, web-custom posters and
 manual quality overrides are preserved. Backup the database before running it.
-Stop indexing and other database writers first; only a wipe in the same bot
-process is automatically excluded. Multiple bot instances need external coordination.
+One process permits one repair at a time. Multiple bot instances need external coordination.
 
 Video records are selected for a one-time resolution probe even if their metadata
 schema was already current. A successful probe saves dimensions and a versioned
 probe marker to source/Master copies; a failed probe does not replace the existing
 metadata or mark it verified and is counted under `Resolution probe failed (retry)`.
-A subsequent run retries these records. Probe success means the container metadata
+Choose **Retry failed files** to retry these records. Probe success means the container metadata
 was read, not an independent guarantee that it represents the visible video quality.
 An override still takes precedence. The initial pending count is records across
 collections; propagating a successful result may reduce the number processed.
@@ -390,25 +392,19 @@ to the configured thumbnail storage channel. There is a random 8–14 second pau
 after each processed record, in addition to processing time and Telegram FloodWaits;
 use Cancel to stop after the current operation.
 
-Each source/Master record is marked in MongoDB before processing. On a later run,
-new pending records from all collections are processed first; failed or interrupted
-records from earlier runs are retried afterwards. A failure in the current run is not
-retried again in that run (Telegram FloodWait retries within an individual attempt
-are unchanged). Successful records have the marker removed. If another operation has
-already repaired a marked record, the next run clears its marker without sending
-media. This ordering survives restarts but only applies to failures recorded after
-this feature is deployed; older failures have no history to distinguish them from
-new work. Marker writes must succeed, or the run stops rather than silently losing
-retry order. Records added while the scan is in progress may wait until another run.
+Each record gets a claim before Telegram work. An interruption leaves that
+record eligible for the next retry. A successful repair clears the failure.
+The selected scope applies to the whole run. A failed probe on one copy is
+shared with its mirrors so the same probe need not be repeated within a run.
 The scan reads small ordered pages and closes each MongoDB cursor before slow
 Telegram work, avoiding a long-idle cursor. A lost cursor or temporary connection
 failure during a page read is retried up to three times from the last processed ID;
 if retries or other database operations fail, the run reports interruption and can
 be run again. Live MongoDB cursor and failure behavior still require verification.
 Inspect probe failures, other errors and cleanup counts; rerun for pending work.
-Broken or inaccessible references are left unchanged so they can be retried. A group
-cover revision failure is reported separately: the thumbnail may already be saved,
-so refresh the affected group cover manually (the bot log records the file ID).
+Broken or inaccessible references are left unchanged for retry. Failed cover
+updates can be retried using the stored thumbnail. Cleanup failures are
+reported separately because they concern temporary Telegram messages.
 Only one repair can run **per bot instance**; never run multiple instances together.
 
 After checking the results, remove `plugins/temp/repair_library_TEMP.py` (or the whole `plugins/temp/` folder) and redeploy
@@ -591,23 +587,25 @@ For active-file browser coverage start `ACTIVE_BULK_FIXTURE=1 ALL2_UI_PORT=8779
 `ALL2_UI_URL=http://127.0.0.1:8779 NODE_PATH=/path/to/node_modules
 CHROMIUM_PATH=/path/to/chromium node tests/recycle_active_bulk_ui_check.cjs`.
 
-Resolution Failed in the Recycle Bin is an admin-only, searchable view of active
-records whose resolution probes failed after this feature was deployed. It uses
-the main file editor and does not offer Recycle Bin bulk actions. Older failure
-counters did not retain file IDs and cannot be reconstructed. Saving both a
-nonempty manual quality and an admin-uploaded thumbnail clears the failure on
-copies with both fields and records a separate manual-completion marker. Either
-can be saved first. This does not claim that resolution was probed or verified;
-manual-completed files are excluded from later resolution retries. Clearing the
-manual quality returns an unverified file to the failed list. A successful repair
-probe also clears the failure. The All collection is the Master catalog, as in
-the active Delete view.
+**Recycle Bin → Failed Files** lists active files with a failed probe or
+unfinished repair. All combines matching source and Master copies by file ID.
+Individual source filters review only the selected copy. New failures show
+the stage, reason, time and affected copies. Older markers can lack details.
+Historical counts without file IDs cannot be reconstructed.
+
+**Edit file** opens the same editor as the dashboard. A manual quality and an
+admin thumbnail together clear a resolution failure automatically. Clearing
+the manual quality makes an unverified file eligible for another probe. Other
+failures remain until a successful retry or **Mark resolved**. Confirming
+resolution clears the reviewed errors and skips those copies in future new-file
+runs. It leaves the media active and does not set a verified resolution.
+Refresh a stale entry before confirming it.
 
 The Recycle Bin page's **Under 2 minutes** view lists active records with a
 stored duration from zero up to (but not including) 120 seconds. A stored zero
 can mean the duration is unknown; missing and invalid values are not listed,
 and exactly 120 seconds is excluded. It uses the same Master/source collection filter, search, pagination,
-player and file editor as Resolution Failed. Numeric seconds and common legacy
+player and file editor as Failed Files. Numeric seconds and common legacy
 clock strings are supported; this view does not probe files, delete files, or
 show deleted Recycle Bin entries. To exercise it in a browser, start
 `SHORT_DURATION_FIXTURE=1 ALL2_UI_PORT=8779 .venv/bin/python tests/recycle_ui_fixture.py`
@@ -624,7 +622,7 @@ is not a backup: permanent deletion of the file record or loss of the Telegram
 storage media cannot be prevented by a database flag.
 
 The Recycle Bin page opens active files in the shared inline player from both
-Delete and Resolution Failed views. Playback resolves the exact currently
+Delete and Failed Files views. Playback resolves the exact currently
 selected collection (All means Master) on the server, without returning stored
 Telegram references to the browser. Deleted entries continue to play from the
 Recycle Bin snapshot. Playwright coverage is in

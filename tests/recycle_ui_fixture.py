@@ -88,6 +88,13 @@ async def seed(_app):
             doc = {'_id': fid, 'file_name': 'Failed <film> %02d' % index,
                    'caption': 'Tag & quote "yes"', 'file_ref': 'ref', 'file_type': 'video',
                    db.RESOLUTION_FAILURE_FIELD: True}
+            if index == 1:
+                doc.pop(db.RESOLUTION_FAILURE_FIELD)
+                doc[db.RETRY_FIELD] = 'failed-run'
+                doc[db.ERROR_FIELD] = {'stage': 'Thumbnail upload', 'at': 1760000000,
+                                      'reason': 'Upload stopped <img src=x> (TimeoutError).'}
+            elif index == 0:
+                doc[db.RETRY_FIELD] = 'legacy-run'
             await cols['primary'].insert_one(doc)
             await cols['master'].insert_one({**doc, 'sources': ['primary']})
         return

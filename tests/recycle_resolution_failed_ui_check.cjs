@@ -50,10 +50,27 @@ const assert=require('node:assert/strict');
  await page.waitForFunction(()=>document.querySelector('#rbCount').textContent==='0 items');
  assert.equal((await (await page.request.get(base+'/api/recycle/resolution-failed?q=Edited%20film')).json()).total,0);
  assert.equal((await (await page.request.get(base+'/api/recycle/resolution-failed?col=primary&q=Edited%20film')).json()).total,0);
+ await page.locator('#rbSearch').fill('Failed <film> 01');
+ const resolve=page.locator('[data-resolve-failed][data-id="failed01"]');
+ await resolve.waitFor();
+ const issue=page.locator('.rb-issue');
+ assert.equal(await issue.count(),1);
+ assert.match(await issue.innerText(),/Thumbnail upload/);
+ assert.match(await issue.innerText(),/TimeoutError/);
+ assert.match(await issue.innerText(),/PRIMARY · MASTER/);
+ assert.equal(await issue.locator('img').count(),0);
  for(const width of [320,1200,360]){
   await page.setViewportSize({width,height:800});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  }
+ await resolve.click();
+ await page.locator('#rbConfirmCancel').click();
+ assert.ok(await resolve.isVisible());
+ await resolve.click();
+ await page.locator('#rbConfirmGo').click();
+ await page.waitForFunction(()=>document.querySelector('#rbCount').textContent==='0 items');
+ assert.equal((await (await page.request.get(base+'/api/recycle/failed?col=primary&q=Failed%20%3Cfilm%3E%2001')).json()).total,0);
+ assert.equal((await (await page.request.get(base+'/api/recycle/active-list?q=Failed%20%3Cfilm%3E%2001')).json()).total,1);
  assert.deepEqual(errors,[]);
  await browser.close();console.log('Resolution failure filter and shared file editor passed');
 })().catch(e=>{console.error(e);process.exit(1)});

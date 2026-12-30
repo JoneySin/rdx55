@@ -4,6 +4,7 @@ import re
 import time
 import uuid
 from web.media_urls import file_thumbnail
+import library_maintenance as repair
 
 from bson import BSON
 from aiohttp import web
@@ -96,6 +97,12 @@ _CSS = """<style>
 .rb-conflict-card{width:min(460px,100%);max-height:90dvh;overflow:auto;background:var(--bg2);color:var(--text);border:1px solid var(--border);border-radius:14px;padding:20px;box-shadow:0 20px 60px #0008}
 .rb-conflict-card h2{font-size:19px;line-height:1.3;margin:0 0 10px}.rb-conflict-card p{font-size:13px;color:var(--muted);line-height:1.5;margin:0 0 10px;overflow-wrap:anywhere}.rb-conflict-card strong{color:var(--text)}
 .rb-conflict-actions{display:flex;flex-direction:column;gap:8px;margin-top:16px}.rb-conflict-actions button{width:100%;text-align:center}.rb-conflict-actions button:disabled{opacity:.5;cursor:wait}.rb-conflict-error{color:#e75a64!important}.rb-conflict-error:empty{display:none}
+.rb-issue{padding:9px 11px;background:var(--bg3);border-radius:8px;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.rb-issue strong{display:block;color:#ffbf70;font-weight:750}
+.light .rb-issue strong{color:#994506}
+.rb-issue small{display:block;font-size:11px;color:var(--muted);margin-top:3px}
+.rb-fixes{display:flex;gap:7px;flex-wrap:wrap;margin-top:auto;padding-top:4px}
+.rb-fixes .rb-btn{flex:1 1 auto}
 .rb-empty{grid-column:1/-1;text-align:center;padding:64px 20px;color:var(--muted);border:1px dashed var(--border);border-radius:12px;background:var(--card)}
 .rb-empty b{display:block;color:var(--text);font-size:15px;margin-bottom:6px}
 .rb-pager{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:20px}
@@ -199,7 +206,20 @@ _JS = """<script>
   }
   function failedCard(item){
     var id=esc(item.id),name=esc(item.file_name||'Untitled file');
-    return '<article class="rb-card" data-id="'+id+'"><div class="rb-active-thumb"><img src="'+esc(item.thumb||'')+'" alt="" loading="lazy"></div><div class="rb-body">'+activeName(item)+'<div class="rb-meta"><span class="rb-chip">'+esc(String(item.collection||'').toUpperCase())+'</span>'+(item.file_size?'<span class="rb-chip">'+esc(item.file_size)+'</span>':'')+(item.duration?'<span class="rb-chip" aria-label="Duration '+esc(item.duration)+'">'+esc(item.duration)+'</span>':'')+'</div><button type="button" class="rb-btn" data-edit-failed data-id="'+id+'" data-col="'+esc(item.collection)+'" data-name="'+name+'" data-caption="'+esc(item.caption||'')+'">Edit file</button></div></article>';
+    var details=(item.failures||[]).map(function(issue){
+      var when=issue.at?' · '+dateText(issue.at):'';
+      return '<div class="rb-issue"><strong>'+esc(issue.stage)+'</strong>'+esc(issue.reason)+
+        '<small>'+esc(issue.copies.join(' · ').toUpperCase()+when)+'</small></div>';
+    }).join('');
+    var resolve=details?'<button type="button" class="rb-btn" data-resolve-failed data-id="'+id+
+      '" data-revision="'+esc(item.revision)+'">Mark resolved</button>':'';
+    return '<article class="rb-card" data-id="'+id+'"><div class="rb-active-thumb"><img src="'+esc(item.thumb||'')+
+      '" alt="" loading="lazy"></div><div class="rb-body">'+activeName(item)+'<div class="rb-meta"><span class="rb-chip">'+
+      esc(String(item.collection||'').toUpperCase())+'</span>'+(item.file_size?'<span class="rb-chip">'+esc(item.file_size)+'</span>':'')+
+      (item.duration?'<span class="rb-chip" aria-label="Duration '+esc(item.duration)+'">'+esc(item.duration)+'</span>':'')+
+      '</div>'+details+'<div class="rb-fixes"><button type="button" class="rb-btn" data-edit-failed data-id="'+id+
+      '" data-col="'+esc(item.collection)+'" data-name="'+name+'" data-caption="'+esc(item.caption||'')+
+      '">Edit file</button>'+resolve+'</div></div></article>';
   }
   function clearSelection(){selected.clear();selectedVersions={};grid.querySelectorAll('[data-select-id]').forEach(function(c){c.checked=false;});updateSelection();}
   var retry=document.getElementById('rbRetry');
@@ -233,9 +253,9 @@ _JS = """<script>
     if(busy){pending=true;if(listRequest)listRequest.abort();return;}
     listRequest=new AbortController();listRequest.viewKey=viewKey;
     busy=true;pending=false;retry.hidden=true;updateSelection();
-    var loadingView=viewMode;setStatus(viewMode==='bin'?'Loading Recycle Bin…':viewMode==='failed'?'Loading resolution failures…':viewMode==='short'?'Loading short files…':'Loading active files…');prev.disabled=true;next.disabled=true;
+    var loadingView=viewMode;setStatus(viewMode==='bin'?'Loading Recycle Bin…':viewMode==='failed'?'Loading failed files…':viewMode==='short'?'Loading short files…':'Loading active files…');prev.disabled=true;next.disabled=true;
     try{
-      var endpoint=loadingView==='bin'?'/api/recycle/list':loadingView==='failed'?'/api/recycle/resolution-failed':loadingView==='short'?'/api/recycle/short-duration':'/api/recycle/active-list';
+      var endpoint=loadingView==='bin'?'/api/recycle/list':loadingView==='failed'?'/api/recycle/failed':loadingView==='short'?'/api/recycle/short-duration':'/api/recycle/active-list';
       var r=await fetch(endpoint+'?offset='+offset+'&limit='+limit+'&q='+encodeURIComponent(query)+'&col='+encodeURIComponent(collection),{cache:'no-store',signal:listRequest.signal});
       var d=await r.json();
       if(pending||loadingView!==viewMode){pending=true;return;}
@@ -248,7 +268,7 @@ _JS = """<script>
       visibleVersions={};if(loadingView==='delete')(d.items||[]).forEach(function(item){visibleVersions[item.id]=item.revision;});
       count.textContent=total+(total===1?' item':' items');
       page.textContent='Page '+(Math.floor(offset/limit)+1);
-      grid.innerHTML=(d.items&&d.items.length)?d.items.map(loadingView==='bin'?card:(loadingView==='failed'||loadingView==='short')?failedCard:activeCard).join(''):'<div class="rb-empty"><b>'+(query||collection!=='all'?'No files match these filters':loadingView==='bin'?'Recycle Bin is empty':loadingView==='failed'?'No recorded resolution failures':loadingView==='short'?'No short files found':'No active files')+'</b>'+(loadingView==='bin'?'Deleted files will appear here for admin restore.':loadingView==='failed'?'Failures recorded by repair will appear here.':loadingView==='short'?'Files with a stored duration under two minutes, including zero, appear here.':'Search for active files to move to the Recycle Bin.')+'</div>';
+      grid.innerHTML=(d.items&&d.items.length)?d.items.map(loadingView==='bin'?card:(loadingView==='failed'||loadingView==='short')?failedCard:activeCard).join(''):'<div class="rb-empty"><b>'+(query||collection!=='all'?'No files match these filters':loadingView==='bin'?'Recycle Bin is empty':loadingView==='failed'?'No failed files':loadingView==='short'?'No short files found':'No active files')+'</b>'+(loadingView==='bin'?'Deleted files will appear here for admin restore.':loadingView==='failed'?'Failures recorded by repair will appear here.':loadingView==='short'?'Files with a stored duration under two minutes, including zero, appear here.':'Search for active files to move to the Recycle Bin.')+'</div>';
       animateLibrary(grid);
       prev.disabled=offset<=0;next.disabled=offset+limit>=total;updateSelection();
       setStatus('');
@@ -328,6 +348,23 @@ _JS = """<script>
   grid.addEventListener('change',function(event){var box=event.target.closest('[data-select-id]');if(!box)return;if(box.checked){selected.add(box.dataset.selectId);if(viewMode==='delete')selectedVersions[box.dataset.selectId]=visibleVersions[box.dataset.selectId];}else{selected.delete(box.dataset.selectId);delete selectedVersions[box.dataset.selectId];}updateSelection();});
   grid.addEventListener('click',async function(event){
     closeFilterMenus();
+    var resolve=event.target.closest('[data-resolve-failed]');
+    if(resolve&&viewMode==='failed'&&!busy&&!actionBusy){
+      event.preventDefault();
+      var title=resolve.closest('.rb-card').querySelector('.rb-name').textContent;
+      actionBusy=true;updateSelection();
+      try{
+        if(!await confirmRecycle('Mark as resolved?',title+' will leave Failed Files for the copies shown. It stays in the library and will be skipped by repair.','Mark resolved'))return;
+        await post('/api/recycle/resolve-failure',{id:resolve.dataset.id,col:collection,revision:resolve.dataset.revision});
+        await load(true);
+        if(!retry.hidden)return;
+        setStatus('Resolved. The file is still in your library.');
+      }catch(e){
+        await load(true);
+        setStatus(e.message||'Could not resolve this file.',true);
+      }finally{actionBusy=false;updateSelection();}
+      return;
+    }
     var edit=event.target.closest('[data-edit-failed]');
     if(edit&&(viewMode==='failed'||viewMode==='short')){
       event.preventDefault();
@@ -470,8 +507,8 @@ def _page_body():
         '<a class="rb-back back-pill-btn" href="/dashboard" onclick="return openBackNav(this,event)">← Back</a></div></header>'
         '<div class="rb-toolbar"><input class="rb-search" id="rbSearch" type="search" '
         'placeholder="Search deleted file names…" autocomplete="off" aria-label="Search deleted files">'
-        '<select class="rb-scope" id="rbViewFilter" aria-label="File filter"><option value="delete">Delete</option><option value="bin" selected>Recycle Bin</option><option value="failed">Resolution Failed</option><option value="short">Under 2 minutes</option></select></div>'
-        '<p class="rb-sub" id="rbFailedHelp" hidden>Only recorded failures are shown. Save both a manual quality and an admin thumbnail to remove a file from this list; this does not verify its actual resolution. A successful repair probe also clears the failure.</p>'
+        '<select class="rb-scope" id="rbViewFilter" aria-label="File filter"><option value="delete">Delete</option><option value="bin" selected>Recycle Bin</option><option value="failed">Failed Files</option><option value="short">Under 2 minutes</option></select></div>'
+        '<p class="rb-sub" id="rbFailedHelp" hidden>These files are still active. Edit the file, then mark it resolved. Saving a manual quality and an admin thumbnail clears a resolution failure automatically. Use /repair_library to retry failures.</p>'
         '<p class="rb-sub" id="rbShortHelp" hidden>Active files with a stored duration below 2 minutes, including zero, are shown. Zero may mean the duration is unknown. Missing or invalid durations and exactly 2 minutes are excluded.</p>'
         '<div class="rb-filters">'
         '<div class="cdd-wrap" data-filter="col" id="rbColWrap">'
@@ -590,9 +627,94 @@ async def api_recycle_active_list(req):
     return await _active_list(req, view='active')
 
 
+def _failure_sources(scope):
+    if scope == "all":
+        return list(recycle_db.FILE_COLLECTIONS)
+    if scope not in ("primary", "cloud", "archive") or scope not in recycle_db.FILE_COLLECTIONS:
+        raise ValueError("Invalid collection.")
+    return [scope]
+
+
+async def _failed_copies(sources, ids):
+    async def read(source):
+        query = {"_id": {"$in": ids}, **repair.visible_failures()}
+        return await recycle_db.FILE_COLLECTIONS[source].find(query).to_list(length=len(ids))
+
+    copies = {}
+    for name, docs in zip(sources, await asyncio.gather(*(read(s) for s in sources))):
+        for doc in docs:
+            copies.setdefault(doc["_id"], {})[name] = doc
+    return copies
+
+
+def _failure_revision(copies):
+    return _active_revision({name: _active_revision(copies[name]) for name in sorted(copies)})
+
+
+async def _failure_page(scope, flt, offset, limit):
+    # The same file can fail in several collections, or only in a source that
+    # has no Master copy. Fetch full records only for this page of distinct IDs.
+    sources = _failure_sources(scope)
+    query = {"$and": [repair.visible_failures(), flt]} if flt else repair.visible_failures()
+    ids = set()
+
+    async def collect(source):
+        async for row in recycle_db.FILE_COLLECTIONS[source].find(query, {"_id": 1}):
+            if isinstance(row["_id"], str):
+                ids.add(row["_id"])
+
+    await asyncio.gather(*(collect(s) for s in sources))
+    page = sorted(ids, reverse=True)[offset:offset + limit]
+    if not page:
+        return len(ids), []
+    copies = await _failed_copies(sources, page)
+    return len(ids), [copies[fid] for fid in page if fid in copies]
+
+
+def _failure_details(copies):
+    issues = {}
+    for name, doc in copies.items():
+        for detail in repair.failure_details(doc):
+            key = (detail["stage"], detail["reason"], detail["at"])
+            issues.setdefault(key, {**detail, "copies": []})["copies"].append(name)
+    return list(issues.values())
+
+
+@recycle_routes.get('/api/recycle/failed')
 @recycle_routes.get('/api/recycle/resolution-failed')
 async def api_recycle_resolution_failed(req):
     return await _active_list(req, view='failed')
+
+
+@recycle_routes.post('/api/recycle/resolve-failure')
+async def api_resolve_failure(req):
+    data, error = await _admin_payload(req)
+    if error is not None:
+        return error
+    fid, revision = data.get("id"), data.get("revision")
+    stale = {"error": "The failure changed. Review the refreshed file before resolving it."}
+    try:
+        sources = _failure_sources(data.get("col"))
+        if not isinstance(fid, str) or not fid or len(fid) > 512 or not isinstance(revision, str):
+            raise ValueError("Invalid file or revision.")
+        copies = (await _failed_copies(sources, [fid])).get(fid)
+        if not copies or _failure_revision(copies) != revision:
+            return web.json_response(stale, status=409)
+        fields = (repair.RETRY_FIELD, repair.ERROR_FIELD, repair.RESOLUTION_FAILURE_FIELD, repair.PROBE_ERROR_FIELD)
+        for source, doc in copies.items():
+            # Match the failure that was reviewed. A concurrent claim or a new
+            # diagnosis must survive even if the file ID is unchanged.
+            guard = {k: {"$eq": doc[k]} if k in doc else {"$exists": False} for k in fields}
+            result = await recycle_db.FILE_COLLECTIONS[source].update_one(
+                {"_id": fid, **guard}, {"$unset": dict.fromkeys(fields, ""),
+                                        "$set": {repair.REVIEWED_FIELD: True}})
+            if not result.matched_count:
+                return web.json_response(stale, status=409)
+        return web.json_response({"success": True})
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    except Exception:
+        return web.json_response({"error": "Could not update all copies. Check the refreshed list."}, status=503)
 
 
 @recycle_routes.get('/api/recycle/short-duration')
@@ -606,16 +728,20 @@ async def _active_list(req, *, view):
         return web.json_response({'error': 'Core Admin Authorization Required!'}, status=403, dumps=fast_json)
     try:
         source, col, flt = _active_query(req)
-        special = ({recycle_db.RESOLUTION_FAILURE_FIELD: True} if view == 'failed' else
-                   _short_duration_query() if view == 'short' else None)
-        if special:
-            flt = {'$and': [flt, special]} if flt else special
         offset = max(0, int(req.query.get('offset', 0)))
         limit = max(1, min(int(req.query.get('limit', 24)), 100))
-        cursor = col.find(flt).sort('_id', -1).skip(offset).limit(limit)
-        total, docs = await asyncio.gather(col.count_documents(flt), cursor.to_list(length=limit))
+        if view == 'failed':
+            total, rows = await _failure_page(req.query.get('col', 'all').lower(), flt, offset, limit)
+        else:
+            if view == 'short':
+                flt = {'$and': [flt, _short_duration_query()]} if flt else _short_duration_query()
+            cursor = col.find(flt).sort('_id', -1).skip(offset).limit(limit)
+            total, docs = await asyncio.gather(col.count_documents(flt), cursor.to_list(length=limit))
+            rows = [{source: doc} for doc in docs]
         items = []
-        for doc in docs:
+        for copies in rows:
+            source = "master" if "master" in copies else next(iter(copies))
+            doc = copies[source]
             fid = doc.get('_id')
             if not isinstance(fid, str):
                 continue  # Only string media IDs are supported by the delete API.
@@ -624,9 +750,11 @@ async def _active_list(req, *, view):
             except (TypeError, ValueError):
                 size = ''
             item = {'id': fid, 'file_name': str(doc.get('file_name') or 'Untitled file'),
-                    'collection': source, 'file_size': size, 'revision': _active_revision(doc),
+                    'collection': source, 'file_size': size, 'revision': _failure_revision(copies) if view == 'failed' else _active_revision(doc),
                     'group_id': str(doc.get('group_id') or ''),
                     'thumb': file_thumbnail(doc, source)}
+            if view == 'failed':
+                item['failures'] = _failure_details(copies)
             if view in ('failed', 'short'):
                 item['caption'] = str(doc.get('caption') or '')
             if view == 'short':
