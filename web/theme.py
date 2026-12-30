@@ -5,11 +5,11 @@ FOCUS_STYLE = ':focus-visible{outline:2px solid var(--accent);outline-offset:2px
 THEME_TOKENS = r'''
 :root {
   color-scheme: dark;
-  --bg:#090a0d; --bg2:#101115; --bg3:#1c1d23; --bg4:#292a32;
-  --card:#141519; --text:#fafafa; --muted:#b5b6bf; --border:#303138;
+  --bg:#000; --bg2:#101010; --bg3:#161616; --bg4:#222;
+  --card:#080808; --text:#fafafa; --muted:#b8b8b8; --border:#303030;
   --accent:#e50914; --accent-hover:#b20710;
-  --header-bg:rgba(10,10,13,.96); --surface-wash:rgba(255,255,255,.025);
-  --surface-shadow:0 12px 32px rgba(0,0,0,.28); --focus-ring:rgba(229,9,20,.25);
+  --header-bg:var(--bg); --surface-wash:transparent;
+  --surface-shadow:none; --focus-ring:rgba(229,9,20,.25);
 }
 html.light, body.light {
   color-scheme: light;
@@ -188,7 +188,7 @@ WEB_SKIN = r'''
 .search-btn:hover,.submit-btn:hover,.em-save-btn:hover{box-shadow:0 5px 18px rgba(229,9,20,.25)}
 .scard,.big-stat,.file-card,.act-card{box-shadow:var(--surface-shadow)}
 .file-card:hover,.act-card:hover{box-shadow:0 16px 34px rgba(0,0,0,.35)}
-.login-bg{background:radial-gradient(ellipse at 75% 15%,rgba(229,9,20,.18),transparent 38%),linear-gradient(145deg,#090909 0%,#1b1b1b 52%,#090909 100%);background-attachment:fixed}
+.login-bg{background:var(--bg)}
 .light .login-bg{background:radial-gradient(ellipse at 75% 15%,rgba(229,9,20,.08),transparent 38%),linear-gradient(145deg,#f8f8f8,#e9e9e9);background-attachment:fixed}
 .login-card{box-shadow:0 22px 64px rgba(0,0,0,.28)}
 ''' + FOCUS_STYLE + r'''

@@ -63,6 +63,11 @@ async function checkBrand(logo){
    await page.setViewportSize({width,height:800});
    for(const theme of ['dark','light']){
      await page.evaluate(t=>document.documentElement.classList.toggle('light',t==='light'),theme);
+     await page.waitForFunction(light=>getComputedStyle(document.body).backgroundColor===(light?'rgb(243, 243, 243)':'rgb(0, 0, 0)'),theme==='light',{timeout:3000});
+     if(theme==='dark'){
+       assert.equal(await page.locator('.topbar').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(0, 0, 0)');
+       assert.equal(await page.locator('.search-box').first().evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(8, 8, 8)');
+     }
      const style=await checkBrand(logo),themeBox=await page.locator('.topbar .theme-btn:not(.sel-fab)').boundingBox();
      assert.ok(style.word.x+style.word.width<themeBox.x,`header overlap ${theme} ${width}`);
      assert.ok(style.sub.x+style.sub.width<themeBox.x,`subtitle overlap ${theme} ${width}`);
