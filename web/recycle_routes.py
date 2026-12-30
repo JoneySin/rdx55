@@ -227,7 +227,7 @@ _JS = """<script>
     return '<article class="rb-card" data-id="'+id+'"><label class="rb-select"><input type="checkbox" data-select-id="'+id+'" '+(selected.has(item.id)?'checked':'')+' aria-label="Select '+name+'">Select</label><div class="rb-active-thumb">'+thumbnailImage(item)+'</div><div class="rb-body">'+activeName(item)+'<div class="rb-meta"><span class="rb-chip">'+col+'</span>'+(item.file_size?'<span class="rb-chip">'+esc(item.file_size)+'</span>':'')+'</div></div></article>';
   }
   function failureAdvice(stage){
-    if(stage==='Resolution')return 'Save a quality and a custom thumbnail in Edit file, or retry the video probe.';
+    if(stage==='Resolution')return 'Set Quality in Edit file or retry the video check. A poster is optional.';
     if(stage.startsWith('Thumbnail'))return 'Upload a replacement image in Edit file or retry the thumbnail.';
     if(stage==='Cover sync')return 'Retry to refresh the group cover from the saved thumbnail.';
     if(stage.startsWith('Telegram'))return 'Check playback and retry when Telegram is available.';
@@ -242,7 +242,8 @@ _JS = """<script>
         '<div class="rb-advice">'+esc(failureAdvice(issue.stage))+'</div>';
     }).join('');
     var actions=details?'<button type="button" class="rb-btn" data-repair="retry">Retry repair</button>'+
-      '<button type="button" class="rb-btn" data-repair="resolve">Mark resolved</button>'+
+      (item.failures.some(function(issue){return issue.stage==='Resolution';})?'':
+        '<button type="button" class="rb-btn" data-repair="resolve">Mark resolved</button>')+
       '<button type="button" class="rb-btn purge" data-repair="delete" data-copies="'+
       esc(item.delete_sources.join(', ').toUpperCase())+'">Delete</button>':'';
     return '<article class="rb-card" data-id="'+id+'" data-revision="'+esc(item.revision)+'"><div class="rb-active-thumb">'+thumbnailImage(item)+'</div><div class="rb-body"><div>'+activeName(item)+'<div class="rb-meta"><span class="rb-chip">'+
@@ -796,6 +797,8 @@ async def api_failure_action(req):
             return await _retry_failure(fid, sources, copies)
         if action == "delete":
             return await _move_active_copies(fid, owner, _failed_delete_targets(copies))
+        if any(doc.get(repair.RESOLUTION_FAILURE_FIELD) for doc in copies.values()):
+            return web.json_response({"error": "Set Quality in Edit file or retry the resolution check."}, status=409)
         fields = (repair.RETRY_FIELD, repair.ERROR_FIELD, repair.RESOLUTION_FAILURE_FIELD, repair.PROBE_ERROR_FIELD)
         for source, doc in copies.items():
             # Match the failure that was reviewed. A concurrent claim or a new

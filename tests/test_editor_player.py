@@ -73,7 +73,7 @@ class EditorPlayerTests(unittest.IsolatedAsyncioTestCase):
         await self.client.close()
         self.mongo.close()
 
-    async def test_manual_quality_and_thumbnail_resolve_failed_copies_without_claiming_a_probe(self):
+    async def test_manual_quality_alone_resolves_failed_copies_without_claiming_a_probe(self):
         marker = db.RESOLUTION_FAILURE_FIELD
         for col in self.cols.values():
             await col.insert_one({'_id': 'failed', 'file_name': 'Old', 'caption': 'Old tag',
@@ -84,7 +84,10 @@ class EditorPlayerTests(unittest.IsolatedAsyncioTestCase):
                    'new_name': 'New name', 'add_caption': 'New caption', 'quality_override': '4K'}
         response = await self.client.post('/api/edit_name', json=payload)
         self.assertEqual(response.status, 200, await response.text())
-        self.assertTrue((await self.cols['primary'].find_one({'_id': 'failed'}))[marker])
+        for col in self.cols.values():
+            edited = await col.find_one({'_id': 'failed'})
+            self.assertNotIn(marker, edited)
+            self.assertEqual(db.resolution_status(edited), 'admin')
         form = FormData()
         form.add_field('file_id', 'failed')
         form.add_field('collection', 'primary')
@@ -97,14 +100,15 @@ class EditorPlayerTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((doc['file_name'], doc['caption'], doc['quality_override']), ('New name', 'New caption', '4K'))
             self.assertEqual(doc['thumb_url'], 'TG_ID:same-photo')
             self.assertNotIn(marker, doc)
-            self.assertIs(doc[db.RESOLUTION_MANUAL_FIELD], True)
+            self.assertEqual(db.resolution_status(doc), 'admin')
             self.assertNotIn('resolution_probe_v', doc.get('meta', {}))
         payload['quality_override'] = ''
         response = await self.client.post('/api/edit_name', json=payload)
         self.assertEqual(response.status, 200, await response.text())
         for col in self.cols.values():
             doc = await col.find_one({'_id': 'failed'})
-            self.assertTrue(doc[marker])
+            self.assertNotIn(marker, doc)
+            self.assertEqual(db.resolution_status(doc), 'pending')
             self.assertNotIn(db.RESOLUTION_MANUAL_FIELD, doc)
 
     async def test_manual_thumbnail_first_requires_quality_and_unrelated_edits_do_not_resolve(self):
@@ -126,14 +130,16 @@ class EditorPlayerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status, 200, await response.text())
         doc = await self.cols['primary'].find_one({'_id': 'failed'})
         self.assertNotIn(marker, doc)
-        self.assertTrue(doc[db.RESOLUTION_MANUAL_FIELD])
+        self.assertEqual(db.resolution_status(doc), 'admin')
 
-    async def test_only_admin_artwork_completes_and_verified_quality_clear_does_not_fail(self):
+    async def test_admin_quality_works_with_auto_artwork_and_clear_preserves_repair(self):
         marker = db.RESOLUTION_FAILURE_FIELD
         await self.cols['primary'].insert_one({'_id': 'automatic', marker: True, 'quality_override': '4K',
                                                'thumb_url': 'TG_ID:auto'})
         await db.reconcile_manual_resolution('automatic')
-        self.assertTrue((await self.cols['primary'].find_one({'_id': 'automatic'}))[marker])
+        edited = await self.cols['primary'].find_one({'_id': 'automatic'})
+        self.assertNotIn(marker, edited)
+        self.assertEqual(db.resolution_status(edited), 'admin')
         await self.cols['primary'].insert_one({'_id': 'verified', db.RESOLUTION_MANUAL_FIELD: True,
                                                marker: True, 'quality_override': '720p',
                                                'thumb_url': 'TG_ID:admin', 'thumb_admin_set': True,
@@ -148,6 +154,7 @@ class EditorPlayerTests(unittest.IsolatedAsyncioTestCase):
         verified = await self.cols['primary'].find_one({'_id': 'verified'})
         self.assertNotIn(marker, verified)
         self.assertNotIn(db.RESOLUTION_MANUAL_FIELD, verified)
+        self.assertEqual(db.resolution_status(verified), 'repair')
 
     async def test_post_group_import_orders_series_and_preserves_custom_labels(self):
         await self.groups.insert_one({'_id': '23', 'name': 'Example Series', 'group_type': 'series',
@@ -909,10 +916,16 @@ class EditorPlayerTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.wait_for(task, 2)
             saved = await col.find_one({'_id': 'race-meta'})
             self.assertEqual((saved['meta']['w'], saved['duration']), (1920, 999))
+            await self.cols['cloud'].insert_one({'_id': 'ordinary', 'meta': {
+                'resolution_probe_v': db.RESOLUTION_PROBE_VERSION, 'w': 1920, 'h': 1080}})
             existing = await col.find_one({'_id': 'ordinary'})
             await api._run_thumb_backfill(col, 'ordinary', existing, object())
             saved = await col.find_one({'_id': 'ordinary'})
             self.assertEqual((saved['meta']['w'], saved['duration']), (1280, 125))
+            self.assertEqual(db.resolution_status(saved), 'pending')
+            checked = await self.cols['cloud'].find_one({'_id': 'ordinary'})
+            self.assertEqual(checked['meta']['h'], 1080)
+            self.assertEqual(db.resolution_status(checked), 'repair')
 
     async def test_duration_backfill_does_not_overwrite_a_concurrent_value(self):
         col = self.cols['primary']
@@ -1088,7 +1101,7 @@ class EditorPlayerTests(unittest.IsolatedAsyncioTestCase):
         await self.groups.insert_one({'_id': '7', 'num': 7, 'file_ids': ['f1', 'f2'], 'name': 'Group'})
         response = await self.client.get('/api/file/editor?file_id=f1&collection=primary')
         self.assertEqual(response.status, 200)
-        self.assertEqual(await response.json(), {'group_id': '7', 'quality_override': '', 'detected_quality': '1280×720'})
+        self.assertEqual(await response.json(), {'group_id': '7', 'quality_override': '', 'resolution_status': 'pending', 'detected_quality': '1280×720'})
         payload = {'file_id': 'f1', 'collection': 'primary', 'target_collection': 'cloud',
                    'new_name': 'New 480p.mkv', 'add_caption': 'tags', 'quality_override': '1080p'}
         r = await self.client.post('/api/edit_name', json=payload)

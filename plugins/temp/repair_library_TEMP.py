@@ -14,7 +14,7 @@ from pymongo.errors import AutoReconnect, CursorNotFound
 from keyboards import ui_button, ui_keyboard
 
 from database.ia_filterdb import (
-    FILE_COLLECTIONS, META_SCHEMA_VERSION, RESOLUTION_FAILURE_FIELD, RESOLUTION_MANUAL_FIELD,
+    FILE_COLLECTIONS, META_SCHEMA_VERSION, RESOLUTION_FAILURE_FIELD, UNVERIFIED_RESOLUTION, resolution_status,
     RESOLUTION_PROBE_VERSION, apply_media_meta_update, groups,
     best_thumbnail_id, build_meta_migration_query, msg_media, propagate_file_fields, stored_thumbnail_fields,
 )
@@ -33,7 +33,7 @@ _REPAIR_PROJECTION = {"_id": 1, "file_ref": 1, "file_id": 1, "file_name": 1,
                       "file_size": 1, "file_type": 1, "meta": 1,
                       "thumb_url": 1, "thumb_source": 1, "thumb_admin_set": 1,
                       "thumb_revision": 1, "is_thumb_permanent": 1, ERROR_FIELD: 1, PROBE_ERROR_FIELD: 1,
-                      RESOLUTION_FAILURE_FIELD: 1, RESOLUTION_MANUAL_FIELD: 1}
+                      RESOLUTION_FAILURE_FIELD: 1, "quality_override": 1, REVIEWED_FIELD: 1}
 # A schema version only says metadata was stored, not that dimensions were
 # successfully read from the file. Re-probe older records once, including v2.
 _VIDEO_FILENAME = re.compile(r"(?:\.|\s)(?:" + "|".join(sorted(re.escape(ext[1:]) for ext in VIDEO_EXTS)) + r")\s*$", re.I)
@@ -44,8 +44,7 @@ _VIDEO_FILTER = {"$or": [
     {"file_name": _VIDEO_FILENAME},
 ]}
 RESOLUTION_QUERY = {
-    "meta.resolution_probe_v": {"$ne": RESOLUTION_PROBE_VERSION},
-    RESOLUTION_MANUAL_FIELD: {"$ne": True},
+    **UNVERIFIED_RESOLUTION,
     "$or": [{RESOLUTION_FAILURE_FIELD: True}, _VIDEO_FILTER],
 }
 # The indexer stores the original Telegram preview as TG_ID too. Only a
@@ -67,6 +66,9 @@ class RepairRun:
     scanned: int = 0
     meta: int = 0
     probed: int = 0
+    pending_resolution: int = 0
+    already_verified: int = 0
+    admin_verified: int = 0
     probe_failed: int = 0
     thumbs: int = 0
     no_thumb: int = 0
@@ -120,8 +122,11 @@ def _scope_query(scope, token=None):
         return FAILED_QUERY
     if scope != "new":
         raise ValueError("Unknown repair scope")
-    return {"$and": [{"$or": [build_meta_migration_query(), RESOLUTION_QUERY, THUMB_QUERY]},
-                     {"$nor": FAILED_QUERY["$or"]}, {REVIEWED_FIELD: {"$ne": True}}]}
+    # Dismissing an unrelated error is not resolution verification.
+    return {"$nor": FAILED_QUERY["$or"], "$or": [
+        RESOLUTION_QUERY,
+        {REVIEWED_FIELD: {"$ne": True}, "$or": [build_meta_migration_query(), THUMB_QUERY]},
+    ]}
 
 
 def _error(stage, reason):
@@ -150,10 +155,8 @@ def _needs_meta(doc):
 
 
 def _needs_resolution(doc):
-    meta = doc.get("meta") if isinstance(doc.get("meta"), dict) else {}
-    if meta.get("resolution_probe_v") == RESOLUTION_PROBE_VERSION or doc.get(RESOLUTION_MANUAL_FIELD) is True:
-        return False
-    return doc.get(RESOLUTION_FAILURE_FIELD) is True or _is_video(doc)
+    return (resolution_status(doc) in ("pending", "failed")
+            and (doc.get(RESOLUTION_FAILURE_FIELD) is True or _is_video(doc)))
 
 
 def _valid_dimensions(probed):
@@ -175,11 +178,13 @@ def _summary(run, heading):
         "",
         f"<b>📚 {_SCOPES[run.scope]}</b>",
         f"Checked: <code>{run.scanned:,}</code>  ·  Initially pending: <code>{run.total:,}</code>",
-        "<i>Each file ID counts once across all collections.</i>",
+        f"Resolution pending at start: <code>{run.pending_resolution:,}</code>",
         "",
         "<b>🛠 Repair results</b>",
         f"🎬 Metadata updated: <code>{run.meta:,}</code>",
-        f"📐 Resolution verified: <code>{run.probed:,}</code>",
+        f"📐 Verified by repair now: <code>{run.probed:,}</code>",
+        f"Previously verified by repair: <code>{run.already_verified:,}</code>",
+        f"Quality set by admin: <code>{run.admin_verified:,}</code>",
         f"🖼 Thumbnails saved: <code>{run.thumbs:,}</code>",
         f"🔒 Existing posters kept: <code>{run.kept:,}</code>",
         f"📭 No thumbnail: <code>{run.no_thumb:,}</code>",
@@ -287,6 +292,13 @@ async def _thumbnail_bytes(client, doc, media, fid, samples):
 async def _repair_file(client, collection, doc, run, pending):
     need_meta, need_thumb = _needs_meta(doc), _needs_thumb(doc)
     need_resolution = _needs_resolution(doc)
+    status = resolution_status(doc)
+    if status == "admin":
+        run.count("admin_verified")
+    elif status == "repair" and "probed" not in run._counted:
+        run.count("already_verified")
+    if doc.get(REVIEWED_FIELD) and run.scope == "new":
+        need_meta = need_thumb = False
     if (doc.get(PROBE_ERROR_FIELD) or {}).get("run") == run.token:
         # A mirrored probe failure must not restart a probe for an
         # independent thumbnail retry on this copy.
@@ -294,10 +306,9 @@ async def _repair_file(client, collection, doc, run, pending):
     if not need_thumb and doc.get("thumb_url") not in (None, "", "NO_THUMB"):
         run.count("kept")
     samples = {}
-    if doc.get(RESOLUTION_FAILURE_FIELD) and not need_resolution:
+    if doc.get(RESOLUTION_FAILURE_FIELD) and status in ("admin", "repair"):
         await collection.update_one(
-            {"_id": doc["_id"], RETRY_FIELD: run.claim, "$or": [
-                {"meta.resolution_probe_v": RESOLUTION_PROBE_VERSION}, {RESOLUTION_MANUAL_FIELD: True}]},
+            {"_id": doc["_id"], RETRY_FIELD: run.claim, "$nor": [UNVERIFIED_RESOLUTION]},
             {"$unset": {RESOLUTION_FAILURE_FIELD: "", PROBE_ERROR_FIELD: ""}})
     # Retry the failed write even if the thumbnail itself was already saved.
     if (doc.get(ERROR_FIELD) or {}).get("stage") == "Cover sync" and not need_thumb:
@@ -330,7 +341,7 @@ async def _repair_file(client, collection, doc, run, pending):
                 probed, diagnostics = {}, {}
                 name = str(getattr(media, "file_name", None) or doc.get("file_name") or "")
                 probe_needed = need_resolution or (
-                    doc.get(RESOLUTION_MANUAL_FIELD) is not True and should_probe_media(media, name))
+                    status == "pending" and should_probe_media(media, name))
                 if probe_needed:
                     try:
                         probed = await probe_telegram_file(
@@ -351,8 +362,7 @@ async def _repair_file(client, collection, doc, run, pending):
                         "No readable video dimensions were found in the sampled data.")
                     failure = {RESOLUTION_FAILURE_FIELD: True,
                                PROBE_ERROR_FIELD: {**_error("Resolution", reason), "run": run.token}}
-                    guard = {"meta.resolution_probe_v": {"$ne": RESOLUTION_PROBE_VERSION},
-                             RESOLUTION_MANUAL_FIELD: {"$ne": True}, REVIEWED_FIELD: {"$ne": True}}
+                    guard = UNVERIFIED_RESOLUTION
                     failed = await collection.update_one({"_id": doc["_id"], **guard}, {"$set": failure})
                     if failed.matched_count:
                         run.count("probe_failed")
@@ -437,7 +447,9 @@ async def _read_repair_page(collection, phase_query, run, *, last_id=None, has_l
     for attempt in range(REPAIR_PAGE_ATTEMPTS):
         cursor = None
         try:
-            cursor = collection.find(page_query, {"_id": 1}).sort("_id", 1).limit(REPAIR_PAGE_SIZE)
+            projection = {"_id": 1, "quality_override": 1, "meta.resolution_probe_v": 1,
+                          "meta.mime": 1, "file_type": 1, "file_name": 1, RESOLUTION_FAILURE_FIELD: 1}
+            cursor = collection.find(page_query, projection).sort("_id", 1).limit(REPAIR_PAGE_SIZE)
             return await cursor.to_list(length=REPAIR_PAGE_SIZE)
         except (CursorNotFound, AutoReconnect):
             if attempt + 1 == REPAIR_PAGE_ATTEMPTS:
@@ -503,6 +515,7 @@ async def _pending_files(phase_query, run):
     # Snapshot just the matching IDs and collection names, never the full
     # documents. Close each cursor before Telegram work. Claims recheck scope.
     files = {}
+    pending_resolution = set()
     for name, collection in FILE_COLLECTIONS.items():
         last_id, has_last = None, False
         while not run.stop.is_set():
@@ -516,6 +529,9 @@ async def _pending_files(phase_query, run):
             for doc in page:
                 last_id, has_last = doc["_id"], True
                 files.setdefault(last_id, []).append(name)
+                if _needs_resolution(doc):
+                    pending_resolution.add(last_id)
+    run.pending_resolution = len(pending_resolution)
     return files
 
 

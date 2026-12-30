@@ -342,63 +342,45 @@ def media_true_type(media):
             return real
     return obj_type
 
-RESOLUTION_PROBE_VERSION = 1
-# This is an admin decision, not evidence that dimensions were probed.
+# v1 was also written by indexing. Only a successful library repair writes v2.
+RESOLUTION_PROBE_VERSION = 2
 RESOLUTION_MANUAL_FIELD = "_resolution_manual_complete"
+# quality_override is only written by the admin file editor. It also covers
+# existing admin edits made before a poster was required to clear a failure.
+ADMIN_QUALITY = re.compile(r"\S")
+NO_ADMIN_QUALITY = {"quality_override": {"$not": ADMIN_QUALITY}}
+UNVERIFIED_RESOLUTION = {**NO_ADMIN_QUALITY, "meta.resolution_probe_v": {"$ne": RESOLUTION_PROBE_VERSION}}
+
+
+def resolution_status(doc):
+    quality = doc.get("quality_override")
+    if isinstance(quality, str) and quality.strip():
+        return "admin"
+    meta = doc.get("meta")
+    if isinstance(meta, dict) and meta.get("resolution_probe_v") == RESOLUTION_PROBE_VERSION:
+        return "repair"
+    return "failed" if doc.get(RESOLUTION_FAILURE_FIELD) else "pending"
 
 
 async def reconcile_manual_resolution(file_id, *, clear_quality=False):
-    """Resolve failed copies only when both admin quality and artwork exist."""
-    collections = list(FILE_COLLECTIONS.values())
-    if not clear_quality:
-        # Other copies may not yet carry the failure flag. Once one copy has
-        # failed, protect every unverified copy that has both manual fields.
-        pending = False
-        for col in collections:
-            if await col.find_one({"_id": file_id, "$or": [
-                    {RESOLUTION_FAILURE_FIELD: True}, {RESOLUTION_MANUAL_FIELD: True}]}, {"_id": 1}):
-                pending = True
-                break
-        if not pending:
-            return
-    for col in collections:
+    """A saved admin quality is independent of the file's thumbnail."""
+    for col in FILE_COLLECTIONS.values():
         if clear_quality:
-            # If an actual probe has since succeeded, removing the manual label
-            # must not create a new probe failure.
-            await col.update_one(
-                {"_id": file_id, RESOLUTION_MANUAL_FIELD: True,
-                 "quality_override": {"$not": re.compile(r"\S")},
-                 "meta.resolution_probe_v": {"$ne": RESOLUTION_PROBE_VERSION}},
-                {"$set": {RESOLUTION_FAILURE_FIELD: True}, "$unset": {RESOLUTION_MANUAL_FIELD: ""}},
-            )
-            await col.update_one(
-                {"_id": file_id, RESOLUTION_MANUAL_FIELD: True,
-                 "quality_override": {"$not": re.compile(r"\S")}},
-                {"$unset": {RESOLUTION_MANUAL_FIELD: ""}},
-            )
-        else:
-            manual_fields = {"_id": file_id,
-                             "quality_override": {"$type": "string", "$regex": r"\S"},
-                             "thumb_url": {"$type": "string", "$regex": r"^(?!NO_THUMB$)\S"},
-                             "$or": [{"thumb_admin_set": True}, {"thumb_source": "web"}]}
-            # Older workers left a retry token on probe failures. Keep unrelated
-            # repair errors and any live claim when the admin fixes the resolution.
-            await col.update_one(
-                {**manual_fields, RESOLUTION_FAILURE_FIELD: True, ERROR_FIELD: {"$exists": False},
-                 RETRY_FIELD: {"$exists": True, "$not": re.compile("^running:")}},
-                {"$unset": {RETRY_FIELD: ""}},
-            )
-            await col.update_one(
-                {**manual_fields, "meta.resolution_probe_v": {"$ne": RESOLUTION_PROBE_VERSION}},
-                {"$set": {RESOLUTION_MANUAL_FIELD: True}, "$unset": {RESOLUTION_FAILURE_FIELD: "", PROBE_ERROR_FIELD: ""}},
-            )
-            # A verified copy can still contain an old inconsistent failure
-            # flag. Clear it without replacing verified status with manual.
-            await col.update_one(
-                {**manual_fields, "meta.resolution_probe_v": RESOLUTION_PROBE_VERSION,
-                 RESOLUTION_FAILURE_FIELD: True},
-                {"$unset": {RESOLUTION_FAILURE_FIELD: "", PROBE_ERROR_FIELD: "", RESOLUTION_MANUAL_FIELD: ""}},
-            )
+            # Removing an override exposes the last repair result, if any.
+            # An unverified file returns to pending without inventing a failure.
+            await col.update_one({"_id": file_id, **NO_ADMIN_QUALITY},
+                                 {"$unset": {RESOLUTION_MANUAL_FIELD: ""}})
+            continue
+        manual = {"_id": file_id, "quality_override": ADMIN_QUALITY}
+        # Preserve unrelated failures and live claims. Older repairs sometimes
+        # left a retry token solely for a resolution failure.
+        await col.update_one(
+            {**manual, RESOLUTION_FAILURE_FIELD: True, ERROR_FIELD: {"$exists": False},
+             RETRY_FIELD: {"$exists": True, "$not": re.compile("^running:")}},
+            {"$unset": {RETRY_FIELD: ""}})
+        await col.update_one(
+            manual, {"$unset": {RESOLUTION_FAILURE_FIELD: "", PROBE_ERROR_FIELD: "",
+                                RESOLUTION_MANUAL_FIELD: ""}})
 
 
 def build_meta_migration_query():
@@ -443,7 +425,12 @@ async def apply_media_meta_update(col, file_id, media, current_type=None, probed
     unset_fields = ["meta.err"]
     if clear_resolution_failure:
         unset_fields.extend([RESOLUTION_FAILURE_FIELD, PROBE_ERROR_FIELD, RESOLUTION_MANUAL_FIELD])
-    guard = {RESOLUTION_MANUAL_FIELD: {"$ne": True}} if repair and clear_resolution_failure else {}
+    if repair and not clear_resolution_failure:
+        # A metadata-only refresh must not replace already checked dimensions
+        # with Telegram attributes on this record or its mirrors.
+        set_payload.pop("meta.w", None)
+        set_payload.pop("meta.h", None)
+    guard = NO_ADMIN_QUALITY if repair and clear_resolution_failure else {}
     result = await col.update_one(
         {"_id": file_id, **guard},
         {"$set": set_payload, "$unset": {key: "" for key in unset_fields}},
@@ -473,9 +460,9 @@ def _prepare_file_fields(media, probed=None, *, file_id=None):
     duration = probed_dur if probed_dur > 0 else int(getattr(media, "duration", 0) or 0)
     meta = build_media_meta(media, probed)
 
-    if probed and probed.get("w") and probed.get("h"):
-        meta["resolution_probe_v"] = RESOLUTION_PROBE_VERSION
-    elif should_probe_media(media, getattr(media, "file_name", "") or ""):
+    # Indexing provides display hints only. Verification belongs to repair.
+    if not (probed and probed.get("w") and probed.get("h")) and should_probe_media(
+            media, getattr(media, "file_name", "") or ""):
         meta["v"] = 1
 
     fields = {

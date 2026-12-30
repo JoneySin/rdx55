@@ -302,14 +302,17 @@ async def _backfill_media_meta(col, fid, existing, msg):
             except (TypeError, ValueError):
                 pass
         observed_meta = existing.get("meta", {"$exists": False})
-        saved = await col.update_one({"_id": fid, "meta": observed_meta}, {"$set": set_payload})
+        # Automatic backfills are hints. Never replace a checked resolution
+        # on another copy or a concurrent admin edit.
+        guard = library_db.UNVERIFIED_RESOLUTION
+        saved = await col.update_one({"_id": fid, "meta": observed_meta, **guard}, {"$set": set_payload})
         if saved.matched_count:
             if "meta.v" in set_payload:
-                await propagate_file_fields(fid, set_fields=set_payload, skip_collections=[col])
+                await propagate_file_fields(fid, set_fields=set_payload, guard=guard, skip_collections=[col])
             else:
                 await propagate_file_fields(
                     fid, set_fields=set_payload,
-                    guard={"$or": [{"meta.w": {"$exists": False}}, {"meta.w": 0}]},
+                    guard={**guard, "$or": [{"meta.w": {"$exists": False}}, {"meta.w": 0}]},
                     skip_collections=[col],
                 )
         if saved.matched_count and pdur > 0:
@@ -2463,6 +2466,7 @@ async def api_file_editor(req):
         detected = doc_resolution_text(doc) or _quality_label("", doc.get("file_name", ""))[0]
         return web.json_response({"group_id": str(owner["_id"]) if owner else "",
                                   "quality_override": str(doc.get("quality_override") or ""),
+                                  "resolution_status": library_db.resolution_status(doc),
                                   "detected_quality": detected}, dumps=fast_json,
                                  headers={"Cache-Control": "no-store"})
     except Exception as e:
@@ -2563,7 +2567,8 @@ async def api_edit_name(req):
             thumb_cache.pop(f"{target_col}:{fid}", None)
 
         try:
-            await reconcile_manual_resolution(fid, clear_quality=clear_quality)
+            if quality is not None:
+                await reconcile_manual_resolution(fid, clear_quality=clear_quality)
         except Exception:
             logger.exception("File edit saved, but manual resolution status could not be synchronized")
             return web.json_response({"partial": True, "error": "File changes were saved, but failed-list status could not be synchronized. Please retry."}, status=500, dumps=fast_json)
@@ -3771,11 +3776,6 @@ async def api_upload_thumb(req):
             except Exception as exc:
                 logger.error(f"Thumbnail saved, but group cover revision failed: {exc}")
                 return web.json_response({"partial": True, "error": "Could not refresh the selected group cover. Edit the group to retry."}, status=500, dumps=fast_json)
-            try:
-                await reconcile_manual_resolution(file_id_field)
-            except Exception:
-                logger.exception("Thumbnail saved, but manual resolution status could not be synchronized")
-                return web.json_response({'partial': True, 'error': 'Thumbnail saved, but failed-list status could not be synchronized. Please retry.'}, status=500, dumps=fast_json)
         finally:
             thumb_cache.pop(cache_k, None)
             _invalidate_file_caches(file_id_field)

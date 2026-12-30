@@ -386,14 +386,15 @@ to extract a frame from bounded video samples, reusing probe data. If that
 fails, check **Admin → Failed Files** to retry or upload a poster manually.
 One process permits one repair at a time. Multiple bot instances need external coordination.
 
-Video records are selected for a one-time resolution probe even if their metadata
-schema was already current. A successful probe saves dimensions and a versioned
-probe marker to source/Master copies; a failed probe does not replace the existing
-metadata or mark it verified and is counted under `Resolution probe failed (retry)`.
-Choose **Retry failed files** to retry these records. Probe success means the container metadata
-was read, not an independent guarantee that it represents the visible video quality.
-An override still takes precedence. A concurrent edit or deletion can reduce
-the number checked after the initial scan.
+Only the repair worker and an explicit admin quality confirm resolution.
+Indexing, background metadata, file names and posters can provide hints for
+display. Older v1 markers could come from indexing or repair. Run **New files
+only** to recheck these once, and **Retry failed files** for prior failures.
+Repair writes v2 after reading valid dimensions from the video. The count
+**Resolution pending at start** covers unique file IDs in the selected run.
+The report separates new checks, previous checks and admin qualities among
+checked files. A concurrent edit or deletion can reduce the number checked.
+A failed probe preserves existing metadata and appears in **Failed Files**.
 
 It reads Telegram media, probes video bytes, writes MongoDB, and may upload posters
 to the configured thumbnail storage channel. There is a random 8–14 second pause
@@ -601,13 +602,11 @@ Individual source filters review only the selected copy. New failures show
 the stage, reason, time and affected copies. Older markers can lack details.
 Historical counts without file IDs cannot be reconstructed.
 
-**Edit file** opens the same editor as the dashboard. A manual quality and an
-admin thumbnail together clear a resolution failure automatically. Clearing
-the manual quality makes an unverified file eligible for another probe. Other
-failures remain until a successful retry or **Mark resolved**. Confirming
-resolution clears the reviewed errors and skips those copies in future new-file
-runs. It leaves the media active and does not set a verified resolution.
-Refresh a stale entry before confirming it.
+**Edit file** shows the resolution status. Saving a nonempty Quality verifies
+the file immediately, independently of the thumbnail. Clearing Quality restores
+a prior v2 repair result or returns the file to pending. A poster upload alone
+cannot confirm quality. **Mark resolved** dismisses unrelated errors only.
+Resolution failures require a successful retry or an admin quality.
 
 **Retry repair** runs the Telegram worker for this file only. If the bot is
 offline or a repair is already running, try again later. **Delete** confirms

@@ -878,7 +878,9 @@ async function loadFileEditorDetails(){
         if(seq!==fileEditorSeq)return;
         fileEditorGroup=String(d.group_id||'');document.getElementById('emCurrentGroup').textContent=fileEditorGroup?'Current group: #'+fileEditorGroup:'Current group: None';
         document.getElementById('emQuality').value=d.quality_override||'';
-        document.getElementById('emQualityHelp').textContent='Leave blank to use detected quality'+(d.detected_quality?' ('+d.detected_quality+')':'')+'.';
+        var resolutionLabel={admin:'Verified by admin',repair:'Verified by library repair',failed:'Resolution check failed',pending:'Resolution verification pending'};
+        document.getElementById('emQualityHelp').textContent=(resolutionLabel[d.resolution_status]||'Quality')+
+            (d.detected_quality?' · Detected '+d.detected_quality:'')+'. Save a quality to confirm it manually.';
         fileEditorLoaded=true;fileGroupReady=true;document.getElementById('emSaveBtn').disabled=false;document.getElementById('emGroupCheck').disabled=false;
         fileEditorStatus('',false);
     }catch(e){if(seq!==fileEditorSeq)return;fileEditorStatus(e.message||'Could not load file details.',true);document.getElementById('emEditorRetry').hidden=false;}

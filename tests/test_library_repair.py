@@ -163,6 +163,68 @@ class RepairTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.master.count_documents({"thumb_url": "TG_ID:poster"}), 2)
         self.bot.send_photo.assert_awaited_once()
 
+    async def test_index_hints_and_v1_markers_require_one_repair_manual_quality_does_not(self):
+        _, fields, _ = db._prepare_file_fields(self.media, {"w": 320, "h": 180}, file_id="indexed")
+        self.assertEqual(fields["meta"]["h"], 180)
+        self.assertNotIn("resolution_probe_v", fields["meta"])
+        self.assertEqual(db.resolution_status(fields), "pending")
+        common = {**fields, "file_type": "video", "is_thumb_permanent": True}
+        for col in self.cols.values():
+            await col.insert_many([
+                {**common, "_id": "indexed"},
+                {**common, "_id": "old", "meta": {**fields["meta"], "resolution_probe_v": 1}},
+                {**common, "_id": "stale", db.RESOLUTION_MANUAL_FIELD: True, "quality_override": " "},
+                {**common, "_id": "admin", "quality_override": "1080p"},
+            ])
+        with patch.object(worker, "probe_telegram_file", AsyncMock(return_value={"w": 1280, "h": 720})) as probe:
+            run = await self.run_scope("new")
+            self.assertEqual((run.total, run.pending_resolution, run.probed, probe.await_count), (3, 3, 3, 3))
+            self.assertEqual((await self.run_scope("new")).total, 0)
+        for col in self.cols.values():
+            for fid in ("indexed", "old", "stale"):
+                doc = await col.find_one({"_id": fid})
+                self.assertEqual(db.resolution_status(doc), "repair")
+                self.assertEqual(doc["meta"]["h"], 720)
+            admin = await col.find_one({"_id": "admin"})
+            self.assertEqual(db.resolution_status(admin), "admin")
+            self.assertNotIn("resolution_probe_v", admin["meta"])
+
+    async def test_admin_quality_wins_while_repair_is_reading_video(self):
+        async def delayed_probe(*args, **kwargs):
+            await self.source.update_one({"_id": "video"}, {"$set": {"quality_override": "4K"}})
+            return {"w": 1280, "h": 720}
+
+        await self.source.insert_one({**self.item, "meta": {"w": 640, "h": 360}})
+        with patch.object(worker, "probe_telegram_file", side_effect=delayed_probe):
+            run = await self.run_scope("new")
+        doc = await self.source.find_one({})
+        self.assertEqual((run.pending_resolution, run.probed, run.errors), (1, 0, 0))
+        self.assertEqual(db.resolution_status(doc), "admin")
+        self.assertEqual(doc["quality_override"], "4K")
+        self.assertNotIn("resolution_probe_v", doc["meta"])
+        self.assertEqual(doc["meta"]["h"], 360)
+
+    async def test_resolution_error_cannot_be_dismissed_as_verified(self):
+        await self.source.insert_one({**self.item, state.RESOLUTION_FAILURE_FIELD: True})
+        item, = (await (await self.api.get("/api/failed-files")).json())["items"]
+        response = await self.api.post("/api/failed-files/resolve", json={
+            "id": "video", "revision": item["revision"], "col": "all"})
+        self.assertEqual(response.status, 409)
+        self.assertEqual(db.resolution_status(await self.source.find_one({})), "failed")
+
+    async def test_poster_repair_does_not_probe_manual_or_verified_files(self):
+        await self.source.insert_many([
+            {**self.item, "quality_override": "720p"},
+            {**self.item, "_id": "checked", "meta": {"resolution_probe_v": db.RESOLUTION_PROBE_VERSION,
+                                                      "w": 1920, "h": 1080}},
+        ])
+        with patch.object(worker, "should_probe_media", return_value=True), \
+             patch.object(worker, "probe_telegram_file", AsyncMock()) as probe:
+            run = await self.run_scope("new")
+            probe.assert_not_awaited()
+        self.assertEqual((run.pending_resolution, run.admin_verified, run.already_verified, run.thumbs), (0, 1, 1, 2))
+        self.assertEqual((await self.source.find_one({"_id": "checked"}))["meta"]["h"], 1080)
+
     async def test_admin_menu_does_not_start_work_until_one_valid_choice(self):
         msg = NS(id=5, chat=NS(id=7), edit=AsyncMock())
         command = NS(from_user=NS(id=1), reply=AsyncMock(return_value=msg))
@@ -304,6 +366,11 @@ class RepairTests(unittest.IsolatedAsyncioTestCase):
         payload["revision"] = (await page())[0]["revision"]
         self.assertEqual((await self.api.post(path, json=payload)).status, 200)
         self.assertEqual(await page(), [])
-        self.assertEqual((await self.run_scope("new")).scanned, 0)
+        # A review dismisses the Telegram error but cannot verify dimensions.
+        self.assertEqual(db.resolution_status(await self.source.find_one({})), "pending")
+        self.bot.send_cached_media.side_effect = None
+        with patch.object(worker, "probe_telegram_file", AsyncMock(return_value={"w": 1280, "h": 720})):
+            run = await self.run_scope("new")
+            self.assertEqual((run.scanned, run.probed), (1, 1))
         self.assertEqual((await self.run_scope("failed")).scanned, 0)
         self.assertEqual((await self.source.find_one({}))["file_ref"], "private-ref")
