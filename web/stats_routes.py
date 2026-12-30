@@ -35,7 +35,7 @@ _STATS_CSS = """<style>
 .legend-dot{width:9px;height:9px;border-radius:50%;background:var(--tone)}
 .dist-primary{--tone:var(--green)}.dist-cloud{--tone:var(--blue)}.dist-archive{--tone:var(--gold)}.dist-master{--tone:var(--violet)}
 .section-heading{margin:26px 0 12px}.section-heading h2{font-size:20px}
-.collection-grid,.detail-grid,.operations-grid,.breakdown{display:grid;gap:14px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.collection-grid,.operations-grid,.breakdown{display:grid;gap:14px;grid-template-columns:repeat(2,minmax(0,1fr))}
 .collection-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
 .stats-card{border:1px solid var(--border);background:var(--card);padding:18px;border-radius:18px;box-shadow:0 4px 14px #090d1806;overflow-wrap:anywhere}
 .collection-card{background:linear-gradient(140deg,color-mix(in srgb,var(--tone) 10%,transparent),transparent 60%),var(--card)}
@@ -48,14 +48,15 @@ _STATS_CSS = """<style>
 .meter span,.meter-fill{display:block;height:100%;border-radius:inherit;background:var(--tone,var(--accent))}
 .bin-summary{margin-top:12px;padding:14px 18px;flex-wrap:wrap}.bin-summary small{display:block}.bin-summary strong{font-size:21px;margin-left:auto}
 .stats-page .bin-summary a{background:var(--bg3);margin-left:8px}
-.detail-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
-#saved-group-stats{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:0 26px;--tone:var(--violet)}
-#saved-group-stats>:not(.group-scan){grid-column:1}
-.group-scan{grid-column:2;grid-row:1/5;align-self:center}
-.detail-card:nth-child(2){--tone:var(--green)}.detail-card:nth-child(3){--tone:var(--blue)}.detail-card:nth-child(4){--tone:var(--gold)}
-.breakdown{gap:8px;margin-top:14px}.breakdown-item{background:var(--bg3);border-radius:11px;padding:10px 12px}.breakdown-wide,.breakdown-item:only-child{grid-column:1/-1}
+.community-grid .collection-meta+.collection-meta{margin-top:6px}
+.community-grid .card-title{min-height:38px}
+.community-grid .collection-meta{gap:3px 8px;flex-wrap:wrap}
+.group-scan{margin-top:14px;display:grid;grid-template-columns:1fr auto;gap:6px 20px;align-items:center}
+.group-scan button{grid-area:1/2/4/3}
+.group-scan .cache-status{font-weight:700;color:var(--text)}
+.breakdown{gap:8px;margin-top:14px}.breakdown-item{background:var(--bg3);border-radius:11px;padding:10px 12px}
 .breakdown-value{font-size:19px;font-weight:800}
-.group-scan,.operation-card{display:flex;flex-direction:column;gap:10px;align-items:flex-start}
+.operation-card{display:flex;flex-direction:column;gap:10px;align-items:flex-start}
 .operation-card>*{width:100%}.operation-card .meter,.operation-card .detail-number,.operation-card .breakdown{margin:0}
 .meter-fill{width:0;background:#18b887}.storage-warning{color:var(--accent)}
 .operation-card:has(.storage-warning) .meter-fill{background:var(--accent)}
@@ -65,19 +66,21 @@ _STATS_CSS = """<style>
 .cache-status.error{color:var(--accent)}.stats-footnote{margin-top:16px}
 @media(max-width:860px){
 .collection-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-.detail-grid{grid-template-columns:1fr 1fr}.detail-card:last-child{grid-column:1/-1}
+
 }
 @media(max-width:650px){
-.overview-panel,.operations-grid,.detail-grid,#saved-group-stats{grid-template-columns:1fr}
+.overview-panel,.operations-grid{grid-template-columns:1fr}
 .overview-panel{gap:18px}.overview-side{border-top:1px solid #ffffff25;padding-top:16px;gap:24px}
-.group-scan{grid-area:auto;margin-top:16px;padding-top:14px;border-top:1px solid var(--border)}
+.group-scan{grid-template-columns:1fr;gap:10px}.group-scan button{grid-area:auto}
 .stats-page #group-rescan{width:100%}.stats-card{padding:15px}
-.collection-grid,.detail-grid,.operations-grid{gap:10px}.collection-card{padding:12px}
+.collection-grid,.operations-grid{gap:10px}.collection-card{padding:12px}
 .stat-icon{width:26px;height:26px;border-radius:8px}.stat-icon svg{width:16px}
 .collection-card h3{font-size:14px}.collection-meta{flex-wrap:wrap;gap:4px}
 .bin-summary small{max-width:145px}.stats-page .bin-summary a{margin:0;padding:8px}
 }
 @media(max-width:390px){
+.community-grid .card-title{flex-direction:column;align-items:flex-start;min-height:70px;gap:6px}
+.community-grid h3{font-size:13px}
 .stats-page .stats-head a{font-size:0;gap:0;padding:10px}
 .stats-page .bin-summary a{width:100%}.collection-meta{font-size:11px}
 }
@@ -183,18 +186,28 @@ def _icon(name):
     return f'<svg viewBox="0 0 24 24" aria-hidden="true">{_ICON[name]}</svg>'
 
 
-def _collection_card(name, count, thumbs, pct, colour, badge=None):
-    badge = f'{pct:g}% of files' if badge is None else badge
-    return f'''<article class="stats-card collection-card {colour}">
-      <div class="card-top"><div class="card-title"><span class="stat-icon">{_icon('database')}</span><h3>{name}</h3></div></div>
-      <div class="collection-number">{count:,}</div><div class="card-caption">{badge}</div>
-      <div class="meter" aria-hidden="true"><span class="{colour}" style="width:{pct}%"></span></div>
-      <div class="collection-meta"><span>Thumbnails</span><strong>{thumbs:,}</strong></div>
+def _stat_card(name, icon, colour, total, caption, pct, rows, *, card_id='', total_id=''):
+    def ident(value):
+        return f' id="{value}"' if value else ''
+
+    def number(value):
+        return f'{value:,}' if isinstance(value, int) else value
+
+    details = ''.join(
+        f'<div class="collection-meta"><span>{label}</span><strong{ident(key)}>{number(value)}</strong></div>'
+        for label, value, key in rows
+    )
+    return f'''<article class="stats-card collection-card {colour}"{ident(card_id)}>
+      <div class="card-top"><div class="card-title"><span class="stat-icon">{_icon(icon)}</span><h3>{name}</h3></div></div>
+      <div class="collection-number"{ident(total_id)}>{number(total)}</div><div class="card-caption">{caption}</div>
+      <div class="meter" aria-hidden="true"><span style="width:{max(0, min(100, pct))}%"></span></div>
+      {details}
     </article>'''
 
 
-def _breakdown(label, count, wide=False):
-    return f'''<div class="breakdown-item{' breakdown-wide' if wide else ''}"><div class="breakdown-label">{label}</div><div class="breakdown-value">{count:,}</div></div>'''
+def _collection_card(name, count, thumbs, pct, colour, badge=None):
+    return _stat_card(name, 'database', colour, count, badge or f'{pct:g}% of files', pct,
+                      [('Thumbnails', thumbs, '')])
 
 
 async def _get_total_plays():
@@ -245,7 +258,31 @@ async def stats(req):
         return f'<span data-count="{count}" data-delay="{delay}">{count:,}</span>'
 
     bin_count = f"{deleted:,}" if deleted is not None else "Unavailable"
-    post_other_markup = _breakdown('Other / Uncategorized', post_other, True) if post_other > 0 else ''
+
+    def share(part, total):
+        return round(100 * part / total, 1) if total else 0
+
+    quality_pct = share(group_stats['quality'], group_stats['total']) if group_stats else 0
+    active_pct = share(logged_in_today, users)
+    actor_pct = share(act_dir, tot_dir)
+    categorized_pct = share(post_total - post_other, post_total)
+    post_rows = [('Movies', post_movies, ''), ('Web Series', post_webseries, ''),
+                 ('App Video', post_appvid, ''), ('Porn', post_porn, '')]
+    if post_other > 0:
+        post_rows.append(('Other / Uncategorized', post_other, ''))
+    community = ''.join([
+        _stat_card('Saved Groups · Total', 'groups', 'dist-master', group_count_markup('total', 0),
+                   f'{quality_pct:g}% quality groups' if group_stats else 'Counts unavailable', quality_pct,
+                   [('Quality Groups', group_count_markup('quality', 0), 'saved-quality-count'),
+                    ('Series Groups', group_count_markup('series', 0), 'saved-series-count')],
+                   card_id='saved-group-stats', total_id='saved-group-total'),
+        _stat_card('System subscribers', 'people', 'dist-primary', users, f'{active_pct:g}% logged in today',
+                   active_pct, [('Logged in today', logged_in_today, '')]),
+        _stat_card('Directory profiles', 'directory', 'dist-cloud', tot_dir, f'{actor_pct:g}% actors', actor_pct,
+                   [('Actors', act_dir, ''), ('Apps', app_dir, ''), ('Websites', web_dir, '')]),
+        _stat_card('Content posts', 'posts', 'dist-archive', post_total, f'{categorized_pct:g}% categorized',
+                   categorized_pct, post_rows),
+    ])
     body = f'''{_STATS_CSS}<main class="stats-page">
   <header class="stats-head">
     <div><div class="stats-eyebrow">Admin workspace</div><h1>Database overview</h1></div>
@@ -270,24 +307,13 @@ async def stats(req):
   </section>
 
   <section aria-labelledby="content-title"><div class="section-heading"><h2 id="content-title">Content &amp; community</h2></div>
-    <div class="detail-grid">
-      <article class="stats-card detail-card" id="saved-group-stats"><div class="card-top"><div class="card-title"><span class="section-icon">{_icon('groups')}</span><h3>Saved Groups · Total</h3></div></div>
-        <div class="detail-number" id="saved-group-total">{group_count_markup('total', 0)}</div><div class="detail-description">Includes legacy groups</div>
-        <div class="breakdown"><div class="breakdown-item"><div class="breakdown-label">Quality Groups</div><div class="breakdown-value" id="saved-quality-count">{group_count_markup('quality', 0)}</div></div><div class="breakdown-item"><div class="breakdown-label">Series Groups</div><div class="breakdown-value" id="saved-series-count">{group_count_markup('series', 0)}</div></div></div>
-        <div class="group-scan"><h4>Automatic grouping</h4><div class="detail-description">Scan the Master collection (deduped union of Primary, Cloud and Archive) for compatible files. Quality groups require matching title, episode and duration; series groups require matching title and distinct episodes. Existing groups are not split. Large libraries may take several minutes.</div>
-          <button class="cache-btn" id="group-rescan" type="button" disabled>Checking scan…</button><div class="cache-status" id="group-scan-status" role="status" aria-live="polite">Checking scan status…</div>
-        </div>
-      </article>
-      <article class="stats-card detail-card"><div class="card-top"><div class="card-title"><span class="section-icon">{_icon('people')}</span><h3>System subscribers</h3></div></div>
-        <div class="detail-number">{users:,}</div><div class="detail-description">Total user records</div><div class="breakdown">{_breakdown('Logged in today', logged_in_today)}</div>
-      </article>
-      <article class="stats-card detail-card"><div class="card-top"><div class="card-title"><span class="section-icon">{_icon('directory')}</span><h3>Directory profiles</h3></div></div>
-        <div class="detail-number">{tot_dir:,}</div><div class="detail-description">Profiles across all categories</div><div class="breakdown">{_breakdown('Actors', act_dir)}{_breakdown('Apps', app_dir)}{_breakdown('Websites', web_dir, True)}</div>
-      </article>
-      <article class="stats-card detail-card"><div class="card-top"><div class="card-title"><span class="section-icon">{_icon('posts')}</span><h3>Content posts</h3></div></div>
-        <div class="detail-number">{post_total:,}</div><div class="detail-description">Posts across all categories</div><div class="breakdown">{_breakdown('Movies', post_movies)}{_breakdown('Web Series', post_webseries)}{_breakdown('App Video', post_appvid)}{_breakdown('Porn', post_porn)}{post_other_markup}</div>
-      </article>
-    </div>
+    <div class="collection-grid community-grid">{community}</div>
+    <aside class="stats-card group-scan" aria-labelledby="auto-group-title">
+      <h3 id="auto-group-title">Automatic grouping</h3>
+      <p class="detail-description">Scan Master for matching titles. Quality groups match episode and duration. Series groups combine distinct episodes. Existing groups stay intact. Large scans may take several minutes.</p>
+      <button class="cache-btn" id="group-rescan" type="button" disabled>Checking scan…</button>
+      <div class="cache-status" id="group-scan-status" role="status" aria-live="polite">Checking scan status…</div>
+    </aside>
   </section>
 
   <section aria-labelledby="tools-title"><div class="section-heading"><h2 id="tools-title">Storage &amp; maintenance</h2></div>

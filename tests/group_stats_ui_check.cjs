@@ -23,6 +23,13 @@ const assert=require('node:assert/strict');
      assert.match(await card.innerText(),/Saved Groups · Total/i);
      assert.match(await card.innerText(),/Quality Groups/);
      assert.match(await card.innerText(),/Series Groups/);
+     const grids=await page.locator('.collection-grid').evaluateAll(grids=>grids.map(grid=>
+       [...grid.children].map(card=>[card.offsetLeft,card.offsetWidth,getComputedStyle(card).getPropertyValue('--tone')])));
+     assert.equal(grids.length,2);
+     assert.equal(grids[1].length,4);
+     assert.deepEqual(grids[1],grids[0]);
+     assert.equal(await card.locator('.meter span').evaluate(el=>el.style.width),'50%');
+     assert.equal(await page.locator('.community-grid .meter').count(),4);
      const box=await card.boundingBox();
      assert.ok(box.x>=0 && box.x+box.width<=width,`card overflow at ${width}`);
      for(const id of ['saved-group-total','saved-quality-count','saved-series-count']){
