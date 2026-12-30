@@ -64,6 +64,12 @@ async function checkBrand(logo){
    for(const theme of ['dark','light']){
      await page.evaluate(t=>document.documentElement.classList.toggle('light',t==='light'),theme);
      await page.waitForFunction(light=>getComputedStyle(document.body).backgroundColor===(light?'rgb(243, 243, 243)':'rgb(0, 0, 0)'),theme==='light',{timeout:3000});
+     const brandColors=await page.evaluate(()=>({
+       logo:getComputedStyle(document.querySelector('.topbar .brand-mark')).backgroundImage,
+       action:getComputedStyle(document.querySelector('.sb-logout')).backgroundColor
+     }));
+     assert.equal(brandColors.action,'rgb(236, 0, 22)');
+     assert.ok(brandColors.logo.includes(brandColors.action));
      if(theme==='dark'){
        assert.equal(await page.locator('.topbar').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(0, 0, 0)');
        assert.equal(await page.locator('.search-box').first().evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(8, 8, 8)');

@@ -7,16 +7,19 @@ THEME_TOKENS = r'''
   color-scheme: dark;
   --bg:#000; --bg2:#101010; --bg3:#161616; --bg4:#222;
   --card:#080808; --text:#fafafa; --muted:#b8b8b8; --border:#303030;
-  --accent:#e50914; --accent-hover:#b20710;
+  /* YourX mark: gradient start, shadow and highlight. */
+  --accent-rgb:236,0,22; --accent:rgb(var(--accent-rgb)); --accent-hover:#cf0017;
+  --brand-bright:#ff3040; --brand-ink:#ff4047;
   --header-bg:var(--bg); --surface-wash:transparent;
-  --surface-shadow:none; --focus-ring:rgba(229,9,20,.25);
+  --surface-shadow:none; --focus-ring:rgba(var(--accent-rgb),.25);
 }
 html.light, body.light {
   color-scheme: light;
+  --brand-ink:var(--accent-hover);
   --bg:#f3f3f3; --bg2:#ffffff; --bg3:#ebebeb; --bg4:#dedede;
   --card:#ffffff; --text:#171717; --muted:#5e5e5e; --border:#d2d2d2;
   --header-bg:rgba(255,255,255,.95); --surface-wash:rgba(0,0,0,.025);
-  --surface-shadow:0 10px 26px rgba(0,0,0,.08); --focus-ring:rgba(229,9,20,.18);
+  --surface-shadow:0 10px 26px rgba(0,0,0,.08); --focus-ring:rgba(var(--accent-rgb),.18);
 }
 
 /* One palette and one set of chip metrics for text, poster and Mini App cards.
@@ -83,7 +86,7 @@ html.light, body.light {
 
 
 .search-wrap{flex:1;min-width:0;display:flex;align-items:center;background:var(--bg3);border:1.5px solid var(--border);border-radius:12px;padding:0 8px 0 16px;gap:8px;overflow:hidden;min-height:38px;transition:border-color .18s,box-shadow .18s}
-.search-wrap:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px rgba(229,9,20,.12)}
+.search-wrap:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px rgba(var(--accent-rgb),.12)}
 .search-clear{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;flex-shrink:0;border:0;border-radius:999px;background:transparent;color:var(--muted);font-size:16px;line-height:1;cursor:pointer;transition:background .15s,color .15s}
 .search-clear[hidden]{display:none}
 .search-clear:hover{background:var(--bg4);color:var(--text)}
@@ -185,11 +188,11 @@ WEB_SKIN = r'''
 .search-box{background:linear-gradient(145deg,var(--surface-wash),transparent 70%),var(--card);box-shadow:var(--surface-shadow)}
 .login-card input:focus,.em-input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--focus-ring)}
 .search-btn,.submit-btn,.em-save-btn{transition:background .18s,box-shadow .18s}
-.search-btn:hover,.submit-btn:hover,.em-save-btn:hover{box-shadow:0 5px 18px rgba(229,9,20,.25)}
+.search-btn:hover,.submit-btn:hover,.em-save-btn:hover{box-shadow:0 5px 18px rgba(var(--accent-rgb),.25)}
 .scard,.big-stat,.file-card,.act-card{box-shadow:var(--surface-shadow)}
 .file-card:hover,.act-card:hover{box-shadow:0 16px 34px rgba(0,0,0,.35)}
 .login-bg{background:var(--bg)}
-.light .login-bg{background:radial-gradient(ellipse at 75% 15%,rgba(229,9,20,.08),transparent 38%),linear-gradient(145deg,#f8f8f8,#e9e9e9);background-attachment:fixed}
+.light .login-bg{background:radial-gradient(ellipse at 75% 15%,rgba(var(--accent-rgb),.08),transparent 38%),linear-gradient(145deg,#f8f8f8,#e9e9e9);background-attachment:fixed}
 .login-card{box-shadow:0 22px 64px rgba(0,0,0,.28)}
 ''' + FOCUS_STYLE + r'''
 @media(prefers-reduced-motion:reduce){.topbar,.theme-btn,.sidebar,.sidebar.open,.nav-shade,.nav-edge,.nav-edge::before,.sb-logout,.file-card,.act-card{transition:none}}
@@ -215,12 +218,12 @@ WEB_SKIN = r'''
 #results.mode-none .fc-text-info{padding:5px 13px 13px;margin:0}
 #results.mode-none :is(.fc-name,.grp-title-button):before{
   content:"";display:inline-block;margin-right:9px;width:10px;height:12px;
-  background:#fa2536;clip-path:polygon(0 0,100% 50%,0 100%);vertical-align:-1px}
+  background:var(--brand-bright);clip-path:polygon(0 0,100% 50%,0 100%);vertical-align:-1px}
 #results.mode-none .grp-title-button:before{clip-path:polygon(0 22%,50% 65%,100% 22%,100% 51%,50% 94%,0 51%)}
 #results :is(.poster-box,.pb){background-color:var(--bg3)}
 .pagination .pg-btn:not(:disabled){min-height:40px;border-radius:8px}
 @media(hover:hover) and (prefers-reduced-motion:no-preference){
-  #results :is(.file-card,.grp-card,.fc):hover{border-color:#e50914;box-shadow:0 8px 24px #0003}
+  #results :is(.file-card,.grp-card,.fc):hover{border-color:var(--accent);box-shadow:0 8px 24px #0003}
   #results :is(.fc-poster,.fp){transition:transform .32s ease}
   #results :is(.poster-box,.pb):hover :is(.fc-poster,.fp){transform:scale(1.04)}
 }

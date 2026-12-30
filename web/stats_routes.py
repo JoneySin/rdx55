@@ -63,7 +63,7 @@ _STATS_CSS = """<style>
 .meter-fill{width:0;background:#18b887}.storage-warning{color:var(--accent)}
 .operation-card:has(.storage-warning) .meter-fill{background:var(--accent)}
 .stats-page .storage-retry:not(.visible),.cache-status:empty{display:none}
-.stats-page #group-rescan{background:#ce1026;color:white;border:none}
+.stats-page #group-rescan{background:var(--accent);color:white;border:none}
 .stats-page #flushBtn{margin-top:auto;background:var(--bg3);color:var(--text)}.stats-page #flushBtn:hover{border-color:var(--tone)}.stats-page button:disabled{opacity:.65;cursor:wait}
 .cache-status.error{color:var(--accent)}.stats-footnote{margin-top:16px}
 @media(max-width:860px){

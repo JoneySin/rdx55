@@ -465,7 +465,7 @@ async def posts_directory_page(req):
 
     all_posts, has_next_init = await catalog_page(posts_col, {}, kind='post')
 
-    admin_btn = '''<button onclick="window.location.href='/admin/create_post'" style="background:var(--accent); color:#fff; border:none; padding:10px 15px; border-radius:8px; font-weight:800; cursor:pointer; font-size:13px; flex:1; min-width:130px; box-shadow:0 4px 15px rgba(229,9,20,0.3); transition:0.2s;">➕ Create</button>''' if role == 'admin' else ""
+    admin_btn = '''<button onclick="window.location.href='/admin/create_post'" style="background:var(--accent); color:#fff; border:none; padding:10px 15px; border-radius:8px; font-weight:800; cursor:pointer; font-size:13px; flex:1; min-width:130px; box-shadow:0 4px 15px rgba(var(--accent-rgb),0.3); transition:0.2s;">➕ Create</button>''' if role == 'admin' else ""
     if role == 'admin':
         admin_btn += '<button onclick="window.location.href=\'/admin/bulk_posts\'" style="background:var(--bg3);color:var(--text);border:1px solid var(--border);padding:10px 15px;border-radius:8px;font-weight:800;cursor:pointer;font-size:13px;flex:1;min-width:130px;">⚡ Group posts</button>'
 
@@ -625,7 +625,7 @@ async def single_post_display(req):
     .post-actions,.post-shots{{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,135px),1fr))}}
     .post-actions .ep-btn{{font:inherit;font-weight:700;font-size:14px;min-height:44px;cursor:pointer;background:var(--bg2);color:var(--text);border-radius:10px;border:1px solid var(--border);padding:11px 14px;text-decoration:none;overflow-wrap:anywhere}}
     .post-actions .ep-btn:before{{content:"";display:inline-block;border-left:9px solid currentColor;border-block:6px solid transparent;margin-right:8px;vertical-align:-1px}}
-    .post-actions .ep-btn:first-child,.post-actions .ep-btn:hover{{background:#cf0713;color:white;border-color:#cf0713}}
+    .post-actions .ep-btn:first-child,.post-actions .ep-btn:hover{{background:var(--accent);color:white;border-color:var(--accent)}}
     .post-actions .ep-btn:only-child{{max-width:360px}}
     .post-shots{{grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr))}}
     .post-shots img{{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:12px}}

@@ -90,8 +90,8 @@ _CSS = """<style>
 .rb-actions .rb-btn{width:100%;padding:9px 11px;font-size:11px;text-align:left}
 .rb-btn.restore{color:#22c55e;border-color:rgba(34,197,94,.45);background:rgba(34,197,94,.08)}
 .rb-btn.restore:hover{background:rgba(34,197,94,.16);border-color:#22c55e;color:#22c55e}
-.rb-btn.purge{color:#ff8b93;border-color:rgba(229,9,20,.45);background:rgba(229,9,20,.08)}
-.rb-btn.purge:hover{background:rgba(229,9,20,.18);border-color:var(--accent);color:#fff}
+.rb-btn.purge{color:#ff8b93;border-color:rgba(var(--accent-rgb),.45);background:rgba(var(--accent-rgb),.08)}
+.rb-btn.purge:hover{background:rgba(var(--accent-rgb),.18);border-color:var(--accent);color:#fff}
 #rbRetry[hidden],.rb-conflict[hidden]{display:none}
 .rb-conflict{position:fixed;inset:0;z-index:12000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.7)}
 .rb-conflict-card{width:min(460px,100%);max-height:90dvh;overflow:auto;background:var(--bg2);color:var(--text);border:1px solid var(--border);border-radius:14px;padding:20px;box-shadow:0 20px 60px #0008}

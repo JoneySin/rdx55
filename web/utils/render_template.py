@@ -18,11 +18,11 @@ __TELEGRAM_SCRIPT__
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700;900&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <style>
 :root{{
---bg:#0a0a0c;--bg2:#111116;--bg3:#1d1d26;--card:#14141f;--border:#262636;--text:#ffffff;--muted:#a0a0b0;--accent:#e50914;
+--bg:#0a0a0c;--bg2:#111116;--bg3:#1d1d26;--card:#14141f;--border:#262636;--text:#ffffff;--muted:#a0a0b0;
 --nav1:rgba(10,10,12,.95);--nav2:rgba(10,10,12,.4);
 }}
 html.light{{
---bg:#f4f5f7;--bg2:#ffffff;--bg3:#eef0f4;--card:#ffffff;--border:#d2d5df;--text:#0a0a0c;--muted:#62627a;--accent:#e50914;
+--bg:#f4f5f7;--bg2:#ffffff;--bg3:#eef0f4;--card:#ffffff;--border:#d2d5df;--text:#0a0a0c;--muted:#62627a;
 --nav1:rgba(255,255,255,.95);--nav2:rgba(255,255,255,.4);
 }}
 *{{margin:0;padding:0;box-sizing:border-box;}}
@@ -145,7 +145,7 @@ async def media_watch(message_id, query="", *, public=False):
             template = watch_tmplt.format(heading="__HEADING__")
             return re.sub(r"__[A-Z_]+__", lambda match: slots.get(match[0], match[0]), template)
 
-        return f'<body style="background:#000;color:#fff;display:flex;align-items:center;justify-content:center;height:100vh;font-family:\'DM Sans\',sans-serif;"><div style="text-align:center;background:#141414;padding:40px;border-radius:12px;border:1px solid rgba(255,255,255,.08);"><h2>⚠️ Unsupported File</h2><br><a href="{html.escape(src, quote=True)}" style="background:#e50914;color:#fff;padding:12px 24px;border-radius:6px;text-decoration:none;font-weight:bold;">Download Direct</a></div></body>'
+        return f'<body style="background:#000;color:#fff;display:flex;align-items:center;justify-content:center;height:100vh;font-family:\'DM Sans\',sans-serif;"><div style="text-align:center;background:#141414;padding:40px;border-radius:12px;border:1px solid rgba(255,255,255,.08);"><h2>⚠️ Unsupported File</h2><br><a href="{html.escape(src, quote=True)}" style="background:#ec0016;color:#fff;padding:12px 24px;border-radius:6px;text-decoration:none;font-weight:bold;">Download Direct</a></div></body>'
 
     except Exception as e:
         logger.error(f"Watch Error: {e}")

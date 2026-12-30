@@ -36,13 +36,13 @@ DESKTOP_CSS = r'''
     .desk-nav a{font-size:12px;text-align:center;line-height:1.2}
   }
   .desk-nav a:is(:hover,[aria-current]){color:var(--text)}
-  .desk-nav a[aria-current]::after{content:"";position:absolute;inset:auto 0 -1px;height:3px;background:#f3233f;border-radius:4px 4px 0 0}
+  .desk-nav a[aria-current]::after{content:"";position:absolute;inset:auto 0 -1px;height:3px;background:var(--brand-bright);border-radius:4px 4px 0 0}
   .desk-nav .sb-icon{width:18px;height:18px}
-  .desk-nav a[aria-current] .sb-icon{color:#fa3049}
+  .desk-nav a[aria-current] .sb-icon{color:var(--brand-bright)}
   .topbar:has(.desk-nav) .topbar-right{display:flex;gap:10px;align-items:center}
   .desk-nav+.topbar-right .theme-btn{border-radius:9px;font:600 13px "DM Sans",system-ui,sans-serif;height:37px;padding:0 14px}
-  .desk-nav+.topbar-right .sel-fab{color:white;background:#e41935;border:1px solid #f43450;gap:8px}
-  .desk-nav+.topbar-right .sel-fab:hover{background:#cb132d}
+  .desk-nav+.topbar-right .sel-fab{color:white;background:var(--accent);border:1px solid var(--brand-bright);gap:8px}
+  .desk-nav+.topbar-right .sel-fab:hover{background:var(--accent-hover)}
   .desk-nav+.topbar-right .theme-btn:not(.sel-fab){width:38px;padding:0;display:grid;place-items:center;font-size:0;background:var(--card)}
   .desk-nav+.topbar-right .theme-btn:not(.sel-fab) span{display:none}
   .desk-nav+.topbar-right .theme-btn:not(.sel-fab)::before{content:"";width:19px;height:19px;background:var(--text);
