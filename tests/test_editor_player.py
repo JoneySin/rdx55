@@ -73,11 +73,20 @@ class EditorPlayerTests(unittest.IsolatedAsyncioTestCase):
         await self.client.close()
         self.mongo.close()
 
+    async def test_file_editor_distinguishes_legacy_poster_from_new_index_preview(self):
+        for fid, fields, expected in (
+                ('legacy', {}, 'legacy'),
+                ('new', {db.RESOLUTION_POLICY_FIELD: 'repair_or_admin'}, 'pending')):
+            await self.cols['primary'].insert_one({'_id': fid, 'file_type': 'video',
+                                                   'thumb_url': 'TG_ID:poster', **fields})
+            res = await self.client.get('/api/file/editor?collection=primary&file_id=' + fid)
+            self.assertEqual((await res.json())['resolution_status'], expected)
+
     async def test_manual_quality_alone_resolves_failed_copies_without_claiming_a_probe(self):
         marker = db.RESOLUTION_FAILURE_FIELD
         for col in self.cols.values():
             await col.insert_one({'_id': 'failed', 'file_name': 'Old', 'caption': 'Old tag',
-                                  'file_ref': 'ref', marker: True})
+                                  db.RESOLUTION_POLICY_FIELD: 'repair_or_admin', 'file_ref': 'ref', marker: True})
         # A copy not yet flagged must also be protected from a later retry.
         await self.cols['cloud'].update_one({'_id': 'failed'}, {'$unset': {marker: ''}})
         payload = {'file_id': 'failed', 'collection': 'primary', 'target_collection': 'primary',

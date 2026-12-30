@@ -377,7 +377,7 @@ Pending, checked and repair result counts each count a file once per category.
 The scan holds matching IDs and collection names in memory and rechecks each
 copy before processing. New arrivals can be picked up by a later run.
 
-A Telegram preview stored by the indexer is temporary. Repair backs it up to
+A preview stored during new indexing is temporary. Repair backs it up to
 the storage channel and shares the resulting permanent poster across eligible
 copies. Admin posters, permanent uploads and manual quality overrides are
 preserved. Videos with an old `NO_THUMB` marker are eligible even if resolution
@@ -386,10 +386,19 @@ to extract a frame from bounded video samples, reusing probe data. If that
 fails, check **Admin → Failed Files** to retry or upload a poster manually.
 One process permits one repair at a time. Multiple bot instances need external coordination.
 
-Only the repair worker and an explicit admin quality confirm resolution.
-Indexing, background metadata, file names and posters can provide hints for
-display. Older v1 markers could come from indexing or repair. Run **New files
-only** to recheck these once, and **Retry failed files** for prior failures.
+New inserts carry `_resolution_policy` on the source and Master. Only a repair
+probe or an explicit admin quality confirms their resolution. A new preview,
+file name or indexing hint cannot verify a new file. Reindexing an existing
+record preserves its original policy.
+
+Older records with a saved Telegram thumbnail ID or HTTP(S) poster URL are
+accepted as **Verified from existing thumbnail** and skipped by **New files
+only**. This compatibility rule is evaluated from the stored fields without
+rewriting old records or claiming that a probe ran. Blank or missing values,
+`NO_THUMB` and empty Telegram IDs do not qualify. Recorded failures remain
+available in **Retry failed files**. Prior admin and repair results take
+precedence over the thumbnail rule.
+
 Repair writes v2 after reading valid dimensions from the video. The count
 **Resolution pending at start** covers unique file IDs in the selected run.
 The report separates new checks, previous checks and admin qualities among
@@ -604,8 +613,8 @@ Historical counts without file IDs cannot be reconstructed.
 
 **Edit file** shows the resolution status. Saving a nonempty Quality verifies
 the file immediately, independently of the thumbnail. Clearing Quality restores
-a prior v2 repair result or returns the file to pending. A poster upload alone
-cannot confirm quality. **Mark resolved** dismisses unrelated errors only.
+a prior repair result or the applicable policy for that file. A poster alone
+cannot confirm a newly indexed file. **Mark resolved** dismisses unrelated errors only.
 Resolution failures require a successful retry or an admin quality.
 
 **Retry repair** runs the Telegram worker for this file only. If the bot is

@@ -57,7 +57,9 @@ class RepairTests(unittest.IsolatedAsyncioTestCase):
                       delete_messages=AsyncMock())
         self.enable_uploads()
         self.media.thumbs = [NS(file_id="fresh-telegram-thumbnail-id")]
-        self.item = {"_id": "video", "file_name": "Example.mp4", "file_type": "video",
+        _, indexed, _ = db._prepare_file_fields(self.media, file_id="video")
+        self.item = {db.RESOLUTION_POLICY_FIELD: indexed[db.RESOLUTION_POLICY_FIELD],
+                     "_id": "video", "file_name": "Example.mp4", "file_type": "video",
                      "file_ref": "private-ref", "thumb_url": "NO_THUMB"}
 
     async def run_scope(self, scope):
@@ -69,6 +71,59 @@ class RepairTests(unittest.IsolatedAsyncioTestCase):
     def enable_uploads(self):
         self.bot.download_media = AsyncMock(side_effect=lambda *a, **kw: io.BytesIO(b"telegram image"))
         self.bot.send_photo = AsyncMock(return_value=NS(photo=NS(file_id="stored-photo")))
+
+    async def test_legacy_saved_posters_require_no_reads_or_reuploads(self):
+        old = {"file_type": "video", "file_name": "Movie.mp4"}
+        docs = [{**old, "_id": "preview", "thumb_url": "TG_ID:preview"},
+                {**old, "_id": "v1", "thumb_url": "TG_ID:permanent", "is_thumb_permanent": True,
+                 "meta": {"resolution_probe_v": 1, "w": 1280, "h": 720, "v": db.META_SCHEMA_VERSION}},
+                {**old, "_id": "url", "thumb_url": "https://example.org/cover.jpg"}]
+        for col in self.cols.values():
+            await col.insert_many(docs)
+        for doc in docs:
+            self.assertEqual(db.resolution_status(doc), "legacy")
+            self.assertFalse(worker._needs_resolution(doc))
+            self.assertFalse(worker._needs_thumb(doc))
+        run = await self.run_scope("new")
+        self.assertEqual((run.total, run.pending_resolution, run.scanned), (0, 0, 0))
+        self.bot.send_cached_media.assert_not_awaited()
+        self.bot.send_photo.assert_not_awaited()
+        self.assertEqual(await self.master.find_one({"_id": "v1"}), docs[1])
+
+    async def test_legacy_missing_posters_and_explicit_probe_failures_still_get_checked(self):
+        base = {"file_type": "video", "file_name": "Old.mp4", "meta": {"v": db.META_SCHEMA_VERSION}}
+        missing = [None, "", "  ", "NO_THUMB", "TG_ID:", "TG_ID:NO_THUMB"]
+        for i, thumb in enumerate(missing):
+            doc = {**base, "_id": str(i), "thumb_url": thumb}
+            self.assertEqual(db.resolution_status(doc), "pending")
+            await self.source.insert_one(doc)
+        failed = {**base, "_id": "failed", "thumb_url": "TG_ID:kept", state.RESOLUTION_FAILURE_FIELD: True}
+        await self.source.insert_one(failed)
+        self.assertEqual(db.resolution_status(failed), "failed")
+        with patch.object(worker, "probe_telegram_file", AsyncMock(return_value={"w": 1280, "h": 720})):
+            run = await self.run_scope("new")
+            self.assertEqual((run.total, run.pending_resolution, run.probed), (len(missing),) * 3)
+            run = await self.run_scope("failed")
+            self.assertEqual((run.total, run.probed, run.thumbs), (1, 1, 0))
+        fixed = await self.source.find_one({"_id": "failed"})
+        self.assertEqual(db.resolution_status(fixed), "repair")
+        self.assertEqual(fixed["thumb_url"], "TG_ID:kept")
+
+    async def test_reindex_preserves_old_eligibility_only_new_insert_needs_probe(self):
+        await self.source.insert_one({"_id": "old", "file_type": "video", "thumb_url": "TG_ID:existing"})
+        new_media = NS(**{**vars(self.media), "file_id": "new", "mime_type": "video/mp4"})
+        with patch.object(db, "unpack_new_file_id", side_effect=lambda fid: fid):
+            result = await db.save_files_batch([NS(file_id="old"), new_media])
+        self.assertEqual(result, (1, 1, 0))
+        for col in self.cols.values():
+            old, new = await col.find_one({"_id": "old"}), await col.find_one({"_id": "new"})
+            self.assertEqual(db.resolution_status(old), "legacy")
+            self.assertEqual(db.resolution_status(new), "pending")
+            self.assertTrue(new["thumb_url"].startswith("TG_ID:"))
+        with patch.object(worker, "probe_telegram_file", AsyncMock(return_value={"w": 1280, "h": 720})) as probe:
+            run = await self.run_scope("new")
+            self.assertEqual((run.total, run.pending_resolution, run.probed), (1, 1, 1))
+            probe.assert_awaited_once()
 
     async def test_eleven_indexed_videos_are_eleven_files_and_eleven_permanent_posters(self):
         docs = [{**self.item, "_id": str(i), "thumb_url": "TG_ID:temporary-" + str(i)}

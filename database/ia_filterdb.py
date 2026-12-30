@@ -232,7 +232,7 @@ async def db_count_documents():
         c_task = cloud.estimated_document_count()
         a_task = archive.estimated_document_count()
 
-        thumb_query = {"thumb_url": {"$exists": True, "$type": "string", "$ne": "NO_THUMB"}}
+        thumb_query = {"thumb_url": SAVED_THUMBNAIL}
         pt_task = primary.count_documents(thumb_query)
         ct_task = cloud.count_documents(thumb_query)
         at_task = archive.count_documents(thumb_query)
@@ -349,7 +349,21 @@ RESOLUTION_MANUAL_FIELD = "_resolution_manual_complete"
 # existing admin edits made before a poster was required to clear a failure.
 ADMIN_QUALITY = re.compile(r"\S")
 NO_ADMIN_QUALITY = {"quality_override": {"$not": ADMIN_QUALITY}}
-UNVERIFIED_RESOLUTION = {**NO_ADMIN_QUALITY, "meta.resolution_probe_v": {"$ne": RESOLUTION_PROBE_VERSION}}
+# Only newly inserted records have this field. Source copies and Master
+# inherit the same policy without a timestamp cutoff or a mass DB rewrite.
+RESOLUTION_POLICY_FIELD = "_resolution_policy"
+SAVED_THUMBNAIL = re.compile(r"^(?:TG_ID:(?!NO_THUMB$)|https?://)\S+$", re.I)
+LEGACY_POSTER = {RESOLUTION_POLICY_FIELD: {"$exists": False}, "thumb_url": SAVED_THUMBNAIL}
+# A recorded probe failure still requires a successful retry or admin quality.
+UNVERIFIED_RESOLUTION = {
+    **NO_ADMIN_QUALITY, "meta.resolution_probe_v": {"$ne": RESOLUTION_PROBE_VERSION},
+    "$nor": [{**LEGACY_POSTER, RESOLUTION_FAILURE_FIELD: {"$ne": True}}],
+}
+
+
+def has_legacy_poster(doc):
+    thumb = doc.get("thumb_url")
+    return RESOLUTION_POLICY_FIELD not in doc and isinstance(thumb, str) and bool(SAVED_THUMBNAIL.match(thumb))
 
 
 def resolution_status(doc):
@@ -359,7 +373,9 @@ def resolution_status(doc):
     meta = doc.get("meta")
     if isinstance(meta, dict) and meta.get("resolution_probe_v") == RESOLUTION_PROBE_VERSION:
         return "repair"
-    return "failed" if doc.get(RESOLUTION_FAILURE_FIELD) else "pending"
+    if doc.get(RESOLUTION_FAILURE_FIELD):
+        return "failed"
+    return "legacy" if has_legacy_poster(doc) else "pending"
 
 
 async def reconcile_manual_resolution(file_id, *, clear_quality=False):
@@ -466,6 +482,7 @@ def _prepare_file_fields(media, probed=None, *, file_id=None):
         meta["v"] = 1
 
     fields = {
+        RESOLUTION_POLICY_FIELD: "repair_or_admin",
         "file_ref": media.file_id,
         "file_name": f_name,
         "file_size": getattr(media, "file_size", None) or 0,

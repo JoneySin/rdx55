@@ -15,7 +15,8 @@ from keyboards import ui_button, ui_keyboard
 
 from database.ia_filterdb import (
     FILE_COLLECTIONS, META_SCHEMA_VERSION, RESOLUTION_FAILURE_FIELD, UNVERIFIED_RESOLUTION, resolution_status,
-    RESOLUTION_PROBE_VERSION, apply_media_meta_update, groups,
+    RESOLUTION_PROBE_VERSION, RESOLUTION_POLICY_FIELD, LEGACY_POSTER, has_legacy_poster,
+    apply_media_meta_update, groups,
     best_thumbnail_id, build_meta_migration_query, msg_media, propagate_file_fields, stored_thumbnail_fields,
 )
 from info import ADMINS, BIN_CHANNEL, LOG_CHANNEL, MEDIA_STORAGE_CHANNEL
@@ -33,9 +34,10 @@ _REPAIR_PROJECTION = {"_id": 1, "file_ref": 1, "file_id": 1, "file_name": 1,
                       "file_size": 1, "file_type": 1, "meta": 1,
                       "thumb_url": 1, "thumb_source": 1, "thumb_admin_set": 1,
                       "thumb_revision": 1, "is_thumb_permanent": 1, ERROR_FIELD: 1, PROBE_ERROR_FIELD: 1,
-                      RESOLUTION_FAILURE_FIELD: 1, "quality_override": 1, REVIEWED_FIELD: 1}
+                      RESOLUTION_FAILURE_FIELD: 1, RESOLUTION_POLICY_FIELD: 1,
+                      "quality_override": 1, REVIEWED_FIELD: 1}
 # A schema version only says metadata was stored, not that dimensions were
-# successfully read from the file. Re-probe older records once, including v2.
+# successfully read from the file.
 _VIDEO_FILENAME = re.compile(r"(?:\.|\s)(?:" + "|".join(sorted(re.escape(ext[1:]) for ext in VIDEO_EXTS)) + r")\s*$", re.I)
 _VIDEO_TYPES = ("video", "animation", "videonote", "video_note")
 _VIDEO_FILTER = {"$or": [
@@ -47,9 +49,10 @@ RESOLUTION_QUERY = {
     **UNVERIFIED_RESOLUTION,
     "$or": [{RESOLUTION_FAILURE_FIELD: True}, _VIDEO_FILTER],
 }
-# The indexer stores the original Telegram preview as TG_ID too. Only a
-# successful storage-channel upload or an admin poster is durable.
+# New Telegram previews still need a durable backup. Keep existing posters
+# unless an explicit thumbnail error is being retried.
 THUMB_QUERY = {
+    "$nor": [{**LEGACY_POSTER, ERROR_FIELD + ".stage": {"$not": re.compile("^Thumbnail")}}],
     "thumb_source": {"$ne": "web"}, "thumb_admin_set": {"$ne": True},
     "is_thumb_permanent": {"$ne": True},
     "$or": [{"thumb_url": {"$ne": "NO_THUMB"}}, _VIDEO_FILTER],
@@ -123,7 +126,7 @@ def _scope_query(scope, token=None):
     if scope != "new":
         raise ValueError("Unknown repair scope")
     # Dismissing an unrelated error is not resolution verification.
-    return {"$nor": FAILED_QUERY["$or"], "$or": [
+    return {"$nor": [*FAILED_QUERY["$or"], LEGACY_POSTER], "$or": [
         RESOLUTION_QUERY,
         {REVIEWED_FIELD: {"$ne": True}, "$or": [build_meta_migration_query(), THUMB_QUERY]},
     ]}
@@ -140,6 +143,8 @@ def _is_video(doc):
 
 
 def _needs_thumb(doc):
+    if has_legacy_poster(doc) and not (doc.get(ERROR_FIELD) or {}).get("stage", "").startswith("Thumbnail"):
+        return False
     return (doc.get("thumb_source") != "web" and doc.get("thumb_admin_set") is not True
             and doc.get("is_thumb_permanent") is not True
             and (doc.get("thumb_url") != "NO_THUMB" or _is_video(doc)))
@@ -447,7 +452,8 @@ async def _read_repair_page(collection, phase_query, run, *, last_id=None, has_l
     for attempt in range(REPAIR_PAGE_ATTEMPTS):
         cursor = None
         try:
-            projection = {"_id": 1, "quality_override": 1, "meta.resolution_probe_v": 1,
+            projection = {"_id": 1, RESOLUTION_POLICY_FIELD: 1, "thumb_url": 1,
+                          "quality_override": 1, "meta.resolution_probe_v": 1,
                           "meta.mime": 1, "file_type": 1, "file_name": 1, RESOLUTION_FAILURE_FIELD: 1}
             cursor = collection.find(page_query, projection).sort("_id", 1).limit(REPAIR_PAGE_SIZE)
             return await cursor.to_list(length=REPAIR_PAGE_SIZE)
