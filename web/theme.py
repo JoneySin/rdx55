@@ -92,7 +92,7 @@ html.light, body.light {
 .search-wrap.loading .search-spinner{display:inline-block}
 @keyframes searchSpin{to{transform:rotate(360deg)}}
 .search-input{flex:1;min-width:0;width:100%;background:transparent;border:none;outline:none;color:var(--text);caret-color:var(--accent);font-size:14px;font-weight:600;padding:6px 0;font-family:inherit;-webkit-tap-highlight-color:transparent}
-.search-wrap .search-input:focus{box-shadow:none}
+.search-wrap .search-input:focus{outline:none;box-shadow:none}
 .search-input::placeholder{color:var(--muted);font-weight:400}
 .search-input:-webkit-autofill,
 .search-input:-webkit-autofill:hover,
@@ -183,7 +183,7 @@ WEB_SKIN = r'''
 .theme-btn{border-radius:6px;transition:background .18s,border-color .18s}
 .theme-btn:hover{border-color:var(--muted)}
 .search-box{background:linear-gradient(145deg,var(--surface-wash),transparent 70%),var(--card);box-shadow:var(--surface-shadow)}
-.search-input:focus,.login-card input:focus,.em-input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--focus-ring)}
+.login-card input:focus,.em-input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--focus-ring)}
 .search-btn,.submit-btn,.em-save-btn{transition:background .18s,box-shadow .18s}
 .search-btn:hover,.submit-btn:hover,.em-save-btn:hover{box-shadow:0 5px 18px rgba(229,9,20,.25)}
 .scard,.big-stat,.file-card,.act-card{box-shadow:var(--surface-shadow)}

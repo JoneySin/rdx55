@@ -25,9 +25,10 @@ const assert=require('node:assert/strict');
      await page.evaluate(t=>document.documentElement.classList.toggle('light',t==='light'),theme);
      await page.locator('#q').focus();
      await page.waitForTimeout(200);
-     const focus=await page.locator('#qWrap').evaluate(el=>({outer:getComputedStyle(el).boxShadow, inner:getComputedStyle(el.querySelector('input')).boxShadow}));
+     const focus=await page.locator('#qWrap').evaluate(el=>({outer:getComputedStyle(el).boxShadow, outline:getComputedStyle(el.querySelector('input')).outlineStyle, inner:getComputedStyle(el.querySelector('input')).boxShadow}));
      assert.notEqual(focus.outer,'none',theme+' outer focus ring at '+width);
      assert.equal(focus.inner,'none',theme+' redundant inner ring at '+width);
+     assert.equal(focus.outline,'none',theme+' extra input outline at '+width);
      await page.locator('#cddColBtn').focus();
    }
    await page.evaluate(()=>document.documentElement.classList.remove('light'));
