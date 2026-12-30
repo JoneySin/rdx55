@@ -309,6 +309,7 @@ npm --prefix /tmp/all2-playwright install --no-save --no-package-lock playwright
 NODE_PATH=/tmp/all2-playwright/node_modules node tests/group_ui_check.cjs
 
 # Restart the fixture before each of these additional tests:
+NODE_PATH=/tmp/all2-playwright/node_modules node tests/scroll_animation_ui_check.cjs
 NODE_PATH=/tmp/all2-playwright/node_modules node tests/file_editor_ui_check.cjs
 NODE_PATH=/tmp/all2-playwright/node_modules node tests/cropper_ui_check.cjs
 NODE_PATH=/tmp/all2-playwright/node_modules node tests/plyr_ui_check.cjs

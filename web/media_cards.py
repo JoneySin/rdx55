@@ -52,7 +52,7 @@ function staggerCards(container,onReveal,libraryCards){
     if(!cards.length) return null;
     function showImmediately(){
         cards.forEach(function(c){
-            c.classList.remove('card-enter','card-visible','entry-top','entry-bottom');c.style.animationDelay='';
+            resetCardEntry(c);
             if(typeof onReveal==='function')onReveal(c);
         });
     }
@@ -62,12 +62,6 @@ function staggerCards(container,onReveal,libraryCards){
     }
 
     var visible=new WeakSet(),initialBatch=true;
-    function resetCard(c){
-        clearTimeout(c._entryTimer);
-        delete c._entryTimer;
-        c.classList.remove('card-enter','card-visible','entry-top','entry-bottom');
-        c.style.animationDelay='';
-    }
     var obs;
     try{
         obs=new window.IntersectionObserver(function(entries){
@@ -76,13 +70,14 @@ function staggerCards(container,onReveal,libraryCards){
             entries.forEach(function(entry){
                 var c=entry.target;
                 if(!entry.isIntersecting){
-                    if(repeat && visible.delete(c))resetCard(c);
+                    if(repeat && visible.delete(c))resetCardEntry(c);
                     return;
                 }
                 // Re-arm only after a full exit, not on every threshold crossing.
                 if(visible.has(c))return;
                 visible.add(c);
-                if(initialBatch && c._skipFirstEntry){resetCard(c);return;}
+                if(initialBatch && c._skipFirstEntry){resetCardEntry(c);return;}
+                if(repeat && c.matches(':focus-within')){resetCardEntry(c);return;}
                 c.classList.add('card-enter');
                 var delay=repeat ? (initialBatch ? Math.min(seen,4)*0.025 : 0) : Math.min(seen,10)*0.08;
                 if(repeat&&!initialBatch){
@@ -94,12 +89,13 @@ function staggerCards(container,onReveal,libraryCards){
                 c.style.animationDelay=delay+'s';
                 c.classList.add('card-visible');
                 if(typeof onReveal==='function')onReveal(c);
-                var totalDur=((repeat ? (initialBatch ? 0.32 : 0.24) : 0.6)+delay)*1000;
-                c._entryTimer=setTimeout(function(){resetCard(c);},totalDur);
-                if(!repeat)obs.unobserve(c);
+                if(!repeat){
+                    obs.unobserve(c);
+                    setTimeout(()=>resetCardEntry(c),(0.6+delay)*1000);
+                }
             });
             initialBatch=false;
-        },repeat?{rootMargin:'64px 0px',threshold:0.01}:{threshold:0.01});
+        },{threshold:0.01});
         cards.forEach(function(c){ obs.observe(c); });
         return obs;
     }catch(_){
@@ -107,10 +103,18 @@ function staggerCards(container,onReveal,libraryCards){
         showImmediately();return null;
     }
 }
+function resetCardEntry(card){
+    card.classList.remove('card-enter','card-visible','entry-top','entry-bottom');
+    card.style.animationDelay='';
+}
+// One listener per grid. Let CSS own the timing even when frames are delayed.
+function finishLibraryEntry(event){
+    if(event.animationName==='libraryEnter' && event.target.parentElement===event.currentTarget)
+        resetCardEntry(event.target);
+}
 function stopLibraryAnimation(container){
     if(container._entryObserver)container._entryObserver.disconnect();
-    container._entryCards?.forEach(function(card){clearTimeout(card._entryTimer);});
-    container._entryCards=null;
+    container.removeEventListener('animationend',finishLibraryEntry);
     container._entryObserver=null;
 }
 function animateLibrary(container,seenKeys,switching=false){
@@ -118,12 +122,11 @@ function animateLibrary(container,seenKeys,switching=false){
     container.classList.add('scroll-entries');
     var cards=container.querySelectorAll(':scope > :is(.grp-card,.file-card,.fc,.act-card,.act-text-card,.rb-card,.pl-entry:not(.active))');
     cards.forEach(function(card){
-        clearTimeout(card._entryTimer);
         card.classList.remove('card-visible','entry-top','entry-bottom');
         card._skipFirstEntry=switching||!!seenKeys&&seenKeys.has(card._playlistEntranceKey);
         card.classList.toggle('card-enter',!card._skipFirstEntry);
     });
-    container._entryCards=cards;
+    container.addEventListener('animationend',finishLibraryEntry);
     container._entryObserver=staggerCards(container,seenKeys?function(card){
         seenKeys.add(card._playlistEntranceKey);
     }:null,cards);
