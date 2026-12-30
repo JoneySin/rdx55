@@ -21,18 +21,20 @@ DESKTOP_CSS = r'''
   #dir_grid_container{--library-columns:5}
   body{--gutter:16px}
   body:has(.desk-nav){font-family:"DM Sans",system-ui,sans-serif}
-  .topbar:has(.desk-nav){height:72px;padding-inline:var(--gutter);box-shadow:none;gap:clamp(26px,4vw,68px)}
-  .sidebar,.nav-edge{--edge-y:-2px}
-  #navEdge{left:calc(var(--gutter) - 7px);top:17px;width:38px;height:38px;border-radius:9px;color:var(--muted)}
-  #navEdge:hover{background:var(--subtle,var(--bg3));color:var(--text)}
-  #navEdge::before{width:19px;height:2px;border-radius:4px;background:currentColor;box-shadow:0 6px,0 -6px;margin:auto;opacity:1}
-  #navEdge.open{left:10px;background:var(--card);color:var(--text)}
-  #navEdge.open::before,#navEdge.open::after{content:"";position:absolute;top:18px;left:9px;transform:rotate(45deg);box-shadow:none;width:20px;height:2px;background:currentColor}
-  #navEdge.open::after{transform:rotate(-45deg)}
-  .topbar:has(.desk-nav) .logo{flex:none;margin-left:48px}
-  .desk-nav{height:100%;display:flex;gap:clamp(18px,2.55vw,42px)}
+  .topbar:has(.desk-nav){height:72px;padding-inline:var(--gutter);box-shadow:none;gap:clamp(12px,1.6vw,32px)}
+  #sidebar,#navEdge,.nav-shade{display:none}
+  .topbar:has(.desk-nav) .logo{flex:none;margin-left:0}
+  .desk-nav{height:100%;display:flex;gap:clamp(12px,1.5vw,28px)}
   .desk-nav a{display:flex;align-items:center;gap:8px;font:600 14px "DM Sans",system-ui,sans-serif;
     color:var(--muted);text-decoration:none;position:relative}
+  @media(max-width:1379px){
+    .desk-nav a{font-size:13px;gap:5px}
+    .desk-nav{gap:12px}
+  }
+  @media(max-width:1249px){
+    .desk-nav a .sb-icon{display:none}
+    .desk-nav a{font-size:12px;text-align:center;line-height:1.2}
+  }
   .desk-nav a:is(:hover,[aria-current]){color:var(--text)}
   .desk-nav a[aria-current]::after{content:"";position:absolute;inset:auto 0 -1px;height:3px;background:#f3233f;border-radius:4px 4px 0 0}
   .desk-nav .sb-icon{width:18px;height:18px}

@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from aiohttp import web
 from mongomock_motor import AsyncMongoMockClient
 from database import ia_filterdb as db
-from web import search_api as api
+from web import search_api as api, profile_routes as profile
 from web.dashboard_routes import DASHBOARD_BODY, GROUP_ENGINE_JS
 from web import actor_routes as actor, post_routes as post, stream_routes as stream, stats_routes as stats, playlist_routes as playlist
 from bson import ObjectId
@@ -49,7 +49,8 @@ async def no_siblings(_key):
     return []
 
 
-actor.get_auth = post.get_auth = stats.get_auth = playlist.get_auth = admin_role
+profile.web_db = SimpleNamespace(col=store.Users)
+profile.get_auth = actor.get_auth = post.get_auth = stats.get_auth = playlist.get_auth = admin_role
 stats.db_count_documents = AsyncMock(return_value={})
 stats.recycle_file_count = AsyncMock(return_value=0)
 stats.get_directory_counts = AsyncMock(return_value=(0, 0, 0, 0))
@@ -247,5 +248,6 @@ app.add_routes(actor.actor_routes)
 app.add_routes(post.post_routes)
 app.add_routes(playlist.playlist_routes)
 app.add_routes(stats.stats_routes)
+app.add_routes(profile.profile_routes)
 app.on_startup.append(seed)
 web.run_app(app, host="0.0.0.0", port=int(os.environ.get("ALL2_UI_PORT", "8765")), print=None)

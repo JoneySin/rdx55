@@ -408,6 +408,10 @@ document.addEventListener('keydown',function(event){
 document.addEventListener('DOMContentLoaded',function(){
     const drawer=document.getElementById('sidebar');
     if(!drawer)return;
+    const desktop=window.matchMedia?.('(min-width:960px)');
+    desktop?.addEventListener?.('change',function(){
+        if(desktop.matches){finish(true);closeSidebar();}
+    });
     const shade=drawer.nextElementSibling;
     let pan=null;
     function finish(cancel){
@@ -425,7 +429,7 @@ document.addEventListener('DOMContentLoaded',function(){
     }
     document.addEventListener('touchstart',function(e){
         if(pan)finish(true);
-        if(e.touches.length!==1||e.defaultPrevented)return;
+        if(desktop?.matches||e.touches.length!==1||e.defaultPrevented)return;
         const t=e.touches[0],open=drawer.classList.contains('open');
         if(!open){
             if(document.body.style.overflow==='hidden'||(innerWidth>768&&t.clientX>260))return;
@@ -1492,10 +1496,12 @@ _ADMIN_MODALS = """
     </div>
     """
 
+SIGN_OUT_LINK = '<a href="/logout" class="sb-logout">' + _nav_icon('M10 4H4v16h6m-1-8h12m-5-5 5 5-5 5') + ' Sign Out</a>'
+
 _NAV_SHELL = ('<div class="sidebar" id="sidebar" tabindex="-1" aria-hidden="true" inert>'
     '<div class="sb-brand" aria-hidden="true">' + BRAND_MARKUP + '</div>'
     '<nav class="sb-nav" aria-label="Main navigation">{links}</nav>'
-    '<div class="sb-footer"><a href="/logout" class="sb-logout">' + _nav_icon('M10 4H4v16h6m-1-8h12m-5-5 5 5-5 5') + ' Sign Out</a></div></div>'
+    '<div class="sb-footer">' + SIGN_OUT_LINK + '</div></div>'
     '<div class="nav-shade" aria-hidden="true" onclick="closeSidebar()"></div>'
     '<button class="nav-edge" id="navEdge" type="button" aria-label="Open navigation menu" aria-controls="sidebar" aria-expanded="false" onclick="toggleSidebar()"></button>'
     '<div class="topbar">'
@@ -1525,7 +1531,7 @@ def build_page(title, body, cls="", active_tab="", role=None, *, preload_image="
         shortcuts = ''.join(
             f'<a href="{href}"' + (' aria-current="page"' if tab == active_tab else '')
             + f'>{_nav_icon(icon)}{label}</a>'
-            for tab, href, icon, label in NAV_MENU if tab in ('dash', 'posts', 'playlists', 'actors')
+            for tab, href, icon, label in NAV_MENU
         )
         nav = _NAV_SHELL.format(links=links, shortcuts=f'<nav class="desk-nav" aria-label="Library">{shortcuts}</nav>')
     else:

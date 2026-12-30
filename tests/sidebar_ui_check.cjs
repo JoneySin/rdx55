@@ -18,7 +18,7 @@ const assert = require('node:assert/strict');
       ['/actors', 'Actors'], ['/stats', 'Database Stats'],
       ['/admin/failed-files', 'Failed Files'], ['/admin/recycle', 'Recycle Bin'], ['/profile', 'Profile Settings'],
     ];
-    for (const [path, width] of [['/dashboard', 320], ['/playlists', 390], ['/posts', 1200]]) {
+    for (const [path, width] of [['/dashboard', 320], ['/playlists', 390], ['/posts', 820]]) {
       await page.setViewportSize({width, height: 700});
       await page.goto(base + path, {waitUntil: 'domcontentloaded'});
       const menu = page.locator('#sidebar'), button = page.locator('#navEdge');
@@ -149,22 +149,23 @@ const assert = require('node:assert/strict');
     const desktop=await browser.newPage({viewport:{width:1280,height:800}});
     await desktop.route('**/*',r=>r.request().url().startsWith(base+'/')?r.continue():r.abort());
     await desktop.goto(base+'/dashboard');
-    const edge=desktop.locator('#navEdge'),panel=desktop.locator('#sidebar');
-    const origin=await panel.evaluate(el=>getComputedStyle(el).transformOrigin.split(' ').map(parseFloat));
-    const handle=await edge.boundingBox();
-    assert.deepEqual(origin,[0,handle.y+handle.height/2]);
-    for(const opening of [true,false]){
-      await edge.click();
-      const scale=await panel.evaluate(el=>{
-        const motion=el.getAnimations().find(a=>a.transitionProperty==='transform');
-        motion.pause();motion.currentTime=100;
-        const x=new DOMMatrix(getComputedStyle(el).transform).a;
-        motion.finish();return x;
-      });
-      assert.ok(scale>0.015&&scale<1);
-      await desktop.waitForTimeout(340);
-      assert.equal(await panel.isVisible(),opening);
+    await desktop.setViewportSize({width:390,height:800});
+    await desktop.locator('#navEdge').click();
+    await desktop.setViewportSize({width:960,height:800});
+    await desktop.waitForSelector('#navEdge[aria-expanded=false]',{state:'attached',timeout:3000});
+    assert.notEqual(await desktop.evaluate(()=>document.body.style.overflow),'hidden');
+    for(const width of [960,1024,1250,1380,1536,1920]){
+      await desktop.setViewportSize({width,height:800});
+      assert.ok(await desktop.locator('#navEdge').isHidden());
+      assert.deepEqual(await desktop.locator('.desk-nav a').evaluateAll(links=>links.map(a=>[a.pathname,a.textContent.trim()])),expected);
+      assert.ok(await desktop.evaluate(()=>{
+        const items=[...document.querySelectorAll('.topbar .logo,.desk-nav a,.topbar-right')].map(el=>el.getBoundingClientRect());
+        return items.every((r,i)=>r.width && r.right<=innerWidth && (!i || r.left>=items[i-1].right));
+      }),'navigation fits '+width);
     }
+    await desktop.locator('.desk-nav a[href="/profile"]').click();
+    await desktop.locator('.scard a[href="/logout"]').waitFor({timeout:5000});
+    assert.equal(await desktop.locator('.desk-nav [aria-current]').getAttribute('href'),'/profile');
     await desktop.close();
     await page.emulateMedia({reducedMotion: 'reduce'});
     await page.goto(base + '/dashboard', {waitUntil: 'domcontentloaded'});

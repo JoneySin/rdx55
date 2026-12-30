@@ -56,7 +56,7 @@ const assert=require('node:assert/strict');
  await page.setViewportSize({width:1100,height:800});
  assert.equal(await page.locator('.desk-nav [aria-current=page]').getAttribute('href'),'/dashboard');
  assert.deepEqual(await page.locator('.desk-nav a').evaluateAll(els=>els.map(el=>el.pathname)),
-   ['/dashboard','/posts','/playlists','/actors']);
+   ['/dashboard','/posts','/playlists','/actors','/stats','/admin/failed-files','/admin/recycle','/profile']);
 
  await page.locator('#cddColBtn').focus();await page.keyboard.press('Enter');
  assert.equal(await page.locator('#cddColBtn').getAttribute('aria-expanded'),'true');

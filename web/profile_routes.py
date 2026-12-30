@@ -2,7 +2,7 @@ import html
 from utils import temp
 
 from aiohttp import web
-from web.web_assets import build_page, get_auth
+from web.web_assets import build_page, get_auth, SIGN_OUT_LINK
 from database.users_chats_db import email_filter, web_db, hash_password, _password_work
 
 profile_routes = web.RouteTableDef()
@@ -88,7 +88,7 @@ async def profile_page(req):
         <div class="info-row"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><div><div class="info-row-lbl">Password protection</div><div class="info-row-val">Active</div></div></div>
       </div>
       <div class="prof-save-row"><button class="search-btn" type="submit" style="display:inline-flex;align-items:center;gap:8px;padding:11px 24px;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>Save Changes</button></div>
-    </form></div></div>{_PROFILE_JS}'''
+    </form><hr class="prof-divider">{SIGN_OUT_LINK}</div></div>{_PROFILE_JS}'''
     return build_page("Profile - YourX", b, "", "profile", role)
 
 
