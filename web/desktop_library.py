@@ -19,7 +19,7 @@ DESKTOP_CSS = r'''
 @media(min-width:960px){
   #results,.dir-grid{--library-columns:4}
   #dir_grid_container{--library-columns:5}
-  body{--gutter:max(4vw,calc((100vw - 1420px)/2))}
+  body{--gutter:16px}
   body:has(.desk-nav){font-family:"DM Sans",system-ui,sans-serif}
   .topbar:has(.desk-nav){height:72px;padding-inline:var(--gutter);box-shadow:none;gap:clamp(26px,4vw,68px)}
   .sidebar,.nav-edge{--edge-y:-2px}

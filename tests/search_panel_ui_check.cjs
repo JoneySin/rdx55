@@ -124,6 +124,11 @@ const assert=require('node:assert/strict');
      const home=baseline.get(width);
      const label=path+' '+width;
      if(width>=960){
+       assert.equal(rect.x,16,label+" left gutter");
+       assert.equal(width-rect.x-rect.width,16,label+" right gutter");
+       assert.equal(await page.locator(".topbar").evaluate(el=>getComputedStyle(el).paddingLeft),"16px",label+" header");
+     }
+     if(width>=960){
        for(const key of ['x','width','height'])assert.ok(Math.abs(rect[key]-home[key])<1,label+' '+key+' '+rect[key]+' vs '+home[key]);
        if(path!=='/dashboard'){
          const grid=await page.locator('.dir-grid,#plGrid').boundingBox();
