@@ -17,12 +17,18 @@ const assert = require('node:assert/strict');
       {page: '/posts', api: '/api/posts/search', input: 'post_q', fn: 'searchPosts', grid: '#post_grid_container'},
     ]) {
       await page.goto(base + spec.page);
+      const offsets = [];
       let failOnce = true, release;
       const held = new Promise(resolve => { release = resolve; });
       let started;
       const oldStarted = new Promise(resolve => { started = resolve; });
       const handler = async route => {
         const q = new URL(route.request().url()).searchParams.get('q');
+        if (q === 'pages') {
+          const offset = new URL(route.request().url()).searchParams.get('offset');
+          offsets.push(offset);
+          return route.fulfill({json: {html: `<div>page ${offset}</div>`, has_next: true}});
+        }
         if (q === 'retry' && failOnce) {
           failOnce = false;
           return route.fulfill({status: 503, contentType: 'application/json', body: '{}'});
@@ -54,9 +60,18 @@ const assert = require('node:assert/strict');
       release();
       await page.waitForTimeout(150);
       assert.match(await page.locator(spec.grid).innerText(), /new result/);
+      await search('pages');
+      await page.locator(spec.grid).getByText('page 0').waitFor();
+      await page.evaluate(input => {
+        const next = document.getElementById(input.replace('_q', '_nBtn'));
+        next.click();
+        next.click();
+      }, spec.input);
+      await page.locator(spec.grid).getByText('page 20').waitFor();
+      assert.deepEqual(offsets, ['0', '20']);
       await page.unroute('**' + spec.api + '?*', handler);
     }
     assert.deepEqual(errors, []);
-    console.log('Catalog searches: HTTP failure, same-query retry and stale error protection OK');
+    console.log('Catalog searches: HTTP failure, same-query retry and stale error protection and double-click pagination OK');
   } finally { await browser.close(); }
 })().catch(e => { console.error(e); process.exit(1); });

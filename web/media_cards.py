@@ -7,6 +7,45 @@ var searchSession = {
     removeItem(key){try{sessionStorage.removeItem(key);}catch(_){}}
 };
 
+// All live searches invalidate the old response immediately. Wait for the
+// keyboard to commit composed characters before issuing a new request.
+function bindLiveSearch(field, clearButton, invalidate, run){
+    let timer;
+    const cancel=()=>clearTimeout(timer);
+    function sync(){if(clearButton)clearButton.hidden=!field.value.length;}
+    function change(event){
+        cancel();sync();invalidate();
+        if(event?.isComposing)return;
+        if(!field.value.trim())run();
+        else timer=setTimeout(run,150);
+    }
+    field.addEventListener('input',change);
+    field.addEventListener('compositionend',change);
+    field.addEventListener('keydown',event=>{
+        if(event.key==='Enter'&&!event.isComposing){cancel();run();}
+    });
+    clearButton?.addEventListener('click',()=>{
+        field.value='';field.focus();change();
+    });
+    sync();
+    return cancel;
+}
+
+function mediaPageRows(results,history,pages,offset){
+    const seen=new Set();
+    for(const previous of history)for(const key of pages[previous]||[])seen.add(key);
+    const rows=results.filter(row=>!row.group||!seen.has(row.key));
+    pages[offset]=rows.filter(row=>row.group).map(row=>row.key);
+    return rows;
+}
+
+function showMediaPager(boxId,page,next,hasRows,prefix=''){
+    document.getElementById(boxId).style.display=hasRows||next||page>1?'flex':'none';
+    document.getElementById(prefix+'pBtn').disabled=page<=1;
+    document.getElementById(prefix+'nBtn').disabled=!next;
+    document.getElementById(prefix+'pgInfo').textContent='Page '+page;
+}
+
 function staggerCards(container,onReveal,libraryCards){
     var repeat=!!libraryCards;
     var cards=libraryCards||container.querySelectorAll('.card-enter');

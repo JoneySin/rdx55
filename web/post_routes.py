@@ -1,5 +1,5 @@
 import io, time, html, re, hashlib
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlsplit
 import asyncio
 import aiohttp
 from aiohttp import web
@@ -7,12 +7,14 @@ from bson.objectid import ObjectId
 from pymongo.errors import DuplicateKeyError
 from utils import temp
 from info import MEDIA_STORAGE_CHANNEL
-from database.ia_filterdb import posts as posts_col
-from web.web_assets import flash_message, build_page, get_auth, fast_json, DIRECTORY_CSS, DEFAULT_CATALOG_MODE
+from database.ia_filterdb import posts as posts_col, lookup_file_documents
+from web.media_urls import file_thumbnail
+from web.web_assets import flash_message, build_page, get_auth, fast_json
 from web.post_editor import build_post_editor, post_image_src
 from web.catalog_cards import render_catalog_card
 from web.search_api import catalog_image
-from web.catalog_search import CATALOG_PAGE_SIZE, catalog_page
+from web.catalog_search import catalog_page, catalog_form_result
+from web.catalog_ui import catalog_controls, catalog_navigation
 from web import search_api
 from web.grouping import group_type, order_series
 
@@ -54,32 +56,35 @@ async def create_post_page(req):
     return build_page("Create Post", body, "", "posts", role)
 
 
+def _post_file_cover(doc, source=None):
+    if not doc or doc.get('thumb_url') == 'NO_THUMB':
+        return ''
+    raw = str(doc.get('thumb_url') or '')
+    return raw if post_image_src(raw) else file_thumbnail(doc, source)
+
+
 async def _post_group_snapshot(group):
     """Build the same editable snapshot for single and bulk post creation."""
     gid = str(group['_id'])
     ids = list(dict.fromkeys(str(fid) for fid in (group.get('file_ids') or []) if fid))
     if len(ids) > 1000:
         raise ValueError('This group has more than 1000 files; add files manually instead.')
-    remaining, docs, doc_sources = set(ids), {}, {}
     columns = search_api.FILE_COLLECTIONS
-    # Prefer the canonical Master record, then find any missing source copies.
-    for name in sorted(columns, key=lambda value: value != 'master'):
-        if not remaining:
-            break
-        async for doc in columns[name].find({'_id': {'$in': list(remaining)}}, search_api.FILE_PROJECTION):
-            docs[doc['_id']] = doc
-            doc_sources[doc['_id']] = name
-            remaining.discard(doc['_id'])
+    # Post editors may use source copies absent from the visible Master library.
+    sources = {name: columns[name] for name in sorted(columns, key=lambda name: name != "master")}
+    docs = await lookup_file_documents(ids, sources)
+    search_api.apply_group_quality_labels(group, docs)
+    qualities = {fid: search_api._switch_quality(doc) for fid, doc in docs.items()}
     live = [{'file_id': fid, 'name': str(docs[fid].get('file_name') or 'Untitled file')}
             for fid in ids if fid in docs]
     kind = group_type(group)
     if kind == 'series':
         live = order_series(live, group)
     else:
-        live.sort(key=lambda row: (search_api._switch_quality(docs[row['file_id']])[0], row['name'].casefold()))
+        live.sort(key=lambda row: (qualities[row['file_id']][0], row['name'].casefold()))
     files = []
     for row in live:
-        _, quality = search_api._switch_quality(docs[row['file_id']])
+        _, quality = qualities[row['file_id']]
         heading = (row.get('episode_label') or row['name']) if kind == 'series' else 'Download Links'
         files.append({'file_id': row['file_id'], 'name': row['name'], 'heading': heading,
                       'label': quality or ('Play' if kind == 'series' else row['name'])})
@@ -89,37 +94,26 @@ async def _post_group_snapshot(group):
         selected_fid, selected_col = group.get('thumb_fid'), group.get('thumb_col')
         if selected_fid in docs and selected_col in columns:
             # Respect the selected collection: its poster can differ from Master.
-            selected_doc = await columns[selected_col].find_one(
-                {'_id': selected_fid}, search_api.FILE_PROJECTION)
-            if selected_doc:
-                cover = str(selected_doc.get('thumb_url') or '')
-                if not post_image_src(cover):
-                    params = urlencode({'file_id': selected_fid, 'col': selected_col,
-                                        'v': search_api._thumb_version(selected_doc)})
-                    cover = '/api/thumb?' + params
+            selected_doc = docs[selected_fid]
+            if selected_doc["source_col"] != selected_col:
+                selected_doc = await columns[selected_col].find_one(
+                    {'_id': selected_fid}, {'thumb_url': 1, 'thumb_revision': 1})
+            cover = _post_file_cover(selected_doc, selected_col)
         if not cover and live:
             # Match the dashboard's representative: first series item or
             # highest-quality version. The thumbnail endpoint can warm it later.
             if kind == 'series':
                 choices = live
             else:
-                known = [row for row in live if search_api._switch_quality(docs[row['file_id']])[0] < 10 ** 9]
-                unknown = [row for row in live if search_api._switch_quality(docs[row['file_id']])[0] >= 10 ** 9]
+                known = [row for row in live if qualities[row['file_id']][0] < 10 ** 9]
+                unknown = [row for row in live if qualities[row['file_id']][0] >= 10 ** 9]
                 choices = list(reversed(known)) + unknown
             for row in choices:
-                fid = row['file_id']
-                doc = docs[fid]
-                thumb = str(doc.get('thumb_url') or '')
-                if post_image_src(thumb):
-                    cover = thumb
-                    break
-                if thumb != 'NO_THUMB':
-                    params = urlencode({'file_id': fid, 'col': doc_sources[fid],
-                                        'v': search_api._thumb_version(doc)})
-                    cover = '/api/thumb?' + params
+                cover = _post_file_cover(docs[row['file_id']])
+                if cover:
                     break
     return {'group': {'id': gid, 'name': search_api._display_group_name(group, docs.values()),
-                      'type': kind, 'cover': cover}, 'videos': files, 'missing': len(remaining)}
+                      'type': kind, 'cover': cover}, 'videos': files, 'missing': len(ids) - len(docs)}
 
 
 @post_routes.get('/api/post/group')
@@ -390,15 +384,6 @@ async def process_multipart_post(req, action="publish"):
     post_data["screenshots"].extend(uploaded_screenshots)
     return post_data, post_id, old_post
 
-def _post_result(req, destination, error=None, status=400):
-    if 'application/json' in req.headers.get('Accept', ''):
-        return web.json_response({'error': error} if error else {'success': True, 'redirect': destination},
-                                 status=status if error else 200, dumps=fast_json)
-    if error:
-        return web.HTTPFound(destination + '?' + urlencode({'err': error}))
-    return web.HTTPFound(destination)
-
-
 @post_routes.post('/api/post/publish')
 async def api_publish_post(req):
     role, _ = await get_auth(req)
@@ -406,15 +391,15 @@ async def api_publish_post(req):
     try:
         post_data, _, _ = await process_multipart_post(req, "publish")
         await posts_col.insert_one(post_data)
-        return _post_result(req, '/posts?msg=Post+published+successfully!')
+        return catalog_form_result(req, '/posts?msg=Post+published+successfully!')
     except PostUploadError as e:
-        return _post_result(req, '/posts', str(e), 500)
+        return catalog_form_result(req, '/posts', str(e), 500)
     except ValueError as e:
-        return _post_result(req, '/admin/create_post', str(e))
+        return catalog_form_result(req, '/admin/create_post', str(e))
     except LookupError:
-        return _post_result(req, '/admin/create_post', 'Post not found.', 404)
+        return catalog_form_result(req, '/admin/create_post', 'Post not found.', 404)
     except Exception:
-        return _post_result(req, '/admin/create_post', 'Could not publish the post.', 500)
+        return catalog_form_result(req, '/admin/create_post', 'Could not publish the post.', 500)
 
 
 @post_routes.post('/api/post/update')
@@ -422,7 +407,7 @@ async def api_update_post(req):
     role, _ = await get_auth(req)
     if role != 'admin':
         if 'application/json' in req.headers.get('Accept', ''):
-            return _post_result(req, '/dashboard', 'Unauthorized', 403)
+            return catalog_form_result(req, '/dashboard', 'Unauthorized', 403)
         return web.HTTPFound('/dashboard')
     try:
         post_data, post_id, old_post = await process_multipart_post(req, "update")
@@ -431,16 +416,16 @@ async def api_update_post(req):
             post_data["cover_image"] = old_post["cover_image"]
         result = await posts_col.update_one({"_id": oid}, {"$set": post_data})
         if not result.matched_count:
-            return _post_result(req, '/posts', 'Post not found.', 404)
-        return _post_result(req, f'/post/{post_id}?msg=Post+updated+successfully!')
+            return catalog_form_result(req, '/posts', 'Post not found.', 404)
+        return catalog_form_result(req, f'/post/{post_id}?msg=Post+updated+successfully!')
     except PostUploadError as e:
-        return _post_result(req, '/posts', str(e), 500)
+        return catalog_form_result(req, '/posts', str(e), 500)
     except ValueError as e:
-        return _post_result(req, '/posts', str(e))
+        return catalog_form_result(req, '/posts', str(e))
     except LookupError:
-        return _post_result(req, '/posts', 'Post not found.', 404)
+        return catalog_form_result(req, '/posts', 'Post not found.', 404)
     except Exception:
-        return _post_result(req, '/posts', 'Could not update the post.', 500)
+        return catalog_form_result(req, '/posts', 'Could not update the post.', 500)
 
 @post_routes.post('/api/post/delete')
 async def api_delete_post(req):
@@ -478,47 +463,18 @@ async def posts_directory_page(req):
     role, tg_id = await get_auth(req)
     if not role: return web.HTTPFound('/login')
 
-    all_posts, has_next_init = await catalog_page(posts_col, {})
+    all_posts, has_next_init = await catalog_page(posts_col, {}, kind='post')
 
     admin_btn = '''<button onclick="window.location.href='/admin/create_post'" style="background:var(--accent); color:#fff; border:none; padding:10px 15px; border-radius:8px; font-weight:800; cursor:pointer; font-size:13px; flex:1; min-width:130px; box-shadow:0 4px 15px rgba(229,9,20,0.3); transition:0.2s;">➕ Create</button>''' if role == 'admin' else ""
     if role == 'admin':
         admin_btn += '<button onclick="window.location.href=\'/admin/bulk_posts\'" style="background:var(--bg3);color:var(--text);border:1px solid var(--border);padding:10px 15px;border-radius:8px;font-weight:800;cursor:pointer;font-size:13px;flex:1;min-width:130px;">⚡ Group posts</button>'
 
 
-    needs_details_option = ('<div class="cdd-item" data-val="__needs_details" onclick="pickPostCat(\'__needs_details\', \'Needs details\', event)">Needs details</div>'
-                            if role == 'admin' else '')
-    search_ui = f'''
-    {DIRECTORY_CSS}
-    
-    <div class="search-box">
-        <div class="s-row-1" id="postSearchRow">
-            <input type="text" id="post_q" class="s-input" placeholder="Search movies, series, posts...">
-            <span class="s-spinner" id="postSpinner"></span>
-        </div>
-        <div class="s-row-2">
-            <div class="cdd-wrap" onclick="togglePostCDD('view', event)">
-                <span id="post_view_lbl"></span> <span class="cdd-arrow" aria-hidden="true">▼</span>
-                <div class="cdd-menu" id="post_view_menu">
-                    <div class="cdd-item" data-val="poster" onclick="pickPostView('poster', '🖼️ Poster', event)">🖼️ Poster</div>
-                    <div class="cdd-item" data-val="text" onclick="pickPostView('text', '📄 Text', event)">📄 Text</div>
-                </div>
-            </div>
-            <div class="cdd-wrap" onclick="togglePostCDD('cat', event)">
-                <span id="post_cat_lbl">All</span> <span class="cdd-arrow" aria-hidden="true">▼</span>
-                <div class="cdd-menu" id="post_cat_menu">
-                    <div class="cdd-item" data-val="All" onclick="pickPostCat('All', 'All', event)">All</div>
-                    <div class="cdd-item" data-val="Movies" onclick="pickPostCat('Movies', '🎬 Movies', event)">🎬 Movies</div>
-                    <div class="cdd-item" data-val="Web Series" onclick="pickPostCat('Web Series', '📺 Web Series', event)">📺 Web Series</div>
-                    <div class="cdd-item" data-val="App Video" onclick="pickPostCat('App Video', '📱 App Video', event)">📱 App Video</div>
-                    <div class="cdd-item" data-val="Porn" onclick="pickPostCat('Porn', '🔞 Porn', event)">🔞 Porn</div>
-                    <div class="cdd-item" data-val="Uncategorized" onclick="pickPostCat('Uncategorized', 'Uncategorized', event)">Uncategorized</div>
-                    {needs_details_option}
-                </div>
-            </div>
-            {admin_btn}
-        </div>
-    </div>
-    '''
+    categories = [('All', 'All'), ('Movies', '🎬 Movies'), ('Web Series', '📺 Web Series'),
+                  ('App Video', '📱 App Video'), ('Porn', '🔞 Porn'), ('Uncategorized', 'Uncategorized')]
+    if role == 'admin':
+        categories.append(('__needs_details', 'Needs details'))
+    search_ui = catalog_controls('post', categories, 'Search movies, series, posts...', admin_btn)
 
     post_items = ''.join(render_catalog_card(p, 'post') for p in all_posts)
 
@@ -536,129 +492,7 @@ async def posts_directory_page(req):
     #post_grid_container .poster-wrap>div:first-of-type{max-width:85%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     </style>''' + f'<div id="post_grid_container" class="dir-grid"></div><template id="postInitial">{post_items or empty_grid}</template>'
 
-    has_nxt_str = "true" if has_next_init else "false"
-
-    js_logic = f'''
-    <div class="pg-bar" id="post_pg_box" style="display:none;">
-        <button class="pg-btn" id="post_pBtn" onclick="prevPost()" disabled>Previous</button>
-        <span class="pg-info" id="post_pgInfo">Page 1</span>
-        <button class="pg-btn" id="post_nBtn" onclick="nextPost()">Next</button>
-    </div>
-
-    <script>
-    var pOff = 0, pLim = {CATALOG_PAGE_SIZE}, pPage = 1;
-    var postReqId = 0, catalogController=null;
-    var pNext = {has_nxt_str};
-    var currentPCat = 'All'; var currentPView = MediaView.get('{DEFAULT_CATALOG_MODE}');
-    var lastPQ = "", lastPCat = "All", lastPView = currentPView, lastPOff = 0;
-
-    (function initPosts() {{
-        if(searchSession.getItem('ff_post_state')) {{
-            document.getElementById('post_q').value = searchSession.getItem('ff_post_q') || "";
-            currentPCat = searchSession.getItem('ff_post_cat') || "All";
-            pOff = parseInt(searchSession.getItem('ff_post_off') || "0");
-            pPage = parseInt(searchSession.getItem('ff_post_page') || "1");
-
-            const catMap = {{'All':'All', 'Movies':'🎬 Movies', 'Web Series':'📺 Web Series', 'App Video':'📱 App Video', 'Porn':'🔞 Porn', 'Uncategorized':'Uncategorized', '__needs_details':'Needs details'}};
-            document.getElementById('post_cat_lbl').innerText = catMap[currentPCat] || 'All';
-        }}
-        document.getElementById('post_view_lbl').textContent=currentPView==='text'?'📄 Text':'🖼️ Poster';
-        applyPostViewMode();
-        var initial=document.getElementById('postInitial');
-        if(!pOff && !document.getElementById('post_q').value && currentPCat==='All'){{
-            var grid=document.getElementById('post_grid_container');
-            grid.appendChild(initial.content);
-            updatePgUI();
-            animateLibrary(grid);
-        }}else searchPosts(true);
-        initial.remove();
-    }})();
-
-    MediaView.subscribe(function(value) {{
-        if(value===currentPView)return;
-        currentPView=value;document.getElementById('post_view_lbl').innerText=value==='text'?'📄 Text':'🖼️ Poster';
-        lastPView=currentPView;applyPostViewMode();
-    }});
-
-    function closeAllPostCDD() {{ document.getElementById('post_view_menu').style.display='none'; document.getElementById('post_cat_menu').style.display='none'; }}
-    document.addEventListener('click', closeAllPostCDD);
-
-    function togglePostCDD(type, e) {{
-        e.stopPropagation();
-        var menu = document.getElementById('post_' + type + '_menu');
-        const selected=type==='cat'?currentPCat:currentPView;
-        menu.querySelectorAll('.cdd-item').forEach(item=>item.classList.toggle('selected',item.dataset.val===selected));
-        var isVis = menu.style.display === 'block';
-        closeAllPostCDD();
-        if (!isVis) menu.style.display = 'block';
-    }}
-
-    function pickPostView(val, lbl, e) {{ e.stopPropagation(); currentPView = MediaView.set(val); lastPView = currentPView; document.getElementById('post_view_lbl').innerText = lbl; closeAllPostCDD(); applyPostViewMode(); }}
-    function pickPostCat(val, lbl, e) {{ e.stopPropagation(); currentPCat = val; document.getElementById('post_cat_lbl').innerText = lbl; closeAllPostCDD(); resetPost(); searchPosts(); }}
-
-    function applyPostViewMode() {{
-        var grid = document.getElementById('post_grid_container');
-        const text=currentPView==='text';
-        if(grid.classList.contains('grid-text-mode')===text)return;
-        grid.classList.toggle('grid-text-mode',text);
-        if(grid.childElementCount)animateLibrary(grid,null,true);
-    }}
-
-
-    async function searchPosts(forceRestore = false) {{
-        var q = document.getElementById('post_q').value.trim();
-
-        if (!forceRestore && q === lastPQ && currentPCat === lastPCat && currentPView === lastPView && pOff === lastPOff) {{ return; }}
-
-        lastPQ = q; lastPCat = currentPCat; lastPView = currentPView; lastPOff = pOff;
-
-        searchSession.setItem('ff_post_state', '1');
-        searchSession.setItem('ff_post_q', q);
-        searchSession.setItem('ff_post_cat', currentPCat);
-        searchSession.setItem('ff_post_view', currentPView);
-        searchSession.setItem('ff_post_off', pOff);
-        searchSession.setItem('ff_post_page', pPage);
-
-        var myReq = ++postReqId;
-        var grid = document.getElementById('post_grid_container');
-        var row = document.getElementById('postSearchRow');
-        var loadTimer = setTimeout(function() {{
-            if (myReq !== postReqId) return;
-            if (row) row.classList.add('loading');
-        }}, 150);
-        try {{
-            if(catalogController)catalogController.abort();
-            catalogController=new AbortController();
-            var res = await fetch(`/api/posts/search?q=${{encodeURIComponent(q)}}&offset=${{pOff}}&category=${{encodeURIComponent(currentPCat)}}`,{{signal:catalogController.signal}});
-            if (myReq !== postReqId) {{ clearTimeout(loadTimer); return; }}
-            clearTimeout(loadTimer);
-            if (row) row.classList.remove('loading');
-            if (!res.ok) throw new Error("HTTP " + res.status);
-            var data = await res.json();
-            if (myReq !== postReqId) return;
-            grid.innerHTML = data.html;
-            animateLibrary(grid);
-            pNext = data.has_next;
-            applyPostViewMode();
-            updatePgUI();
-        }} catch(e) {{ clearTimeout(loadTimer); if (myReq !== postReqId) return; if (row) row.classList.remove('loading'); lastPQ = null; stopLibraryAnimation(grid); grid.innerHTML = '<div style="grid-column:1/-1; text-align:center; color:var(--accent);">Error loading posts! Please retry.</div>'; }}
-    }}
-    function updatePgUI() {{ var box = document.getElementById('post_pg_box'); box.style.display = (pOff === 0 && !pNext) ? 'none' : 'flex'; document.getElementById('post_pBtn').disabled = (pOff === 0); document.getElementById('post_nBtn').disabled = !pNext; document.getElementById('post_pgInfo').innerText = 'Page ' + pPage; }}
-    function resetPost() {{ pOff = 0; pPage = 1; }}
-    function nextPost() {{ if(pNext) {{ pOff += pLim; pPage++; searchPosts(); window.scrollTo(0, 50); }} }}
-    function prevPost() {{ if(pOff > 0) {{ pOff = Math.max(0, pOff - pLim); pPage--; searchPosts(); window.scrollTo(0, 50); }} }}
-    document.getElementById('post_q').addEventListener('keydown', function(e) {{ if(e.key === 'Enter') {{ clearTimeout(postLiveTimer); resetPost(); searchPosts(); }} }});
-    var postLiveTimer;
-    document.getElementById('post_q').addEventListener('input', function() {{
-        clearTimeout(postLiveTimer);
-        ++postReqId;
-        if(catalogController){{catalogController.abort();catalogController=null;}}
-        lastPQ=null;
-        document.getElementById('postSearchRow')?.classList.remove('loading');
-        document.getElementById('post_pg_box').style.display='none';
-        postLiveTimer = setTimeout(function() {{ resetPost(); searchPosts(); }}, 150);
-    }});
-    </script>'''
+    js_logic = catalog_navigation('post', has_next_init)
 
     return build_page("Posts Catalog", flash_message(req) + f'<div class="main" style="padding-top:20px; max-width:1100px; margin:0 auto; padding-left:20px; padding-right:20px;">{search_ui}{initial_grid}{js_logic}</div>', "", "posts", role)
 
@@ -686,7 +520,7 @@ async def api_posts_search(req):
         query["category"] = category
 
     try:
-        docs, has_next = await catalog_page(posts_col, query, offset)
+        docs, has_next = await catalog_page(posts_col, query, offset, kind='post')
     except Exception:
         return web.json_response({"error": "Post search temporarily unavailable."}, status=503, dumps=fast_json)
 

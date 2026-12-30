@@ -3,7 +3,7 @@ import asyncio
 import re
 import time
 import uuid
-from urllib.parse import quote
+from web.media_urls import file_thumbnail
 
 from bson import BSON
 from aiohttp import web
@@ -626,7 +626,7 @@ async def _active_list(req, *, view):
             item = {'id': fid, 'file_name': str(doc.get('file_name') or 'Untitled file'),
                     'collection': source, 'file_size': size, 'revision': _active_revision(doc),
                     'group_id': str(doc.get('group_id') or ''),
-                    'thumb': '/api/thumb?file_id=' + quote(fid, safe='') + '&col=' + source}
+                    'thumb': file_thumbnail(doc, source)}
             if view in ('failed', 'short'):
                 item['caption'] = str(doc.get('caption') or '')
             if view == 'short':

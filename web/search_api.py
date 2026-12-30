@@ -29,13 +29,14 @@ from stream_security import sign_params, STREAM_TTL, verify
 from info import BIN_CHANNEL, ADMINS, is_bot_admin, BOT_TOKEN, MAX_WEB_RESULTS, MAX_THUMB_CACHE, MEDIA_STORAGE_CHANNEL
 from database.ia_filterdb import invalidate_recent, COLLECTIONS, FILE_COLLECTIONS, groups, group_seq, group_search_cursors, get_files_by_ids, find_phrase_files, search_groups, get_groups_by_ids, get_search_results, get_recent_files, db as filter_db, delete_single_file, permanently_delete_source_file, build_media_meta, doc_resolution_text, msg_media, FILE_PROJECTION, FILE_PROJECTION_SCORED, GROUP_PROJECTION, GROUP_LIBRARY_ORDER, _build_regex, _strict_text_query, build_query_filter, build_actor_search_filter, actors, group_tag_gids, group_tag_or_clause, is_group_id_query, invalidate_group_tag_cache, unpack_new_file_id, propagate_file_edit, propagate_file_fields, hide_from_master
 from database.ia_filterdb import reconcile_manual_resolution
-from web.utils.custom_dl import TGCustomYield
 from web.utils.media_info import get_media_info, prime_media_info
+from web.utils.shared_work import shared_read, shared_task
 from media_probe import probe_telegram_file, should_probe_media
 from database.users_chats_db import db
 from database import ia_filterdb as library_db
 from web.web_assets import get_auth as web_get_auth, get_client_ip, fast_json, fast_json_response, DEFAULT_MEDIA_MODE
 from web.media_cards import MEDIA_CARD_JS
+from web.media_urls import file_thumbnail, group_cover, thumbnail_version
 from web.playlist_picker import PLAYLIST_PICKER
 from web.brand import BRAND_MARKUP, BRAND_CSS, FAVICON_LINKS
 from web.theme import THEME_TOKENS, MINI_SKIN
@@ -382,7 +383,7 @@ _warm_slots = asyncio.Semaphore(3)
 
 
 def _warm_thumbnail(doc, epoch):
-    key = (doc["_id"], doc.get("source_col", "primary"), _thumb_version(doc))
+    key = (doc["_id"], doc.get("source_col", "primary"), thumbnail_version(doc))
     if key in _warming or len(_warming) >= 24:
         return
     _warming.add(key)
@@ -472,11 +473,6 @@ async def get_user_role(req):
     return (role, tg_id) if role else (None, None)
 
 
-def _thumb_version(doc):
-    raw = str(doc.get("thumb_url") or "")
-    return str(doc.get("thumb_revision") or (f"{zlib.crc32(raw.encode('utf-8')):08x}" if raw.startswith("TG_ID:") else "0"))
-
-
 def _row_in_collection(row, col):
     copies = row.get("copies")
     if col in ("all", "master"):
@@ -496,13 +492,7 @@ def _build_results_list(all_m, mode):
         detected_res = doc_resolution_text(d)
         display_res, _ = _quality_description(d.get("quality_override"), detected_res, d.get("file_name"))
 
-        if mode == "none":
-            tg_thumb = ""
-            poster_url = ""
-        else:
-            v_salt = _thumb_version(d)
-            tg_thumb = f"/api/thumb?file_id={urllib.parse.quote(str(db_id), safe='')}&col={urllib.parse.quote(str(source_collection_name), safe='')}&v={urllib.parse.quote(str(v_salt), safe='')}"
-            poster_url = tg_thumb
+        tg_thumb = "" if mode == "none" else file_thumbnail(d)
 
         results_list.append({
             "file_id": db_id,
@@ -518,7 +508,7 @@ def _build_results_list(all_m, mode):
             "source": source_collection_name.capitalize(),
             "raw_collection": source_collection_name,
             "copies": list(d.get("copies") or ()) or [source_collection_name],
-            "poster": poster_url,
+            "poster": tg_thumb,
             "tg_thumb": tg_thumb,
             "stream_id": fid,
             "watch": f"/setup_stream?file_id={fid}&mode=watch",
@@ -874,11 +864,10 @@ def group_results(results, manual=None, blocked=None):
         rep = choices[0]
         thumb = next((d.get("tg_thumb") for d in choices if d.get("tg_thumb")), "")
         if mg and thumb:
-            revision = urllib.parse.quote(str(mg.get("thumb_revision") or mg.get("updated_at") or 0), safe="")
             if mg.get("thumb_url"):
-                thumb = f"/api/group/thumb?gid={urllib.parse.quote(gid, safe='')}&v={revision}"
+                thumb = group_cover(mg, custom=True)
             elif mg.get("thumb_fid") and mg.get("thumb_col"):
-                thumb = f"/api/thumb?file_id={urllib.parse.quote(str(mg['thumb_fid']), safe='')}&col={urllib.parse.quote(str(mg['thumb_col']), safe='')}&v={revision}"
+                thumb = group_cover(mg, custom=False)
         if mg:
             title = _html.escape(_display_group_name(mg, vlist))
             key = "m" + gid
@@ -932,26 +921,10 @@ async def _fetch_page(q, col, off, lim):
 _file_reads = {}
 
 
-async def _shared_read(pending, key, read, *args):
-    """A disconnected caller must not cancel a database read shared with peers."""
-    task = pending.get(key)
-    if task is None:
-        task = asyncio.create_task(read(*args))
-        pending[key] = task
-
-        def finished(done):
-            pending.pop(key, None)
-            if not done.cancelled():
-                done.exception()
-
-        task.add_done_callback(finished)
-    return await asyncio.shield(task)
-
-
 async def _shared_file_page(q, col, off, lim):
     # Auth, presentation and user-specific prefetch state stay with the caller.
     key = (_SEARCH_CACHE_EPOCH, library_db._recent_generation, q, col, off, lim)
-    return await _shared_read(_file_reads, key, _fetch_page, q, col, off, lim)
+    return await shared_read(_file_reads, key, _fetch_page, q, col, off, lim)
 
 
 GROUP_RESCAN_SECS = 6 * 3600
@@ -1925,7 +1898,7 @@ async def _catalog_page(q, col, off, limit, mode, groups_only):
             _master_pages[key] = (time.monotonic() + _MASTER_SEARCH_TTL, page)
         return page
 
-    return await _shared_read(_master_pending, key, build)
+    return await shared_read(_master_pending, key, build)
 
 
 @search_routes.get("/api/search")
@@ -2116,7 +2089,7 @@ def _switch_item(fid, doc, label):
         quality_key, _ = _quality_label(detected, str(doc.get("file_name") or ""))
     return {"file_id": fid, "name": str(doc.get("file_name") or "Untitled"),
             "label": str(label or ""), "quality_key": quality_key,
-            "thumb_col": doc.get("source_col") or "master", "thumb_revision": _thumb_version(doc),
+            "thumb_col": doc.get("source_col") or "master", "thumb_revision": thumbnail_version(doc),
             "duration": get_duration_str(duration_seconds(doc)), "size": size, "res": detected}
 
 
@@ -2177,9 +2150,7 @@ async def _switches_for(fid, *, admin=False):
 
     members = list(dict.fromkeys(str(member) for member in (group.get("file_ids") or []) if member))
     member_docs = {d["_id"]: d for d in await get_files_by_ids(members)}
-    for member, label in _quality_labels(group).items():
-        if member in member_docs:
-            member_docs[member] = dict(member_docs[member], quality_override=label)
+    apply_group_quality_labels(group, member_docs)
     live = [member for member in members if member in member_docs]
     if fid not in member_docs or len(live) < 2:
         return None
@@ -2321,9 +2292,7 @@ async def _stream_reference(fid):
 
 async def _prepare_stream(client, fid, count_play):
     msg = await client.send_cached_media(chat_id=BIN_CHANNEL, file_id=fid)
-    primed = prime_media_info(msg)
-    if primed:
-        TGCustomYield.warm_media_session(primed.file_id_obj)
+    prime_media_info(msg, warm=True)
     cleanup = db.add_to_delete_queue(BIN_CHANNEL, msg.id, STREAM_TTL)
     if count_play:
         await asyncio.gather(cleanup, db.track_video_play())
@@ -2348,18 +2317,8 @@ async def _tunnel_stream(fid: str, mode: str, *, resolve: bool = True) -> str:
         if cached and cached[0] > time.monotonic():
             await db.track_video_play()
             return cached[1]
-    task = _stream_jobs.get(key)
-    owner = task is None or task.done()
     count_play = mode in ("watch", "inline")
-    if owner:
-        task = asyncio.create_task(_prepare_stream(client, fid, count_play))
-        _stream_jobs[key] = task
-        def finished(done):
-            if _stream_jobs.get(key) is done:
-                _stream_jobs.pop(key, None)
-            if not done.cancelled():
-                done.exception()
-        task.add_done_callback(finished)
+    task, owner = shared_task(_stream_jobs, key, _prepare_stream, client, fid, count_play)
     msg = await asyncio.shield(task)
     if count_play and not owner:
         await db.track_video_play()
@@ -2752,6 +2711,12 @@ async def _admin_json(req):
 def _quality_labels(group):
     return {entry["id"]: entry["label"] for entry in (group or {}).get("quality_labels") or []
             if isinstance(entry, dict) and entry.get("id") and entry.get("label")}
+
+
+def apply_group_quality_labels(group, docs):
+    for member, label in _quality_labels(group).items():
+        if member in docs:
+            docs[member] = dict(docs[member], quality_override=label)
 
 
 def _quality_updates(data, members, group=None):
@@ -3190,43 +3155,30 @@ async def api_group_preview(req):
                    if group_type(g) == "series" else [])
         ordered = list(dict.fromkeys(ordered + members))
         sample = ordered[:5]
-        remaining = set(sample)
-        docs = {}
-        for source, col in FILE_COLLECTIONS.items():
-            if not remaining:
-                break
-            found = await col.find({"_id": {"$in": list(remaining)}},
-                                   {"file_name": 1, "meta": 1, "quality_override": 1, "thumb_url": 1, "thumb_revision": 1}).to_list(length=len(remaining))
-            for doc in found:
-                docs[doc["_id"]] = (doc, source)
-                remaining.discard(doc["_id"])
+        docs = await library_db.lookup_file_documents(sample, FILE_COLLECTIONS, {
+            "file_name": 1, "meta": 1, "quality_override": 1, "thumb_url": 1, "thumb_revision": 1})
 
         labels = {item.get("id"): str(item.get("label") or "") for item in (g.get("episode_labels") or [])
                   if isinstance(item, dict) and item.get("id")}
         quality_labels = _quality_labels(g)
         preview_members = []
         for fid in sample:
-            doc, source = docs.get(fid, ({}, ""))
+            doc = docs.get(fid, {})
+            source = doc.get("source_col", "")
             name = str(doc.get("file_name") or "")
             label = labels.get(fid, "") if group_type(g) == "series" else quality_labels.get(fid) or _quality_description(doc.get("quality_override"), doc_resolution_text(doc), name)[0]
             preview_members.append({"name": name or "File unavailable", "label": label,
                                     "source": source, "available": bool(doc)})
 
-        revision = urllib.parse.quote(str(g.get("thumb_revision") or g.get("updated_at") or 0), safe="")
         cover, cover_label = "", ""
-        if str(g.get("thumb_url") or "").startswith("TG_ID:"):
-            cover = f"/api/group/thumb?gid={urllib.parse.quote(gid, safe='')}&v={revision}"
-            cover_label = "Group cover"
-        elif g.get("thumb_fid") in member_set and g.get("thumb_col") in FILE_COLLECTIONS:
-            cover = (f"/api/thumb?file_id={urllib.parse.quote(str(g['thumb_fid']), safe='')}"
-                     f"&col={urllib.parse.quote(str(g['thumb_col']), safe='')}&v={revision}")
+        custom = str(g.get("thumb_url") or "").startswith("TG_ID:")
+        if custom or (g.get("thumb_fid") in member_set and g.get("thumb_col") in FILE_COLLECTIONS):
+            cover = group_cover(g, custom=custom)
             cover_label = "Group cover"
         else:
             for fid in sample:
                 if fid in docs:
-                    doc, source = docs[fid]
-                    cover = (f"/api/thumb?file_id={urllib.parse.quote(str(fid), safe='')}"
-                             f"&col={urllib.parse.quote(source, safe='')}&v={urllib.parse.quote(_thumb_version(doc), safe='')}")
+                    cover = file_thumbnail(docs[fid])
                     cover_label = "Sample file"
                     break
         result = {"id": gid, "num": g.get("num") or gid, "name": _display_group_name(g),

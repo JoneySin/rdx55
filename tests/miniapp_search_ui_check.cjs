@@ -16,12 +16,16 @@ const assert = require('node:assert/strict');
       Object.defineProperty(window, 'sessionStorage', {get(){throw new DOMException('Blocked', 'SecurityError');}});
       window.Telegram = { WebApp: { MainButton: { hide() {} }, expand() {}, ready() {}, initData: 'mock' } };
     });
-    let calls = 0;
+    let calls = 0, nextProblem;
     await page.route('**/*', route => {
       const url = new URL(route.request().url());
       if (url.origin !== base) return route.abort();
       if (url.pathname !== '/api/search') return route.continue();
       if (url.searchParams.get('q') === 'offline') return route.abort();
+      if (nextProblem && url.searchParams.get('offset') !== '0') {
+        if (nextProblem === 'error') return route.fulfill({status: 503});
+        return route.fulfill({json: {results: [], next_offset: ''}});
+      }
       const id = String(++calls);
       return route.fulfill({ json: {
         results: [{ file_id: id, name: 'Film '+id, source_col: 'primary', size: '3 MB' }],
@@ -34,6 +38,16 @@ const assert = require('node:assert/strict');
     assert.equal(calls, 2);
     await page.click('#pBtn');
     await page.waitForFunction(() => curPage === 1 && curOff === 0 && !activeSearch);
+    for (nextProblem of ['empty', 'error']) {
+      await page.click('#nBtn');
+      await page.waitForFunction(() => curPage === 2 && !activeSearch);
+      assert.equal(await page.locator('#pBtn').isVisible(), true);
+      assert.equal(await page.locator('#nBtn').isDisabled(), true);
+      assert.equal(await page.locator('.mini-retry').count(), nextProblem === 'error' ? 1 : 0);
+      await page.click('#pBtn');
+      await page.waitForFunction(() => curPage === 1 && curOff === 0 && !activeSearch && miniPage);
+    }
+    nextProblem = null;
     await page.evaluate(async () => {
       for (let i = 0; i < 20; i++) {
         Q1('#q').value = 'demo'+i;

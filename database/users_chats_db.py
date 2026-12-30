@@ -254,8 +254,22 @@ class Database:
     async def total_chat_count(self):
         return await self.groups.count_documents({})
 
-    async def update_settings(self, gid, st):
-        await self.groups.update_one({"id": int(gid)}, {"$set": {"settings": st}}, upsert=True)
+    async def update_group_setting(self, gid, key, value=None):
+        """Set one switch or atomically invert its persisted value."""
+        if key not in ("search_enabled", "auto_delete", "spell_check"):
+            raise ValueError("Invalid group switch")
+        field = "settings." + key
+        if value is None:
+            current = {"$ifNull": ["$" + field, self.df_set[key]]}
+            update = [{"$set": {field: {"$eq": [current, False]}}}]
+        elif isinstance(value, bool):
+            update = {"$set": {field: value}}
+        else:
+            raise ValueError("Expected a boolean")
+        row = await self.groups.find_one_and_update(
+            {"id": int(gid)}, update, projection={"settings": 1},
+            upsert=True, return_document=ReturnDocument.AFTER)
+        return {**self.df_set, **row["settings"]}
 
     async def get_settings(self, gid):
         return {**self.df_set, **((await self.groups.find_one({"id": int(gid)}, {"settings": 1})) or {}).get("settings", {})}

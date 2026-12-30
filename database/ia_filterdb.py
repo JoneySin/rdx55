@@ -2245,23 +2245,40 @@ async def get_group_for_file(file_id, group_id=None):
         return None
 
 
-async def get_files_by_ids(ids):
-    remaining = {i for i in ids if i}
-    out = []
-    mcol = _master_col()
-    cols = ([mcol] if mcol is not None else []) + [primary, cloud, archive]
-    for col in cols:
+async def lookup_file_documents(ids, sources, projection=FILE_PROJECTION, *, tolerate_errors=False):
+    """Read only outstanding IDs, using the caller's collection order and visibility."""
+    remaining = {fid for fid in ids if fid}
+    found = {}
+    for name, collection in sources.items():
         if not remaining:
             break
-        try:
-            docs = await col.find({"_id": {"$in": list(remaining)}}, FILE_PROJECTION).to_list(length=len(remaining))
-        except Exception as e:
-            logger.error(f"get_files_by_ids error ({col.name}): {e}")
-            continue
-        _tag_docs(docs, col.name.lower())
-        for d in docs:
-            remaining.discard(d["_id"])
-        out.extend(docs)
+        wanted = list(remaining)
+        for start in range(0, len(wanted), 1000):
+            batch = wanted[start:start + 1000]
+            try:
+                cursor = collection.find({"_id": {"$in": batch}}, projection)
+                docs = await cursor.to_list(length=len(batch))
+            except Exception:
+                if not tolerate_errors:
+                    raise
+                logger.warning("File lookup failed in %s", name, exc_info=True)
+                break
+            for doc in docs:
+                fid = doc["_id"]
+                doc["source_col"] = name
+                found[fid] = doc
+                remaining.discard(fid)
+    return found
+
+
+async def get_files_by_ids(ids):
+    master = _master_col()
+    sources = {"master": master} if master is not None else {}
+    sources.update(primary=primary, cloud=cloud, archive=archive)
+    docs = await lookup_file_documents(ids, sources, tolerate_errors=True)
+    out = list(docs.values())
+    for doc in out:
+        doc["file_id"] = doc["_id"]
     if out:
         presence = {}
         wanted = [d["_id"] for d in out]

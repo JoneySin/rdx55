@@ -1,5 +1,3 @@
-import asyncio
-import logging
 import time
 from collections import OrderedDict
 
@@ -7,8 +5,8 @@ from pyrogram.file_id import FileId
 
 from info import BIN_CHANNEL
 from utils import temp
-
-logger = logging.getLogger(__name__)
+from web.utils.custom_dl import TGCustomYield
+from web.utils.shared_work import shared_read
 
 _TTL = 300
 _MAX = 256
@@ -28,7 +26,7 @@ class MediaInfo:
         self.is_video = is_video
 
 
-def prime_media_info(msg):
+def prime_media_info(msg, *, warm=False):
     msg_id = getattr(msg, "id", None)
     media = getattr(msg, msg.media.value, None) if msg and getattr(msg, "media", None) else None
     if not msg_id or not media or not getattr(media, "file_id", None):
@@ -49,6 +47,8 @@ def prime_media_info(msg):
     _CACHE.move_to_end(msg_id)
     while len(_CACHE) > _MAX:
         _CACHE.popitem(last=False)
+    if warm:
+        TGCustomYield.warm_media_session(file_id_obj)
     return info
 
 
@@ -63,9 +63,4 @@ async def get_media_info(message_id):
         _CACHE.move_to_end(message_id)
         return hit[1]
 
-    task = _INFLIGHT.get(message_id)
-    if task is None:
-        task = asyncio.ensure_future(_fetch(message_id))
-        _INFLIGHT[message_id] = task
-        task.add_done_callback(lambda _t, _m=message_id: _INFLIGHT.pop(_m, None))
-    return await asyncio.shield(task)
+    return await shared_read(_INFLIGHT, message_id, _fetch, message_id)

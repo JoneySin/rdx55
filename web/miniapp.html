@@ -282,28 +282,14 @@ Q('.cw').forEach(wrap=>{
     });
   });
 });
-let qLiveTimer;
 const miniClear=Q1('#miniClear');
-miniClear.onclick=()=>{
-  const field=Q1('#q');field.value='';field.focus();field.dispatchEvent(new Event('input'));
-};
-Q1('#q').addEventListener('input',()=>{
-  clearTimeout(qLiveTimer);
+const cancelLiveSearch=bindLiveSearch(Q1('#q'),miniClear,()=>{
   ++searchReqId;
-  if(activeSearch){activeSearch.abort();activeSearch=null;}
+  activeSearch?.abort();activeSearch=null;
   Q1('#qWrap').classList.remove('loading');
   Q1('#results').setAttribute('aria-busy','false');
   Q1('#pgBox').style.display='none';
-  let val=Q1('#q').value.trim();
-  miniClear.hidden=!val;
-  if(!val){
-    let qw=Q1('#qWrap');if(qw)qw.classList.remove('loading');
-    doSearch(0,true);
-    return;
-  }
-  qLiveTimer=setTimeout(()=>{doSearch(0);},150);
-});
-Q1('#q').addEventListener('keydown',e=>{if(e.key==='Enter'){clearTimeout(qLiveTimer);doSearch(0);}});
+},()=>doSearch(0,true));
 
 function showErr(type,extra=''){
   let icon='❌',title='Error',msg=extra;
@@ -316,6 +302,7 @@ function showErr(type,extra=''){
     retry.type='button';retry.className='mini-retry';retry.textContent='Try again';
     retry.onclick=()=>{retry.disabled=true;doSearch(curOff,true);};
     Q1('#results .stb').appendChild(retry);
+    showMediaPager('pgBox',curPage,'',false);
   }
   if(tg.MainButton)tg.MainButton.hide();
 }
@@ -386,7 +373,7 @@ function paintMini(d,switching=false){
     animateLibrary(res,null,switching);
 }
 async function doSearch(off,allowEmpty){
-  clearTimeout(qLiveTimer);
+  cancelLiveSearch();
   let q=Q1('#q').value.trim();
   miniClear.hidden=!q;
   if(!q && !allowEmpty)return toast('Enter a search term.');
@@ -418,13 +405,13 @@ async function doSearch(off,allowEmpty){
     if(d.error){return showErr(d.error.includes('Unauthorized')?'auth':d.error.includes('fast')?'rate':'generic',d.error);}
     if(!d.results?.length){
       state('#results','#pgBox','🔎', q?'No results found':'No files yet', q?`No matches for "${esc(q)}"`:'');
+      nextOff=d.next_offset;
+      showMediaPager('pgBox',curPage,nextOff,false);
       return;
     }
     miniThumbCache.clear();miniPage=d;paintMini(d);
     nextOff=d.next_offset;
-    let pb=Q1('#pgBox');pb.style.display='flex';
-    Q1('#pBtn').disabled=!off;Q1('#nBtn').disabled=!nextOff;
-    Q1('#pgInfo').textContent='Page '+curPage;
+    showMediaPager('pgBox',curPage,nextOff,true);
     if(window.scrollY)window.scrollTo({top:0,behavior:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
   }catch(e){
     if(myReq===searchReqId && !controller.signal.aborted)showErr('generic','Connection failed. Please try again.');

@@ -202,6 +202,8 @@ CSS = """
 .file-card{background:var(--card);border-radius:10px;overflow:hidden;border:1px solid var(--border);display:flex;flex-direction:column;transition:transform .22s cubic-bezier(.25,.8,.25,1),border-color .18s,box-shadow .18s;cursor:pointer;position:relative;box-shadow:0 4px 10px rgba(0,0,0,0.2)}
 .file-card:hover{transform:translateY(-6px) scale(1.02);border-color:var(--accent);box-shadow:0 15px 35px rgba(0,0,0,.6),0 0 15px rgba(229,9,20,.3);z-index:2}
 .file-card:active{transform:scale(.96);transition:transform .1s}
+/* Keep the edges of text controls under the pointer between press and release. */
+.file-card.text-file-trigger:is(:hover,:active){transform:none}
 
 
 .poster-box{position:relative;padding-top:56.25%;background:var(--bg3);overflow:hidden;width:100%}

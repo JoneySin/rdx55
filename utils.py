@@ -1,4 +1,7 @@
+import asyncio
 import logging
+import weakref
+from lru import LRU
 import re
 import time
 from zoneinfo import ZoneInfo
@@ -50,34 +53,34 @@ async def is_check_admin(bot, chat_id, user_id):
     except:
         return False
 
-def get_local_now():
-    tz = ZoneInfo(TIME_ZONE)
-    return datetime.now(tz).replace(tzinfo=None)
-
-
-_settings_cache = {}
+_settings_cache = LRU(200)
+_settings_locks = weakref.WeakValueDictionary()
 _CACHE_TTL = 300
 
+
+def _settings_lock(group_id):
+    # Never let an older cache miss overwrite a completed update.
+    return _settings_locks.setdefault(group_id, asyncio.Lock())
+
+
 async def get_settings(group_id):
-    now = time.time()
-    if group_id in _settings_cache:
-        data, ts = _settings_cache[group_id]
-        if now - ts < _CACHE_TTL:
-            return data
+    gid = int(group_id)
+    async with _settings_lock(gid):
+        cached = _settings_cache.get(gid)
+        if cached and cached[1] > time.monotonic():
+            return cached[0]
+        data = await db.get_settings(gid)
+        _settings_cache[gid] = data, time.monotonic() + _CACHE_TTL
+        return data
 
-    data = await db.get_settings(group_id)
 
-    if len(_settings_cache) > 200:
-        _settings_cache.clear()
+async def save_group_settings(group_id, key, value=None):
+    gid = int(group_id)
+    async with _settings_lock(gid):
+        data = await db.update_group_setting(gid, key, value)
+        _settings_cache[gid] = data, time.monotonic() + _CACHE_TTL
+        return data
 
-    _settings_cache[group_id] = (data, now)
-    return data
-
-async def save_group_settings(group_id, key, value):
-    data = dict(await get_settings(group_id))
-    data[key] = value
-    await db.update_settings(group_id, data)
-    _settings_cache[group_id] = (data, time.time())
 
 def get_size(size):
     units = ["Bytes", "KB", "MB", "GB", "TB"]

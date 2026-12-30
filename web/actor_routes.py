@@ -1,15 +1,16 @@
 import io, time, html, re, uuid
-from urllib.parse import quote, urlencode, urlsplit
+from urllib.parse import quote, urlsplit
 from aiohttp import web
 from bson.objectid import ObjectId
 from utils import temp
 from info import MAX_WEB_RESULTS, MEDIA_STORAGE_CHANNEL
 from database.ia_filterdb import actors, delete_actor_profile, delete_gallery_image_by_index
-from web.web_assets import flash_message, build_page, get_auth, fast_json, DIRECTORY_CSS, DIRECTORY_FILTER_CSS, DEFAULT_CATALOG_MODE, DEFAULT_MEDIA_MODE, render_category_picker
+from web.web_assets import flash_message, build_page, get_auth, fast_json, DIRECTORY_FILTER_CSS, DEFAULT_CATALOG_MODE, DEFAULT_MEDIA_MODE, render_category_picker
 from web.search_api import catalog_image, actor_search_page, _invalidate_search_caches, _GroupCursorLimitError, _GroupCursorStorageError
 from web.dashboard_routes import SEARCH_PANEL_CSS, GROUP_CARD_CSS, GROUP_ENGINE_JS
 from web.catalog_cards import render_catalog_card
-from web.catalog_search import CATALOG_PAGE_SIZE, catalog_page
+from web.catalog_search import catalog_page, catalog_form_result
+from web.catalog_ui import catalog_controls, catalog_navigation
 
 actor_routes = web.RouteTableDef()
 
@@ -18,39 +19,12 @@ async def actors_directory_page(req):
     role, tg_id = await get_auth(req)
     if not role: return web.HTTPFound('/login')
 
-    all_actors, has_next_init = await catalog_page(actors, {})
+    all_actors, has_next_init = await catalog_page(actors, {}, kind='actor')
 
     admin_btn = '''<button onclick="window.location.href='/admin/create_actor'" style="background:var(--accent); color:#fff; border:none; padding:10px 15px; border-radius:8px; font-weight:800; cursor:pointer; font-size:13px; flex:1; min-width:130px; box-shadow:0 4px 15px rgba(229,9,20,0.3); transition:0.2s;">➕ Create Profile</button>''' if role == 'admin' else ""
 
-    search_ui = f'''
-    {DIRECTORY_CSS}
-
-    <div class="search-box">
-        <div class="s-row-1" id="dirSearchRow">
-            <input type="text" id="dir_q" class="s-input" placeholder="Search...">
-            <span class="s-spinner" id="dirSpinner"></span>
-        </div>
-        <div class="s-row-2">
-            <div class="cdd-wrap" onclick="toggleDirCDD('cat', event)">
-                <span id="dir_cat_lbl">All</span> <span class="cdd-arrow" aria-hidden="true">▼</span>
-                <div class="cdd-menu" id="dir_cat_menu">
-                    <div class="cdd-item" data-val="all" onclick="pickDirCat('all', 'All', event)">All</div>
-                    <div class="cdd-item" data-val="actor" onclick="pickDirCat('actor', '🎭 Actor', event)">🎭 Actor</div>
-                    <div class="cdd-item" data-val="app" onclick="pickDirCat('app', '📱 App', event)">📱 App</div>
-                    <div class="cdd-item" data-val="website" onclick="pickDirCat('website', '🌐 Website', event)">🌐 Website</div>
-                </div>
-            </div>
-            <div class="cdd-wrap" onclick="toggleDirCDD('mode', event)">
-                <span id="dir_mode_lbl"></span> <span class="cdd-arrow" aria-hidden="true">▼</span>
-                <div class="cdd-menu" id="dir_mode_menu">
-                    <div class="cdd-item" data-val="poster" onclick="pickDirMode('poster', '🖼️ Poster', event)">🖼️ Poster</div>
-                    <div class="cdd-item" data-val="text" onclick="pickDirMode('text', '📄 Text', event)">📄 Text</div>
-                </div>
-            </div>
-            {admin_btn}
-        </div>
-    </div>
-    '''
+    categories = [('all', 'All'), ('actor', '🎭 Actor'), ('app', '📱 App'), ('website', '🌐 Website')]
+    search_ui = catalog_controls('dir', categories, 'Search...', admin_btn)
 
     # Inert templates keep the unselected layout and its images out of the live grid.
     templates = ''.join(
@@ -61,160 +35,7 @@ async def actors_directory_page(req):
     )
     initial_grid = f'<div id="dir_grid_container" class="dir-grid"></div>{templates}'
 
-    has_nxt_str = "true" if has_next_init else "false"
-
-    js_logic = f'''
-    <div class="pg-bar" id="dir_pg_box" style="display:none;">
-        <button class="pg-btn" id="dir_pBtn" onclick="prevDir()" disabled>Previous</button>
-        <span class="pg-info" id="dir_pgInfo">Page 1</span>
-        <button class="pg-btn" id="dir_nBtn" onclick="nextDir()">Next</button>
-    </div>
-
-    <script>
-    var dirOffset = 0; var dirLimit = {CATALOG_PAGE_SIZE}; var dirPage = 1;
-    var hasNext = {has_nxt_str};
-    var currentCat = 'all'; var currentMode = MediaView.get('{DEFAULT_CATALOG_MODE}');
-    var lastQ = "", lastCat = "all", lastMode = currentMode, lastOffset = 0;
-    var dirViews=null;
-    var dirReqId = 0, catalogController=null;
-    
-    function applyDirLayout(grid) {{
-        grid.style.display = currentMode === 'text' ? 'flex' : 'grid';
-        grid.style.flexDirection = currentMode === 'text' ? 'column' : '';
-        grid.style.gap = currentMode === 'text' ? '10px' : '';
-    }}
-
-    // The controls and templates above are already parsed.
-    (function initDirectory() {{
-        var grid=document.getElementById('dir_grid_container');
-        var input=document.getElementById('dir_q');
-        if(searchSession.getItem('ff_dir_state')) {{
-            input.value=searchSession.getItem('ff_dir_q')||'';
-            currentCat=searchSession.getItem('ff_dir_cat')||'all';
-            dirOffset=Number(searchSession.getItem('ff_dir_off'))||0;
-            dirPage=Number(searchSession.getItem('ff_dir_page'))||1;
-        }}
-        const catMap = {{'all':'All', 'actor':'🎭 Actor', 'app':'📱 App', 'website':'🌐 Website'}};
-        document.getElementById('dir_cat_lbl').textContent=catMap[currentCat]||'All';
-        document.getElementById('dir_mode_lbl').textContent=currentMode==='text'?'📄 Text':'🖼️ Poster';
-        applyDirLayout(grid);
-        var restore=input.value.trim()||currentCat!=='all'||dirOffset;
-        if(!restore) {{
-            dirViews={{text:Array.from(document.getElementById('dir_initial_text').content.children),
-                       poster:Array.from(document.getElementById('dir_initial_poster').content.children)}};
-            grid.replaceChildren(...dirViews[currentMode]);
-            if(!grid.childElementCount)grid.innerHTML='<div class="empty">📇 No profiles found.</div>';
-            updatePgUI();
-            animateLibrary(grid);
-        }}
-        document.getElementById('dir_initial_text').remove();
-        document.getElementById('dir_initial_poster').remove();
-        if(restore)searchDirectory(true);
-    }})();
-
-    MediaView.subscribe(function(value) {{
-        if(value===currentMode)return;
-        currentMode=value;document.getElementById('dir_mode_lbl').innerText=value==='text'?'📄 Text':'🖼️ Poster';
-        repaintDirectory();
-    }});
-
-    function closeAllDirCDD() {{ document.getElementById('dir_cat_menu').style.display='none'; document.getElementById('dir_mode_menu').style.display='none'; }}
-    document.addEventListener('click', closeAllDirCDD);
-
-    function toggleDirCDD(type, e) {{
-        e.stopPropagation();
-        var menu = document.getElementById('dir_' + type + '_menu');
-        const selected=type==='cat'?currentCat:currentMode;
-        menu.querySelectorAll('.cdd-item').forEach(item=>item.classList.toggle('selected',item.dataset.val===selected));
-        var isVis = menu.style.display === 'block';
-        closeAllDirCDD();
-        if (!isVis) menu.style.display = 'block';
-    }}
-
-    function pickDirCat(val, lbl, e) {{ e.stopPropagation(); currentCat = val; document.getElementById('dir_cat_lbl').innerText = lbl; closeAllDirCDD(); resetDir(); searchDirectory(); }}
-    function directoryCards(html) {{
-        const template=document.createElement('template');
-        template.innerHTML=html;
-        return Array.from(template.content.children);
-    }}
-    function repaintDirectory() {{
-        lastMode=currentMode;
-        if(!dirViews||!dirViews[currentMode].length)return;
-        var grid=document.getElementById('dir_grid_container');
-        grid.replaceChildren(...dirViews[currentMode]);
-        applyDirLayout(grid);
-        animateLibrary(grid,null,true);
-    }}
-    function pickDirMode(val, lbl, e) {{ e.stopPropagation(); if(val===currentMode){{closeAllDirCDD();return;}} currentMode = MediaView.set(val); document.getElementById('dir_mode_lbl').innerText = lbl; closeAllDirCDD(); repaintDirectory(); }}
-
-
-    async function searchDirectory(forceRestore = false) {{
-        var q = document.getElementById('dir_q').value.trim();
-        
-        if (!forceRestore && q === lastQ && currentCat === lastCat && currentMode === lastMode && dirOffset === lastOffset) {{ return; }}
-        
-        lastQ = q; lastCat = currentCat; lastMode = currentMode; lastOffset = dirOffset;
-        
-        searchSession.setItem('ff_dir_state', '1');
-        searchSession.setItem('ff_dir_q', q);
-        searchSession.setItem('ff_dir_cat', currentCat);
-        searchSession.setItem('ff_dir_mode', currentMode);
-        searchSession.setItem('ff_dir_off', dirOffset);
-        searchSession.setItem('ff_dir_page', dirPage);
-
-        var myReq = ++dirReqId;
-        var grid = document.getElementById('dir_grid_container');
-        var row = document.getElementById('dirSearchRow');
-        var loadTimer = setTimeout(function() {{
-            if (myReq !== dirReqId) return;
-            if (row) row.classList.add('loading');
-        }}, 150);
-        
-        try {{
-            if(catalogController)catalogController.abort();
-            catalogController=new AbortController();
-            var res = await fetch('/api/directory/search?q=' + encodeURIComponent(q) + '&cat=' + currentCat + '&views=both&mode=' + currentMode + '&offset=' + dirOffset,{{signal:catalogController.signal}});
-            if (myReq !== dirReqId) {{ clearTimeout(loadTimer); return; }}
-            clearTimeout(loadTimer);
-            if (row) row.classList.remove('loading');
-            if (!res.ok) throw new Error("HTTP " + res.status);
-            var data = await res.json();
-            if (myReq !== dirReqId) return;
-            const cards=directoryCards(data.html);
-            dirViews={{text:cards,poster:cards}};
-            if(data.alternate)dirViews[data.mode==='text'?'poster':'text']=directoryCards(data.alternate);
-            grid.replaceChildren(...dirViews[currentMode]);
-            applyDirLayout(grid);
-            animateLibrary(grid);
-            hasNext = data.has_next;
-            updatePgUI();
-        }} catch(e) {{ clearTimeout(loadTimer); if (myReq !== dirReqId) return; if (row) row.classList.remove('loading'); lastQ = null; dirViews=null; stopLibraryAnimation(grid); grid.innerHTML = '<div style="grid-column:1/-1; text-align:center; color:var(--accent); font-weight:bold;">Search Error! Please retry.</div>'; }}
-    }}
-    
-    function updatePgUI() {{
-        var box = document.getElementById('dir_pg_box');
-        if (dirOffset === 0 && !hasNext) {{ box.style.display = 'none'; }} else {{ box.style.display = 'flex'; }}
-        document.getElementById('dir_pBtn').disabled = (dirOffset === 0);
-        document.getElementById('dir_nBtn').disabled = !hasNext;
-        document.getElementById('dir_pgInfo').innerText = 'Page ' + dirPage;
-    }}
-    
-    function resetDir() {{ dirOffset = 0; dirPage = 1; }}
-    function nextDir() {{ if(hasNext) {{ dirOffset += dirLimit; dirPage++; searchDirectory(); window.scrollTo(0, 50); }} }}
-    function prevDir() {{ if(dirOffset > 0) {{ dirOffset = Math.max(0, dirOffset - dirLimit); dirPage--; searchDirectory(); window.scrollTo(0, 50); }} }}
-    document.getElementById('dir_q').addEventListener('keydown', function(e) {{ if(e.key === 'Enter') {{ clearTimeout(dirLiveTimer); resetDir(); searchDirectory(); }} }});
-    var dirLiveTimer;
-    document.getElementById('dir_q').addEventListener('input', function() {{
-        clearTimeout(dirLiveTimer);
-        ++dirReqId;
-        if(catalogController){{catalogController.abort();catalogController=null;}}
-        lastQ=null;
-        document.getElementById('dirSearchRow')?.classList.remove('loading');
-        document.getElementById('dir_pg_box').style.display='none';
-        dirLiveTimer = setTimeout(function() {{ resetDir(); searchDirectory(); }}, 150);
-    }});
-    </script>
-    '''
+    js_logic = catalog_navigation('dir', has_next_init)
 
     page_body = f'''<div class="main" style="padding-top:20px; max-width:1100px; margin:0 auto; padding-left:20px; padding-right:20px;">{search_ui}{initial_grid}{js_logic}</div>'''
     return build_page("Directory Catalog - YourX", flash_message(req) + page_body, "", "actors", role)
@@ -237,7 +58,7 @@ async def api_directory_search(req):
         query["name"] = {"$regex": safe_q, "$options": "i"}
 
     try:
-        docs, has_next = await catalog_page(actors, query, offset)
+        docs, has_next = await catalog_page(actors, query, offset, kind='actor')
     except Exception:
         return web.json_response({"error": "Profile search temporarily unavailable."}, status=503, dumps=fast_json)
 
@@ -368,15 +189,6 @@ PROFILE_FORM_JS = r'''<script>
 </script>'''
 
 
-def _actor_result(req, destination, error=None, status=400):
-    if 'application/json' in req.headers.get('Accept', ''):
-        return web.json_response({'error': error} if error else {'success': True, 'redirect': destination},
-                                 status=status if error else 200, dumps=fast_json)
-    if error:
-        return web.HTTPFound(destination + ('&' if '?' in destination else '?') + urlencode({'err': error}))
-    return web.HTTPFound(destination)
-
-
 def actor_form_fields(name="", category="actor", bio="", tags="", links=None):
     links = links or []
     esc = lambda value: html.escape(str(value or ""), quote=True)
@@ -460,17 +272,17 @@ async def api_create_actor(req):
             elif part.name == 'photo': image_bytes = await part.read()
 
         if not name or not bio or not image_bytes:
-            return _actor_result(req, '/admin/create_actor', 'Name, biography and profile photo are required.')
+            return catalog_form_result(req, '/admin/create_actor', 'Name, biography and profile photo are required.')
         try:
             links = _parse_profile_links(labels, urls) if links_present else None
         except ValueError as exc:
-            return _actor_result(req, '/admin/create_actor', str(exc))
+            return catalog_form_result(req, '/admin/create_actor', str(exc))
 
         with io.BytesIO(image_bytes) as img_buffer:
             img_buffer.name = f"{name.replace(' ', '_')}.jpg"
             msg = await temp.BOT.send_photo(chat_id=MEDIA_STORAGE_CHANNEL, photo=img_buffer)
         if not msg or not msg.photo:
-            return _actor_result(req, '/admin/create_actor', 'Profile photo upload failed. Please retry.', 500)
+            return catalog_form_result(req, '/admin/create_actor', 'Profile photo upload failed. Please retry.', 500)
 
         tg_photo_id = msg.photo.sizes[-1].file_id if hasattr(msg.photo, "sizes") and msg.photo.sizes else msg.photo.file_id
         now_ts = int(time.time())
@@ -478,9 +290,9 @@ async def api_create_actor(req):
         if links is not None:
             profile["profile_links"] = links
         await actors.insert_one(profile)
-        return _actor_result(req, '/actors?msg=Profile+created+successfully!')
+        return catalog_form_result(req, '/actors?msg=Profile+created+successfully!')
     except Exception as e:
-        return _actor_result(req, '/admin/create_actor', str(e) or 'Could not create the profile.', 500)
+        return catalog_form_result(req, '/admin/create_actor', str(e) or 'Could not create the profile.', 500)
 
 
 @actor_routes.get('/api/actor/photo')
@@ -871,7 +683,7 @@ function openActorEditModal(){{document.getElementById('actorEditModal').classLi
 function closeActorEditModal(){{var m=document.getElementById('actorEditModal'),f=m&&m.querySelector('form[data-profile-form]');if(f&&f.dataset.saving==='true'){{showToast('Please wait for the save to finish.');return;}}if(m)m.classList.remove('open');}}
 function resetActorSearchPage(){{actCurPage=1;actOffset=0;actOffHist=[];actPageGroups={{}};}}
 async function triggerActorSearchAjax(fresh){{
-    clearTimeout(actMovieLiveTimer);
+    cancelActorSearch?.();
     if(fresh&&typeof actOffset==='string'&&/^g[12]_/.test(actOffset)){{actOffset=0;actCurPage=1;actOffHist=[];actPageGroups={{}};}}
     var q=document.getElementById('actor_movie_q').value.trim(),grid=document.getElementById('actor_video_results');
     var url='/api/actor/search?q='+encodeURIComponent(q)+'&offset='+encodeURIComponent(actOffset)+'&col='+actCol+'&mode=tg&group=1&gf='+actGF+'&id={actor_id}'+(fresh?'&fresh=1':'');
@@ -894,29 +706,20 @@ async function triggerActorSearchAjax(fresh){{
         if(typeof d.is_admin==='boolean')isAdminView=d.is_admin;
         pMode=actMode;
         grid.className='res-grid mode-'+actMode+(selMode?' sel-mode':'');
-        if(!d.results||!d.results.length){{
-            actNextOffset=d.next_offset||'';actPageGroups[actOffset]=[];
+        const rows=mediaPageRows(d.results||[],actOffHist,actPageGroups,actOffset);
+        actNextOffset=d.next_offset||'';
+        showMediaPager('actor_page_box',actCurPage,actNextOffset,rows.length,'actor_');
+        if(!rows.length){{
             grid.innerHTML='<div class="empty"><p>No video assets matching filters found.</p>'+(actNextOffset?'<p>More results may be on the next page.</p>':'')+'</div>';
-            document.getElementById('actor_page_box').style.display=(actNextOffset||actCurPage>1)?'flex':'none';
-            document.getElementById('actor_pBtn').disabled=(actCurPage<=1);
-            document.getElementById('actor_nBtn').disabled=!actNextOffset;
-            document.getElementById('actor_pgInfo').textContent='Page '+actCurPage;
             renderSelBar();return;
         }}
-        var earlier={{}};
-        actOffHist.forEach(function(oo){{(actPageGroups[oo]||[]).forEach(function(k){{earlier[k]=1;}});}});
-        var rows=d.results.filter(function(f){{return !(f.group&&earlier[f.key]);}});
-        actPageGroups[actOffset]=rows.filter(function(f){{return f.group;}}).map(function(f){{return f.key;}});
         paintMediaRows(grid,rows);
-        actNextOffset=d.next_offset||'';
-        document.getElementById('actor_page_box').style.display='flex';
-        document.getElementById('actor_pBtn').disabled=(actCurPage<=1);
-        document.getElementById('actor_nBtn').disabled=!actNextOffset;
-        document.getElementById('actor_pgInfo').textContent='Page '+actCurPage;
     }}catch(e){{
         clearTimeout(loadTimer);if(myReq!==actMovieReqId)return;if(wrap)wrap.classList.remove('loading');
         resetMediaPage(grid);
         actVideosLoaded=false;
+        actNextOffset='';
+        showMediaPager('actor_page_box',actCurPage,'',false,'actor_');
         grid.innerHTML='<div class="empty"><p>Could not load linked videos. Please retry.</p></div>';
     }}finally{{if(actRequest===request)actRequest=null;}}
 }}
@@ -928,31 +731,17 @@ function actorPageNext(){{if(!actRequest&&actNextOffset){{actOffHist.push(actOff
 function actorPagePrev(){{if(!actRequest&&actCurPage>1){{actCurPage--;actOffset=actOffHist.length?actOffHist.pop():0;triggerActorSearchAjax();scrollActorVideoTop();}}}}
 (function(){{
     var aq=document.getElementById('actor_movie_q'),ac=document.getElementById('actMovieClear');
-    function syncActClear(){{if(ac&&aq)ac.hidden=!aq.value.length;}}
-    if(ac&&aq){{
-        ac.addEventListener('click',function(){{
-            clearTimeout(actMovieLiveTimer);
-            aq.value='';syncActClear();aq.focus();
-            resetActorSearchPage();triggerActorSearchAjax();
-        }});
-    }}
-    if(aq){{
-        aq.addEventListener('keydown',function(e){{if(e.key==='Enter'){{clearTimeout(actMovieLiveTimer);resetActorSearchPage();triggerActorSearchAjax();}}}});
-        aq.addEventListener('input',function(){{
-            syncActClear();clearTimeout(actMovieLiveTimer);
-            ++actMovieReqId;
-            if(actRequest){{actRequest.abort();actRequest=null;}}
-            document.getElementById('actMovieWrap')?.classList.remove('loading');
-            document.getElementById('actor_page_box').style.display='none';
-            actMovieLiveTimer=setTimeout(function(){{resetActorSearchPage();triggerActorSearchAjax();}},150);
-        }});
-    }}
-    syncActClear();
+    if(aq)cancelActorSearch=bindLiveSearch(aq,ac,()=>{{
+        ++actMovieReqId;
+        actRequest?.abort();actRequest=null;
+        document.getElementById('actMovieWrap')?.classList.remove('loading');
+        document.getElementById('actor_page_box').style.display='none';
+    }},()=>{{resetActorSearchPage();triggerActorSearchAjax();}});
     document.querySelectorAll('#tab-gallery img.gallery-item').forEach(function(im){{if(im.complete&&im.naturalWidth)im.classList.add('on');}});
     var initTab=new URLSearchParams(location.search).get('tab');
     if(initTab)activateActorTab(initTab,true);
 }})();
-var actMovieLiveTimer;'''
+var cancelActorSearch;'''
 
     css_js_minified = actor_page_markup + f"<script>{GROUP_ENGINE_JS}{actor_page_js}</script>"
 
@@ -1017,18 +806,18 @@ async def api_actor_update_profile(req):
         actor_id, name, bio = d.get('actor_id'), d.get('name', '').strip(), d.get('bio', '').strip()
         category = d.get('category', 'actor').strip()
         if not actor_id or not name or not bio:
-            return _actor_result(req, '/actors', 'Name and biography are required.')
+            return catalog_form_result(req, '/actors', 'Name and biography are required.')
         oid = ObjectId(actor_id)
         existing = await actors.find_one({"_id": oid})
         if not existing:
-            return _actor_result(req, '/actors', 'Profile not found.', 404)
+            return catalog_form_result(req, '/actors', 'Profile not found.', 404)
         updates = {"name": name, "bio": bio, "category": category,
                    "tags": [t.strip() for t in d.get('tags', '').strip().split(",") if t.strip()]}
         if 'links_present' in d:
             try:
                 updates['profile_links'] = _parse_profile_links(d.getall('link_label', []), d.getall('link_url', []))
             except ValueError as exc:
-                return _actor_result(req, f'/actor/{actor_id}', str(exc))
+                return catalog_form_result(req, f'/actor/{actor_id}', str(exc))
         else:
             fields = {'insta': 'instagram', 'yt': 'youtube', 'twitter': 'twitter'}
             supplied = {key: d[field] for field, key in fields.items() if field in d}
@@ -1047,10 +836,10 @@ async def api_actor_update_profile(req):
                     updates['profile_links'] = links
         result = await actors.update_one({"_id": oid}, {"$set": updates})
         if not result.matched_count:
-            return _actor_result(req, '/actors', 'Profile not found.', 404)
-        return _actor_result(req, f'/actor/{actor_id}?msg=Profile+updated+successfully!')
+            return catalog_form_result(req, '/actors', 'Profile not found.', 404)
+        return catalog_form_result(req, f'/actor/{actor_id}?msg=Profile+updated+successfully!')
     except Exception as e:
-        return _actor_result(req, '/actors', str(e) or 'Could not update the profile.', 500)
+        return catalog_form_result(req, '/actors', str(e) or 'Could not update the profile.', 500)
 
 @actor_routes.post('/api/actor/update_avatar')
 async def api_actor_update_avatar(req):

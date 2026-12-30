@@ -1191,7 +1191,7 @@ async function saveGroupModal(){
 
 JS_ENGINE = ("""
 var curOff=0,nextOff='',curCol='all',curPage=1;
-var qLiveTimer, searchReqId=0, nextPagePrefetch=null, activeSearch=null;
+var cancelLiveSearch, searchReqId=0, nextPagePrefetch=null, activeSearch=null;
 
 var pMode=MediaView.media('__DEFAULT_MEDIA_MODE__');
 
@@ -1271,11 +1271,7 @@ function searchFailure(message,offset){
     retry.textContent='Try again';retry.style.marginTop='14px';
     retry.onclick=function(){retry.disabled=true;doSearch(offset,true);};
     panel.append(copy,retry);grid.replaceChildren(panel);
-    var pages=document.getElementById('pageBox');
-    pages.style.display=curPage>1?'flex':'none';
-    document.getElementById('pBtn').disabled=curPage<=1;
-    document.getElementById('nBtn').disabled=true;
-    document.getElementById('pgInfo').textContent='Page '+curPage;
+    showMediaPager('pageBox',curPage,'',false);
     nextOff='';
 }
 async function doSearch(o,allowEmpty,fresh){
@@ -1284,7 +1280,7 @@ async function doSearch(o,allowEmpty,fresh){
 
     var q=document.getElementById('q').value.trim();
     if(!q && !allowEmpty){showToast('Please enter a movie name','error');return;}
-    clearTimeout(qLiveTimer);
+    cancelLiveSearch?.();
     var url='/api/search?q='+encodeURIComponent(q)+'&offset='+encodeURIComponent(o)+'&col='+curCol+'&mode=tg&group=1&gf='+curGF+(fresh?'&fresh=1':'');
     if(!fresh&&activeSearch&&activeSearch.url===url)return;
     curOff=o;if(o===0){curPage=1;offHist=[];pageGroups={};}
@@ -1327,20 +1323,15 @@ async function doSearch(o,allowEmpty,fresh){
         // Selection stores its own file objects across pages. Discard old render data.
         resetMediaPage(resDiv);
         isAdminView=!!d.is_admin;
-        if(!d.results||!d.results.length){
-            nextOff=d.next_offset;pageGroups[o]=[];
+        const rows=mediaPageRows(d.results,offHist,pageGroups,o);
+        nextOff=d.next_offset;
+        showMediaPager('pageBox',curPage,nextOff,rows.length);
+        if(!rows.length){
             resDiv.innerHTML = q
                 ? '<div class="empty"><div class="empty-icon">&#9888;</div><p>No results for "'+esc(q)+'" on this page.</p>'+(nextOff?'<p>More results may be on the next page.</p>':'')+'</div>'
                 : '<div class="empty"><div class="empty-icon">&#8981;</div><p>No files found on this page.</p>'+(nextOff?'<p>More results may be on the next page.</p>':'')+'</div>';
-            var emptyPage=document.getElementById('pageBox');emptyPage.style.display=(nextOff||curPage>1)?'flex':'none';
-            document.getElementById('pBtn').disabled=(o===0);
-            document.getElementById('nBtn').disabled=!nextOff;
-            document.getElementById('pgInfo').textContent='Page '+curPage;
             renderSelBar();return;
         }
-        var earlier={};
-        offHist.forEach(function(oo){(pageGroups[oo]||[]).forEach(function(k){earlier[k]=1;});});
-        var rows=d.results.filter(function(f){return !(f.group&&earlier[f.key]);});
         // Search relevance can change after renaming. Keep surviving cards in place
         // for this edit refresh without retaining stale data or removed results.
         if(fresh&&resDiv.dataset.page===String(o)){
@@ -1356,14 +1347,7 @@ async function doSearch(o,allowEmpty,fresh){
             rows.sort(function(a,b){return rank(a)-rank(b);});
         }
         resDiv.dataset.page=String(o);
-        pageGroups[o]=rows.filter(function(f){return f.group;}).map(function(f){return f.key;});
         paintMediaRows(resDiv,rows);
-
-        nextOff=d.next_offset;
-        document.getElementById('pageBox').style.display='flex';
-        document.getElementById('pBtn').disabled=(o===0);
-        document.getElementById('nBtn').disabled=!nextOff;
-        document.getElementById('pgInfo').textContent='Page '+curPage;
 
         if(nextOff) {
             var nextUrl='/api/search?q='+encodeURIComponent(q)+'&offset='+encodeURIComponent(nextOff)+'&col='+curCol+'&mode=tg&group=1&gf='+curGF;
@@ -1409,47 +1393,23 @@ function next(){if(nextOff&&!activeSearch){offHist.push(curOff);curPage++;doSear
 function prev(){if(curPage>1&&!activeSearch){curPage--;doSearch(offHist.length?offHist.pop():0,true);scrollTo(0,0);}}
 
 document.addEventListener('DOMContentLoaded',function(){
-    var q=document.getElementById('q'),qClear=document.getElementById('qClear');
-    function syncQClear(){if(qClear&&q)qClear.hidden=!q.value.length;}
-    if(q){
-        if(qClear){
-            qClear.addEventListener('click',function(){
-                clearTimeout(qLiveTimer);
-                q.value='';syncQClear();
-                var qw=document.getElementById('qWrap');if(qw)qw.classList.remove('loading');
-                var pb=document.getElementById('pageBox');if(pb)pb.style.display='none';
-                q.focus();
-                doSearch(0,true);
-            });
-        }
-        q.addEventListener('input',function(){
-            syncQClear();
-            clearTimeout(qLiveTimer);
-            // Invalidate the old response immediately, before the typing delay.
-            ++searchReqId;
-            if(activeSearch){activeSearch.abort();activeSearch=null;}
-            nextPagePrefetch?.controller?.abort();
-            nextPagePrefetch=null;
-            document.getElementById('pageBox').style.display='none';
-            document.getElementById('results').setAttribute('aria-busy','false');
-            document.getElementById('qWrap')?.classList.remove('loading');
-            var val=q.value.trim();
-            if(!val){
-                doSearch(0,true);
-                return;
-            }
-            qLiveTimer=setTimeout(function(){doSearch(0);},150);
-        });
-        q.addEventListener('keydown',function(e){if(e.key==='Enter'){clearTimeout(qLiveTimer);doSearch(0);}});
-    }
+    const q=document.getElementById('q');
+    q.value=searchSession.getItem('ff_dash_q')||q.value;
+    cancelLiveSearch=bindLiveSearch(q,document.getElementById('qClear'),()=>{
+        ++searchReqId;
+        activeSearch?.abort();activeSearch=null;
+        nextPagePrefetch?.controller?.abort();nextPagePrefetch=null;
+        document.getElementById('pageBox').style.display='none';
+        document.getElementById('results').setAttribute('aria-busy','false');
+        document.getElementById('qWrap')?.classList.remove('loading');
+    },()=>doSearch(0,true));
     MediaView.subscribe(function(value){
         var mode=value==='text'?'none':'tg';if(mode===pMode)return;
         pMode=mode;
         syncDashboardMode();
         repaintMediaRows('results');
     });
-    var savedQ=searchSession.getItem('ff_dash_q');
-    if(savedQ && q){q.value=savedQ;syncQClear();doSearch(0);}else{syncQClear();doSearch(0,true);}
+    doSearch(0,true);
 });
 """)
 
