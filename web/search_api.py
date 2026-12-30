@@ -16,7 +16,8 @@ import urllib.parse
 from collections import OrderedDict, Counter, defaultdict, deque
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
-from functools import wraps
+from functools import cache, wraps
+from pathlib import Path
 from lru import LRU
 from aiohttp import web
 from media_queue import background_send
@@ -1674,6 +1675,10 @@ async def actor_search_page(actor_id, search_query, final_tags, col, offset, lim
     return await _cursor_search_page(context, col, offset, limit, mode, gf, initial_groups, raw_fetch)
 
 
+async def _read_file_page(collection, query, fields, order, skip, take):
+    return await collection.find(query, fields).sort(order).skip(skip).limit(take).to_list(length=take)
+
+
 async def _ordered_file_page(q, col, offset, limit, plans=None, *, actor_filter=None):
     if col == 'all':
         sources = ('master',) if FILE_COLLECTIONS.get('master') is not None else ('primary', 'cloud', 'archive')
@@ -1717,10 +1722,8 @@ async def _ordered_file_page(q, col, offset, limit, plans=None, *, actor_filter=
         take = target - len(result)
         projection = FILE_PROJECTION_SCORED if text_search else FILE_PROJECTION
         order = [('score', {'$meta': 'textScore'}), ('_id', -1)] if text_search else [('_id', -1)]
-        async def read_page(flt, fields, sort):
-            return await collection.find(flt, fields).sort(sort).skip(skip).limit(take).to_list(length=take)
         try:
-            docs = await read_page(query, projection, order)
+            docs = await _read_file_page(collection, query, projection, order, skip, take)
         except Exception as exc:
             if not text_search:
                 raise
@@ -1735,7 +1738,7 @@ async def _ordered_file_page(q, col, offset, limit, plans=None, *, actor_filter=
             plans[source] = query, text_search
             if query is None:
                 continue
-            docs = await read_page(query, FILE_PROJECTION, [('_id', -1)])
+            docs = await _read_file_page(collection, query, FILE_PROJECTION, [('_id', -1)], skip, take)
         if docs:
             for doc in docs:
                 if actor_filter is not None:
@@ -3864,17 +3867,22 @@ async def api_flush_cache(req):
         return web.json_response({"error": str(e)}, status=500, dumps=fast_json)
 
 
-@search_routes.get("/miniapp")
-async def miniapp_page(req):
-    base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    html_path = os.path.join(base_dir, "web", "miniapp.html")
-    if not os.path.exists(html_path):
-        return web.Response(text="miniapp.html page template not found.", status=404)
-    with open(html_path, "r", encoding="utf-8") as f:
-        html_src = f.read()
+@cache
+def _miniapp_template():
+    # Only static markup is shared. Telegram initialization happens in the browser.
+    html_src = Path(__file__).with_name("miniapp.html").read_text(encoding="utf-8")
     html_src = (html_src.replace("__DEFAULT_MEDIA_MODE__", DEFAULT_MEDIA_MODE).replace("__MEDIA_CARD_JS__", MEDIA_CARD_JS)
                 .replace("__BRAND_CSS__", BRAND_CSS).replace("__BRAND_MARKUP__", BRAND_MARKUP)
                 .replace("__FAVICON_LINKS__", FAVICON_LINKS)
                 .replace("__THEME_TOKENS__", THEME_TOKENS).replace("__MINI_SKIN__", MINI_SKIN)
                 .replace("__PLAYLIST_PICKER__", PLAYLIST_PICKER).replace("__PLAYER_UI__", PLAYER_UI))
-    return web.Response(text=html_src, content_type="text/html", charset="utf-8")
+    return html_src.encode("utf-8")
+
+
+@search_routes.get("/miniapp")
+async def miniapp_page(req):
+    try:
+        body = await asyncio.to_thread(_miniapp_template)
+    except FileNotFoundError:
+        return web.Response(text="miniapp.html page template not found.", status=404)
+    return web.Response(body=body, content_type="text/html", charset="utf-8")

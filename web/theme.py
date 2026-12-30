@@ -184,8 +184,8 @@ WEB_SKIN = r'''
 .theme-btn:hover{border-color:var(--muted)}
 .search-box{background:linear-gradient(145deg,var(--surface-wash),transparent 70%),var(--card);box-shadow:var(--surface-shadow)}
 .search-input:focus,.login-card input:focus,.em-input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--focus-ring)}
-.search-btn,.s-btn,.submit-btn,.em-save-btn{transition:background .18s,box-shadow .18s}
-.search-btn:hover,.s-btn:hover,.submit-btn:hover,.em-save-btn:hover{box-shadow:0 5px 18px rgba(229,9,20,.25)}
+.search-btn,.submit-btn,.em-save-btn{transition:background .18s,box-shadow .18s}
+.search-btn:hover,.submit-btn:hover,.em-save-btn:hover{box-shadow:0 5px 18px rgba(229,9,20,.25)}
 .scard,.big-stat,.file-card,.act-card{box-shadow:var(--surface-shadow)}
 .file-card:hover,.act-card:hover{box-shadow:0 16px 34px rgba(0,0,0,.35)}
 .login-bg{background:radial-gradient(ellipse at 75% 15%,rgba(229,9,20,.18),transparent 38%),linear-gradient(145deg,#090909 0%,#1b1b1b 52%,#090909 100%);background-attachment:fixed}

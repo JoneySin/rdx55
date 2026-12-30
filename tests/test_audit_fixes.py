@@ -21,6 +21,26 @@ from utils import temp
 from web import login_routes, post_routes, profile_routes
 
 
+class LoginStatsTests(unittest.IsolatedAsyncioTestCase):
+    async def test_login_day_uses_local_midnight_not_session_lifetime(self):
+        from datetime import datetime, timedelta, timezone
+        from database.users_chats_db import Database
+
+        now = datetime(2026, 1, 2, 1, tzinfo=timezone(timedelta(hours=5, minutes=30)))
+        midnight = now.replace(hour=0)
+        store = AsyncMongoMockClient().test
+        await store.web_users.insert_many([
+            {"tg_id": 1, "last_login": midnight - timedelta(seconds=1)},
+            {"tg_id": 2, "last_login": midnight},
+            {"tg_id": 3, "last_login": now},
+            {"tg_id": 4},
+        ])
+        with patch("database.users_chats_db.get_local_now", return_value=now), patch.dict(
+            temp.USER_SESSIONS, {"old": {"tg_id": 1, "expiry": time.time() + 3600}}, clear=True
+        ):
+            self.assertEqual(await Database.get_today_logged_in_users_count(SimpleNamespace(db=store)), 2)
+
+
 class WebEscapingTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         app = web.Application()
@@ -439,7 +459,7 @@ class IndexQueueTests(unittest.IsolatedAsyncioTestCase):
     async def test_collection_buttons_ack_and_show_cancel_before_telegram_wait(self):
         for collection in ('primary', 'cloud', 'archive'):
             entered, release = asyncio.Event(), asyncio.Event()
-            async def iterate(*_args):
+            async def iterate(*_args, entered=entered, release=release):
                 entered.set()
                 await release.wait()  # Simulate a Telegram GetMessages FloodWait.
                 yield SimpleNamespace(empty=True, media=None)

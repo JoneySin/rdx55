@@ -462,6 +462,20 @@ class GroupingUnitTests(unittest.TestCase):
         self.assertEqual(api.group_results(rows, manual)[0]["duration"], "")
 
 
+class MiniAppTemplateTests(unittest.IsolatedAsyncioTestCase):
+    async def test_missing_template_retries_then_reuses_static_bytes(self):
+        api._miniapp_template.cache_clear()
+        self.addCleanup(api._miniapp_template.cache_clear)
+        with patch.object(Path, 'read_text', side_effect=[FileNotFoundError(), '<html>✓</html>']) as read:
+            self.assertEqual((await api.miniapp_page(None)).status, 404)
+            first = await api.miniapp_page(None)
+            second = await api.miniapp_page(None)
+            self.assertEqual(first.text, '<html>✓</html>')
+            self.assertEqual(first.body, second.body)
+            self.assertIsNot(first, second)
+            self.assertEqual(read.call_count, 2)
+
+
 class GroupingIntegrationTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.mongo = AsyncMongoMockClient()

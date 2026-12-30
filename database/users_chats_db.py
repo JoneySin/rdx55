@@ -393,20 +393,15 @@ class Database:
 
     async def get_today_logged_in_users_count(self):
         try:
-            from utils import temp
-            ram_users = set()
-
-            now = time.time()
-            for session_data in temp.USER_SESSIONS.values():
-                if session_data.get("expiry", 0) > now:
-                    ram_users.add(session_data.get("tg_id"))
-
-            today_start = get_local_now().astimezone(timezone.utc) - timedelta(days=1)
-            db_cursor = self.db["web_users"].find({"last_login": {"$gte": today_start}}, {"tg_id": 1})
-            async for user in db_cursor:
-                ram_users.add(user.get("tg_id"))
-
-            return len(ram_users)
+            now = get_local_now()
+            midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+            # web_users has one document per Telegram ID. An active session
+            # can predate today and is not itself a login event.
+            return await self.db["web_users"].count_documents({
+                "last_login": {"$gte": midnight.astimezone(timezone.utc),
+                               "$lte": now.astimezone(timezone.utc)},
+                "tg_id": {"$ne": None},
+            })
         except Exception as e:
             logger.error(f"Error counting logged in users: {e}")
             return 0

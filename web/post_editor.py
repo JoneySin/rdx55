@@ -22,7 +22,7 @@ POST_EDITOR_CSS = r'''<style>
 .post-studio{max-width:970px;margin:auto;padding:30px 20px 65px}
 .post-studio-header{display:flex;align-items:flex-start;gap:16px;margin-bottom:22px}
 .post-cancel{display:inline-flex;align-items:center;color:var(--text);text-decoration:none;border:1px solid var(--border);background:var(--bg3);border-radius:9px;padding:10px 14px;font-size:13px;font-weight:700;white-space:nowrap}
-.post-kicker,.post-section-kicker{font-size:10px;letter-spacing:1.4px;text-transform:uppercase;color:var(--accent);font-weight:900}
+.post-kicker{font-size:10px;letter-spacing:1.4px;text-transform:uppercase;color:var(--accent);font-weight:900}
 .post-studio-header h1{font-size:26px;line-height:1.2;margin:5px 0}.post-studio-header p,.post-hint{font-size:12px;line-height:1.55;color:var(--muted)}
 .post-form-layout{display:grid;grid-template-columns:minmax(0,1fr) 250px;align-items:start;gap:16px}
 .post-section{background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:20px;margin-bottom:14px}

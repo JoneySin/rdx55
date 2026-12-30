@@ -288,6 +288,12 @@ async def _copy(source, database, name, replace, stop, status, stats):
             await database.drop_collection(stage)
 
 
+async def _collection_id(database, col):
+    cursor = await database.list_collections(filter={"name": col})
+    entries = await cursor.to_list(length=1)
+    return entries[0]["info"]["uuid"]
+
+
 @Client.on_message(filters.private & filters.user(ADMINS) & filters.text & ~filters.command(["check_db", "cancel"]))
 async def receive_new_url(bot, message):
     uid = message.from_user.id
@@ -339,11 +345,7 @@ async def receive_new_url(bot, message):
                 continue
             if choice == "replace" and name == src["db_name"]:
                 # Separate host aliases can still refer to the same collection.
-                async def collection_id(database):
-                    cursor = await database.list_collections(filter={"name": col})
-                    entries = await cursor.to_list(length=1)
-                    return entries[0]["info"]["uuid"]
-                if await collection_id(source) == await collection_id(dest):
+                if await _collection_id(source, col) == await _collection_id(dest, col):
                     return await status.edit("Stopped. Source and destination are the same collection.")
             await _copy(source[col], dest, col, choice == "replace", stop, status, stats)
         heading = ("Stopped" if stop.is_set() else "Finished with skipped collections"
