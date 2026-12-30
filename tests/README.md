@@ -401,6 +401,13 @@ repair on any copy keeps the ID out of the new-file run. Review these items
 in **Failed Files** and choose **Retry failed files**. Prior admin and repair results take
 precedence over the thumbnail rule.
 
+When the optional repair worker is installed, a visible thumbnail request for
+a newly indexed file can run the same checks in the background. A BIN message
+and downloaded image are reused. A direct index preview uses the original
+video reference for the probe. Prefetch alone does not start repairs. The
+queue holds at most 24 IDs and runs one repair at a time. Busy or deferred
+work stays eligible for the normal command. Failed records require retry.
+
 Repair writes v2 after reading valid dimensions from the video. The count
 **Resolution pending at start** covers unique file IDs in the selected run.
 The report separates new checks, previous checks and admin qualities among

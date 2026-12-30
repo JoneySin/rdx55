@@ -172,6 +172,37 @@ def _remember_upload(key, revision, image):
         thumb_cache[f"{key}:{revision}"] = bytes(image)
 
 
+_preview_repairs = {}
+_preview_worker = asyncio.Semaphore(1)
+
+
+def _schedule_preview_repair(col, fid, existing, msg, image, cache_key):
+    if not existing.get(library_db.RESOLUTION_POLICY_FIELD):
+        return False
+    if fid in _preview_repairs:
+        return True
+    if len(_preview_repairs) >= 24:
+        return False
+    try:
+        from plugins.temp.repair_library_TEMP import repair_web_preview
+    except ImportError:
+        return False
+
+    async def work():
+        try:
+            async with _preview_worker:
+                changed = await repair_web_preview(temp.BOT, col, fid, existing, msg, image)
+                if changed and not image:
+                    thumb_cache.pop(cache_key, None)
+        except Exception:
+            logger.warning("Background preview repair interrupted", exc_info=True)
+        finally:
+            _preview_repairs.pop(fid, None)
+
+    _preview_repairs[fid] = asyncio.create_task(work())
+    return True
+
+
 async def _get_or_fetch_thumb(fid, col_name="primary", is_retry=False, version="", *, saved_only=False):
     cache_key = f"{col_name}:{fid}" + (f":{version[:100]}" if version else "")
 
@@ -195,7 +226,7 @@ async def _get_or_fetch_thumb(fid, col_name="primary", is_retry=False, version="
             target_collection = FILE_COLLECTIONS[col_name]
             existing = await target_collection.find_one(
                 {"_id": fid},
-                {"thumb_url": 1, "thumb_revision": 1, "is_thumb_permanent": 1,
+                {library_db.RESOLUTION_POLICY_FIELD: 1, "thumb_url": 1, "thumb_revision": 1, "is_thumb_permanent": 1,
                  "thumb_source": 1, "thumb_admin_set": 1,
                  "duration": 1, "meta": 1, "file_ref": 1, "file_size": 1, "file_name": 1}
             )
@@ -203,6 +234,11 @@ async def _get_or_fetch_thumb(fid, col_name="primary", is_retry=False, version="
                 thumb_cache[cache_key] = "NO_THUMB"
                 return None
 
+            indexed_preview = (existing.get(library_db.RESOLUTION_POLICY_FIELD)
+                               and not existing.get("is_thumb_permanent")
+                               and not existing.get("thumb_admin_set") and existing.get("thumb_source") != "web")
+            if saved_only and indexed_preview:
+                return None  # Only an actual view should start repair.
             if existing and (existing.get("thumb_url") or "").startswith("TG_ID:"):
                 saved_thumb_id = existing["thumb_url"].replace("TG_ID:", "")
                 try:
@@ -211,6 +247,8 @@ async def _get_or_fetch_thumb(fid, col_name="primary", is_retry=False, version="
                     if file_data:
                         img_bytes = file_data.getvalue()
                         thumb_cache[cache_key] = img_bytes
+                        if indexed_preview:
+                            _schedule_preview_repair(target_collection, fid, existing, None, img_bytes, cache_key)
                         return img_bytes
                 except FloodWait:
                     return None
@@ -232,26 +270,27 @@ async def _get_or_fetch_thumb(fid, col_name="primary", is_retry=False, version="
                     msg = await background_send(
                         temp.BOT.send_cached_media, chat_id=BIN_CHANNEL, file_id=existing.get("file_ref") or fid
                     )
-                    thumb_id = None
-
                     await db.add_to_delete_queue(BIN_CHANNEL, msg.id, 5)
-                    await _schedule_thumb_backfill(target_collection, fid, existing, msg)
-
-                    if msg.video and msg.video.thumbs and len(msg.video.thumbs) > 0:
-                        thumb_id = msg.video.thumbs[0].file_id
-                    elif msg.document and msg.document.thumbs and len(msg.document.thumbs) > 0:
-                        thumb_id = msg.document.thumbs[0].file_id
-
+                    media = msg_media(msg) or getattr(msg, "video", None) or getattr(msg, "document", None)
+                    thumbs = getattr(media, "thumbs", None) or []
+                    thumb_id = library_db.best_thumbnail_id(media) or (thumbs[0].file_id if thumbs else None)
+                    img_bytes = None
                     if thumb_id:
-                        file_data = await temp.BOT.download_media(thumb_id, in_memory=True)
-                        if file_data:
-                            img_bytes = file_data.getvalue()
-                            thumb_cache[cache_key] = img_bytes
+                        try:
+                            file_data = await temp.BOT.download_media(thumb_id, in_memory=True)
+                            if file_data:
+                                with file_data:
+                                    img_bytes = file_data.getvalue()
+                        except FloodWait:
+                            raise
+                        except Exception:
+                            logger.debug("Preview download failed, trying video fallback", exc_info=True)
+                    if not _schedule_preview_repair(target_collection, fid, existing, msg, img_bytes, cache_key):
+                        await _schedule_thumb_backfill(target_collection, fid, existing, msg)
+                        if img_bytes:
                             await _queue_backup(target_collection, col_name, fid, existing, thumb_id, img_bytes)
-                            return img_bytes
-                    else:
-                        thumb_cache[cache_key] = "NO_THUMB"
-                        return None
+                    thumb_cache[cache_key] = img_bytes or "NO_THUMB"
+                    return img_bytes or None
 
                 except FloodWait as exc:
                     logger.info("Thumbnail deferred for Telegram cooldown (%ss)", exc.value)

@@ -6,11 +6,13 @@ import re
 import secrets
 import time
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 
 from pyrogram import Client, filters
 from pyrogram.errors import BadRequest, FloodWait, MessageNotModified
 from pymongo.errors import AutoReconnect, CursorNotFound
 from keyboards import ui_button, ui_keyboard
+from media_queue import background_send
 
 from database.ia_filterdb import (
     FILE_COLLECTIONS, META_SCHEMA_VERSION, RESOLUTION_FAILURE_FIELD, UNVERIFIED_RESOLUTION, resolution_status,
@@ -293,7 +295,7 @@ async def _thumbnail_bytes(client, doc, media, fid, samples):
     return None
 
 
-async def _repair_file(client, collection, doc, run, pending):
+async def _repair_file(client, collection, doc, run, pending, *, web_input=None):
     need_meta, need_thumb = _needs_meta(doc), _needs_thumb(doc)
     need_resolution = _needs_resolution(doc)
     status = resolution_status(doc)
@@ -336,8 +338,22 @@ async def _repair_file(client, collection, doc, run, pending):
         msg = None
         stage = "Telegram fetch"
         try:
-            msg = await client.send_cached_media(chat_id=BIN_CHANNEL, file_id=fid)
-            media = msg_media(msg)
+            preview = None
+            if web_input is None:
+                msg = await client.send_cached_media(chat_id=BIN_CHANNEL, file_id=fid)
+                media = msg_media(msg)
+            else:
+                # The web route owns cleanup of the borrowed BIN message.
+                borrowed, preview = web_input
+                if borrowed is not None:
+                    media = msg_media(borrowed)
+                else:
+                    # Indexed preview: read video bytes using the original file
+                    # reference. Never infer verified dimensions from the image.
+                    meta = doc.get("meta") or {}
+                    media = SimpleNamespace(file_id=fid, file_size=doc.get("file_size"),
+                                            file_name=doc.get("file_name"), mime_type=meta.get("mime"),
+                                            width=meta.get("w"), height=meta.get("h"))
             if not media:
                 return _error(stage, "The cached Telegram message contains no media.")
             if need_meta or need_resolution:
@@ -376,7 +392,8 @@ async def _repair_file(client, collection, doc, run, pending):
                 else:
                     marker = {"resolution_probe_v": RESOLUTION_PROBE_VERSION} if probe_needed else None
                     saved = await apply_media_meta_update(
-                        collection, doc["_id"], media, current_type=doc.get("file_type") or "",
+                        collection, doc["_id"], media,
+                        current_type=None if web_input and web_input[0] is None else doc.get("file_type") or "",
                         probed=probed or None, extra_meta=marker,
                         clear_resolution_failure=probe_needed, repair=True)
                     if saved is not None:
@@ -393,7 +410,7 @@ async def _repair_file(client, collection, doc, run, pending):
                 if run.thumbnail_error:
                     return run.thumbnail_error
                 stage = "Thumbnail"
-                data = await _thumbnail_bytes(client, doc, media, fid, samples)
+                data = preview or await _thumbnail_bytes(client, doc, media, fid, samples)
                 if not data:
                     run.count("no_thumb")
                     if (_is_video(doc) or should_probe_media(media, doc.get("file_name"))
@@ -405,7 +422,7 @@ async def _repair_file(client, collection, doc, run, pending):
                     stage = "Thumbnail upload"
                     with io.BytesIO(data) as buffer:
                         buffer.name = "thumbnail.jpg"
-                        uploaded = await client.send_photo(chat_id=MEDIA_STORAGE_CHANNEL, photo=buffer)
+                        uploaded = await background_send(client.send_photo, chat_id=MEDIA_STORAGE_CHANNEL, photo=buffer)
                     fields = stored_thumbnail_fields(uploaded)
                     if not fields:
                         return _error(stage, "Thumbnail upload returned no file ID")
@@ -472,7 +489,7 @@ async def _read_repair_page(collection, phase_query, run, *, last_id=None, has_l
             return []
 
 
-async def _process_record(client, run, collection, fid, phase_query, pending):
+async def _process_record(client, run, collection, fid, phase_query, pending, *, web_input=None):
     # Read the pre-claim state so the running token cannot be mistaken for
     # an earlier failure. A crash still leaves the claim saved for retry.
     claimed = await collection.find_one_and_update(
@@ -482,7 +499,7 @@ async def _process_record(client, run, collection, fid, phase_query, pending):
     if claimed is None:
         return False
     run.begin_file(fid)
-    error = await _repair_file(client, collection, claimed, run, pending)
+    error = await _repair_file(client, collection, claimed, run, pending, web_input=web_input)
     # Probe failures have a separate flag shared with the file editor.
     # Other failures retain the retry marker until a successful retry.
     if error:
@@ -494,6 +511,27 @@ async def _process_record(client, run, collection, fid, phase_query, pending):
         update = {"$unset": {RETRY_FIELD: "", ERROR_FIELD: ""}}
     await collection.update_one({"_id": fid, RETRY_FIELD: run.claim}, update)
     return True
+
+
+async def repair_web_preview(client, collection, fid, existing, message, preview):
+    """Reuse an actual web fetch without a library scan or another BIN send."""
+    if message is None and not existing.get("file_ref"):
+        return False
+    run = RepairRun()
+    if not library_maintenance.try_begin_repair(run.claim):
+        return False
+    try:
+        if any(await asyncio.gather(*(
+                col.find_one({"_id": fid, **FAILED_QUERY}, {"_id": 1})
+                for col in FILE_COLLECTIONS.values() if col is not collection))):
+            return False
+        guard = {RESOLUTION_POLICY_FIELD: 1, "file_ref": existing.get("file_ref"),
+                 "thumb_url": existing.get("thumb_url"), REVIEWED_FIELD: {"$ne": True}}
+        return await _process_record(client, run, collection, fid,
+                                     {"$and": [_scope_query("new"), guard]}, [],
+                                     web_input=(message, preview))
+    finally:
+        library_maintenance.end_repair()
 
 
 async def retry_file(client, fid, copies):

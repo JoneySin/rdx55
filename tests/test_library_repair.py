@@ -318,6 +318,82 @@ class RepairTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((run.pending_resolution, run.admin_verified, run.already_verified, run.thumbs), (0, 1, 1, 2))
         self.assertEqual((await self.source.find_one({"_id": "checked"}))["meta"]["h"], 1080)
 
+    async def test_web_bin_message_supplies_preview_and_repair_once(self):
+        from web import search_api as api
+        self.media.mime_type = "video/mp4"
+        self.media.duration = 75
+        self.bot.send_cached_media.return_value.document = None
+        for col in self.cols.values():
+            await col.insert_one({**self.item, "thumb_url": ""})
+        release = asyncio.Event()
+
+        async def probe(*args, **kwargs):
+            await release.wait()
+            return {"w": 1280, "h": 720, "duration": 76}
+
+        api.thumb_cache.clear()
+        with patch.object(api, "FILE_COLLECTIONS", self.cols), patch.object(temp, "BOT", self.bot, create=True), \
+             patch.object(api.db, "add_to_delete_queue", AsyncMock()) as cleanup, \
+             patch.object(worker, "probe_telegram_file", AsyncMock(side_effect=probe)) as read:
+            try:
+                image = await asyncio.wait_for(api._get_or_fetch_thumb("video"), 2)
+                self.assertEqual(image, b"telegram image")
+                self.assertIn("video", api._preview_repairs)
+            finally:
+                release.set()
+                await asyncio.gather(*api._preview_repairs.values())
+            cleanup.assert_awaited_once()
+            read.assert_awaited_once()
+        self.bot.send_cached_media.assert_awaited_once()
+        self.bot.download_media.assert_awaited_once()
+        self.bot.send_photo.assert_awaited_once()
+        self.bot.delete_messages.assert_not_awaited()
+        for col in self.cols.values():
+            saved = await col.find_one({})
+            self.assertEqual(db.resolution_status(saved), "repair")
+            self.assertEqual(saved["duration"], 76)
+            self.assertTrue(saved["is_thumb_permanent"])
+        self.assertEqual((await self.run_scope("new")).total, 0)
+        api.thumb_cache.clear()
+
+    async def test_web_missing_preview_falls_back_to_frame_and_clears_negative_cache(self):
+        from web import search_api as api
+        self.media.thumbs = []
+        await self.source.insert_one(self.item)
+        api.thumb_cache.clear()
+        with patch.object(api, "FILE_COLLECTIONS", self.cols), patch.object(temp, "BOT", self.bot, create=True), \
+             patch.object(api.db, "add_to_delete_queue", AsyncMock()), \
+             patch.object(worker, "probe_telegram_file", AsyncMock(return_value={"w": 1280, "h": 720})), \
+             patch.object(worker, "video_thumbnail", AsyncMock(return_value=b"jpeg")) as frame:
+            self.assertIsNone(await api._get_or_fetch_thumb("video", version="0"))
+            await asyncio.gather(*api._preview_repairs.values())
+            frame.assert_awaited_once()
+            self.assertNotIn("primary:video:0", api.thumb_cache)
+            self.assertEqual(await api._get_or_fetch_thumb("video", version="0"), b"telegram image")
+        self.bot.send_cached_media.assert_awaited_once()
+        self.bot.send_photo.assert_awaited_once()
+        api.thumb_cache.clear()
+
+    async def test_direct_preview_needs_no_bin_and_failed_probe_stays_failed(self):
+        from web import search_api as api
+        await self.source.insert_one({**self.item, "thumb_url": "TG_ID:cached"})
+        api.thumb_cache.clear()
+        with patch.object(api, "FILE_COLLECTIONS", self.cols), patch.object(temp, "BOT", self.bot, create=True), \
+             patch.object(worker, "probe_telegram_file", AsyncMock(return_value={})) as read:
+            await api._get_or_fetch_thumb("video", saved_only=True)
+            read.assert_not_awaited()
+            self.assertFalse(api._preview_repairs)
+            self.assertEqual(await api._get_or_fetch_thumb("video"), b"telegram image")
+            await asyncio.gather(*api._preview_repairs.values())
+            read.assert_awaited_once()
+            self.assertEqual(read.await_args.args[1], "private-ref")
+        self.bot.send_cached_media.assert_not_awaited()
+        saved = await self.source.find_one({})
+        self.assertEqual(db.resolution_status(saved), "failed")
+        self.assertTrue(saved["is_thumb_permanent"])
+        self.assertEqual((await self.run_scope("new")).total, 0)
+        api.thumb_cache.clear()
+
     async def test_admin_menu_does_not_start_work_until_one_valid_choice(self):
         msg = NS(id=5, chat=NS(id=7), edit=AsyncMock())
         command = NS(from_user=NS(id=1), reply=AsyncMock(return_value=msg))
