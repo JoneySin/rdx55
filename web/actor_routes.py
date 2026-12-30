@@ -5,7 +5,7 @@ from bson.objectid import ObjectId
 from utils import temp
 from info import MAX_WEB_RESULTS, MEDIA_STORAGE_CHANNEL
 from database.ia_filterdb import actors, delete_actor_profile, delete_gallery_image_by_index
-from web.web_assets import flash_message, build_page, get_auth, fast_json, DIRECTORY_FILTER_CSS, DEFAULT_CATALOG_MODE, DEFAULT_MEDIA_MODE, render_category_picker
+from web.web_assets import flash_message, build_page, get_auth, fast_json, DIRECTORY_FILTER_CSS, DEFAULT_MEDIA_MODE, render_category_picker
 from web.search_api import catalog_image, actor_search_page, _invalidate_search_caches, _GroupCursorLimitError, _GroupCursorStorageError
 from web.dashboard_routes import SEARCH_PANEL_CSS, GROUP_CARD_CSS, GROUP_ENGINE_JS
 from web.catalog_cards import render_catalog_card
@@ -26,14 +26,8 @@ async def actors_directory_page(req):
     categories = [('all', 'All'), ('actor', '🎭 Actor'), ('app', '📱 App'), ('website', '🌐 Website')]
     search_ui = catalog_controls('dir', categories, 'Search...', admin_btn)
 
-    # Inert templates keep the unselected layout and its images out of the live grid.
-    templates = ''.join(
-        f'<template id="dir_initial_{mode}">'
-        + ''.join(render_catalog_card(actor, 'actor', mode) for actor in all_actors)
-        + '</template>'
-        for mode in ('poster', 'text')
-    )
-    initial_grid = f'<div id="dir_grid_container" class="dir-grid"></div>{templates}'
+    cards = ''.join(render_catalog_card(actor, 'actor') for actor in all_actors)
+    initial_grid = f'<div id="dir_grid_container" class="dir-grid"></div><template id="dirInitial">{cards}</template>'
 
     js_logic = catalog_navigation('dir', has_next_init)
 
@@ -48,7 +42,6 @@ async def api_directory_search(req):
 
     q = req.query.get("q", "").strip()
     cat = req.query.get("cat", "all")
-    mode = req.query.get("mode", DEFAULT_CATALOG_MODE)
     offset = req.query.get("offset", 0)
 
     query = {}
@@ -65,12 +58,9 @@ async def api_directory_search(req):
     if not docs:
         return web.json_response({"html": '<div style="grid-column:1/-1; color:var(--muted); text-align:center; padding:60px 20px;">📇 No profiles matching your filters found.</div>', "has_next": False}, dumps=fast_json)
 
-    html_out = ''.join(render_catalog_card(a, 'actor', mode) for a in docs)
+    html_out = ''.join(render_catalog_card(a, 'actor') for a in docs)
 
     payload = {"html": html_out, "has_next": has_next}
-    if req.query.get("views") == "both":
-        other = "poster" if mode == "text" else "text"
-        payload.update(mode=mode, alternate=''.join(render_catalog_card(a, 'actor', other) for a in docs))
     return web.json_response(payload, dumps=fast_json)
 
 

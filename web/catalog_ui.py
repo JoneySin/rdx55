@@ -49,7 +49,7 @@ function initCatalog(prefix,limit,hasNext,defaultMode){
     const storageKey='ff_'+prefix+'_', stored=key=>searchSession.getItem(storageKey+key);
     const all=profiles?'all':'All';
     const categories=new Map([...el('cat_menu').children].map(item=>[item.dataset.val,item.textContent]));
-    let category=all, mode=MediaView.get(defaultMode), offset=0, views=null, shown=null;
+    let category=all, mode=MediaView.get(defaultMode), offset=0, cards=null, shown=null;
     if(stored('state')){
         input.value=stored('q')||'';
         const saved=Number(stored('off'));
@@ -72,9 +72,15 @@ function initCatalog(prefix,limit,hasNext,defaultMode){
     }
     function display(switching=false){
         el(viewKey+'_lbl').textContent=mode==='text'?'📄 Text':'🖼️ Poster';
-        if(!views)return;
+        if(!cards)return;
         grid.classList.toggle('grid-text-mode',mode==='text');
-        if(profiles||!switching)grid.replaceChildren(...views[mode]);
+        if(!switching)grid.replaceChildren(...cards);
+        if(mode==='poster'){
+            for(const img of grid.querySelectorAll('.act-poster[data-src]')){
+                if(img.dataset.src)img.src=img.dataset.src;
+                delete img.dataset.src;
+            }
+        }
         animateLibrary(grid,null,switching);
     }
     function cancel(){
@@ -97,8 +103,7 @@ function initCatalog(prefix,limit,hasNext,defaultMode){
         el('pBtn').disabled=el('nBtn').disabled=true;
         const spinner=setTimeout(()=>{if(catalogController===request)row.classList.add('loading');},150);
         const params=new URLSearchParams({q,offset:start});
-        if(profiles){params.set('cat',category);params.set('views','both');params.set('mode',mode);}
-        else params.set('category',category);
+        params.set(profiles?'cat':'category',category);
         try{
             const path=profiles?'/api/directory/search':'/api/posts/search';
             const response=await fetch(path+'?'+params,{signal:request.signal});
@@ -106,9 +111,7 @@ function initCatalog(prefix,limit,hasNext,defaultMode){
             const data=await response.json();
             if(catalogController!==request)return;
             if(typeof data.html!=='string')throw Error('Invalid results');
-            const cards=nodes(data.html);
-            views={text:cards,poster:cards};
-            if(data.alternate)views[data.mode==='text'?'poster':'text']=nodes(data.alternate);
+            cards=nodes(data.html);
             display();
             // Only commit the page and restore state after a successful response.
             shown=key;offset=start;hasNext=!!data.has_next;
@@ -116,7 +119,7 @@ function initCatalog(prefix,limit,hasNext,defaultMode){
                 searchSession.setItem(storageKey+field,value);
         }catch(error){
             if(catalogController!==request)return;
-            shown=views=null;
+            shown=cards=null;
             stopLibraryAnimation(grid);
             const message=document.createElement('div');
             message.className='empty';message.role='alert';
@@ -171,16 +174,14 @@ function initCatalog(prefix,limit,hasNext,defaultMode){
     }
     MediaView.subscribe(value=>{if(value!==mode){mode=value;display(true);}});
     el('cat_lbl').textContent=categories.get(category);
-    const initial=profiles?['dir_initial_text','dir_initial_poster']:['postInitial'];
-    const templates=initial.map(id=>document.getElementById(id));
+    const initial=document.getElementById(prefix+'Initial');
     if(input.value.trim()||category!==all||offset){display();search(offset);}
     else{
-        const cards=templates.map(t=>Array.from(t.content.children));
-        views={text:cards[0],poster:cards[1]||cards[0]};
-        if(!cards[0].length)views.text=views.poster=nodes('<div class="empty">📇 No profiles found.</div>');
+        cards=Array.from(initial.content.children);
+        if(!cards.length)cards=nodes('<div class="empty">📇 No profiles found.</div>');
         shown=requestKey('',0);
         display();updatePages();
     }
-    templates.forEach(t=>t.remove());
+    initial.remove();
 }
 """

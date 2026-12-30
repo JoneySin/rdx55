@@ -14,43 +14,23 @@ from web.catalog_cards import render_catalog_card
 class CatalogCardTests(unittest.TestCase):
     def test_profile_text_and_poster_escape_values(self):
         item = {'_id': 'one', 'name': '<Profile>', 'category': '<actor>', 'created_at': 1}
-        for mode in ('text', 'poster'):
-            card = render_catalog_card(item, 'actor', mode)
-            self.assertIn('&lt;Profile&gt;', card)
-            self.assertIn('&lt;actor&gt;', card.lower())
-            self.assertNotIn('<Profile>', card)
-            self.assertIn('class="act-name"', card)
-            self.assertIn('openCatalogCard(', card)
-            self.assertNotIn('prefetchCatalogUrl(', card)
-        self.assertIn('act-text-card', render_catalog_card(item, 'actor', 'text'))
-        self.assertIn('act-poster', render_catalog_card(item, 'actor', 'poster'))
+        card = render_catalog_card(item, 'actor')
+        self.assertIn('&lt;Profile&gt;', card)
+        self.assertIn('&lt;actor&gt;', card.lower())
+        self.assertNotIn('<Profile>', card)
+        self.assertIn('openCatalogCard(', card)
+        self.assertNotIn('prefetchCatalogUrl(', card)
 
-    def test_poster_titles_are_on_the_image_without_dark_overlay(self):
-        from web.web_assets import DIRECTORY_CSS
+    def test_modes_share_one_animated_card_and_caption(self):
         for kind, item in (('actor', {'name': 'Profile'}), ('post', {'title': 'Post'})):
-            card = render_catalog_card(item, kind, 'poster')
-            poster, body = card.split('<div class="card-body">', 1)
-            self.assertIn(f'class="catalog-poster-title" data-kind="{kind}"', poster)
-            self.assertIn('class="act-name"', poster)
-            self.assertNotIn('linear-gradient', poster)
-            self.assertNotIn('backdrop-filter', poster)
-            self.assertIn('class="act-name"', body)  # post text mode
-        title_css = DIRECTORY_CSS.split('.catalog-poster-title {', 1)[1].split('}', 1)[0]
-        self.assertNotIn('background', title_css)
-        self.assertNotIn('filter', title_css)
-        self.assertIn('.card-body { display: none; }', DIRECTORY_CSS)
-        self.assertIn('.grid-text-mode .card-body { display: block', DIRECTORY_CSS)
-
-    def test_only_actor_poster_names_have_black_outline(self):
-        from web.web_assets import DIRECTORY_CSS
-        selector = '.catalog-poster-title[data-kind="actor"] .act-name {'
-        rule = DIRECTORY_CSS.split(selector, 1)[1].split('}', 1)[0]
-        self.assertIn('-webkit-text-stroke:1px #000', rule)
-        self.assertIn('paint-order:stroke fill', rule)
-        self.assertIn('text-shadow:', rule)  # readable fallback for older browsers
-        self.assertNotIn('background', rule)
-        self.assertNotIn('filter', rule)
-        self.assertNotIn('-webkit-text-stroke', DIRECTORY_CSS.split('.catalog-poster-title .act-name {', 1)[1].split('}', 1)[0])
+            card = render_catalog_card(item, kind)
+            poster, body = card.split('<div class="card-body">')
+            self.assertIn('class="act-card card-enter"', poster)
+            self.assertIn('data-src=', poster)
+            self.assertNotIn('<img src=', poster)
+            self.assertNotIn('act-name', poster)
+            self.assertIn('class="act-name"', body)
+            self.assertIn('class="catalog-category"', body)
 
     def test_actor_name_glow_css_and_gzip_helper(self):
         from web import web_assets

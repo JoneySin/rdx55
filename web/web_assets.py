@@ -98,9 +98,7 @@ DIRECTORY_FILTER_CSS = """<style>
 DIRECTORY_CSS = """
 
     <style>
-        .dir-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
-        @media(min-width: 768px) { .dir-grid { grid-template-columns: repeat(5, 1fr); gap: 20px; } }
-
+        .dir-grid { display:grid; }
         .s-row-1 { display: flex; gap: 10px; margin-bottom: 12px; position: relative; }
         .s-input { flex: 1; background:var(--bg3); border:1px solid var(--border); padding:12px 16px; color:var(--text); border-radius:8px; outline:none; font-family:inherit; font-weight:600; font-size:14px; transition:0.2s; }
         .s-input:focus { border-color:var(--accent); }
@@ -122,26 +120,14 @@ DIRECTORY_CSS = """
         .pg-info { color:var(--text); font-weight:800; font-size:14px; background:var(--bg3); padding:6px 14px; border-radius:6px; border:1px solid var(--border); }
 
         
-        .catalog-poster-title { position:absolute; bottom:0; left:0; right:0; z-index:2; padding:10px 12px 12px; text-align:center; pointer-events:none; }
-        .catalog-poster-title .act-name { font-size:14.5px; font-weight:900; color:#fff; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; letter-spacing:.5px; text-shadow:0 1px 3px #000,0 0 5px #000; }
-        .catalog-poster-title[data-kind="actor"] .act-name { -webkit-text-stroke:1px #000; paint-order:stroke fill; text-shadow:-1px -1px 0 #000,1px -1px 0 #000,-1px 1px 0 #000,1px 1px 0 #000,0 1px 3px #000; }
-        .card-body { display: none; }
-        .dir-grid.grid-text-mode {
-            --columns:1;
-            grid-template-columns:repeat(var(--columns),minmax(0,1fr));
-            gap:12px;
-        }
-        #dir_grid_container.grid-text-mode { --columns:2; }
-        @media(min-width:960px) {
-            .dir-grid.grid-text-mode { --columns:4; }
-            #dir_grid_container.grid-text-mode { --columns:5; }
-        }
         .dir-grid .empty { grid-column:1/-1; }
-        .grid-text-mode .act-text-card { flex-direction:column; align-items:flex-start; gap:8px; min-width:0; }
-        .grid-text-mode .act-text-card .act-name { overflow-wrap:anywhere; }
+        .dir-grid .act-card { min-width:0; }
+        .dir-grid .poster-wrap { position:relative; aspect-ratio:20/27; background:var(--bg3); overflow:hidden; }
+        #post_grid_container .poster-wrap { aspect-ratio:16/9; }
+        .dir-grid .card-body { padding:14px; text-align:left; overflow-wrap:anywhere; }
+        .dir-grid .act-name { font-size:14px; font-weight:800; color:var(--text); }
+        .dir-grid .catalog-category { display:inline-block; margin-top:7px; padding:4px 8px; border-radius:6px; background:var(--bg3); font-size:11px; font-weight:700; color:var(--muted); }
         .grid-text-mode .poster-wrap { display: none !important; }
-        .grid-text-mode .act-card { display:flex; align-items:center; padding:5px; background:var(--card); }
-        .grid-text-mode .card-body { display: block !important; text-align:left !important; padding:10px 15px !important; flex:1; }
     </style>
 """
 
@@ -285,9 +271,8 @@ CSS = """
 
 .act-poster{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:transform .4s cubic-bezier(.4,0,.2,1)}
 .act-card:hover .act-poster{transform:scale(1.1)}
-.act-text-card:active{transform:scale(0.98);transition:transform .06s}
-.act-card:active,.act-card.is-opening,.act-text-card:active,.act-text-card.is-opening{border-color:var(--accent)!important;box-shadow:0 0 0 2px rgba(229,9,20,.4),0 0 20px rgba(229,9,20,.45)!important}
-.act-card:active .act-name,.act-card.is-opening .act-name,.act-text-card:active .act-name,.act-text-card.is-opening .act-name{color:var(--accent)!important;text-shadow:0 0 12px rgba(229,9,20,.75)}
+.act-card:active,.act-card.is-opening{border-color:var(--accent)!important;box-shadow:0 0 0 2px rgba(229,9,20,.4),0 0 20px rgba(229,9,20,.45)!important}
+.act-card:active .act-name,.act-card.is-opening .act-name{color:var(--accent)!important;text-shadow:0 0 12px rgba(229,9,20,.75)}
 .back-pill-btn{display:inline-flex;align-items:center;gap:7px;background:var(--bg3);color:var(--text);border:1.5px solid var(--border);border-radius:10px;padding:9px 16px;font-size:13px;font-weight:800;font-family:inherit;text-decoration:none;cursor:pointer;white-space:nowrap;transition:border-color .15s,color .15s,background .15s,box-shadow .15s}
 .back-pill-btn:hover{border-color:var(--accent);color:var(--accent);background:rgba(229,9,20,.08);box-shadow:0 0 14px rgba(229,9,20,.28)}
 .back-pill-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -1182,7 +1167,7 @@ function openBackNav(el,ev){
 }
 window.addEventListener('pageshow',function(){
     resetCatalogZoom();
-    document.querySelectorAll('.act-card.is-opening,.act-text-card.is-opening').forEach(function(c){
+    document.querySelectorAll('.act-card.is-opening').forEach(function(c){
         c.classList.remove('is-opening');delete c.dataset.opening;
     });
     document.querySelectorAll('.back-pill-btn.is-backing').forEach(function(b){

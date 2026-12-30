@@ -2,13 +2,14 @@
 
 DESKTOP_CSS = r'''
 .desk-nav{display:none}
+#results,.dir-grid{--library-columns:1}
+#dir_grid_container{--library-columns:2}
 #results{
-  --library-columns:1;
   --subtle:color-mix(in srgb,var(--text) 9%,transparent);
   --rose:#ff5367;--iris:#b69bff;--sky:#7eb6ff;
 }
 .light #results{--rose:#c3193d;--iris:#7346c4;--sky:#2564b5}
-#results.res-grid,#results .grp-card.open>.grp-variants{
+.dir-grid,#results.res-grid,#results .grp-card.open>.grp-variants{
   grid-template-columns:repeat(var(--library-columns),minmax(0,1fr));gap:12px
 }
 #results :is(.grp-card,.file-card,.grp-master,.grp-body,.fc-body){min-width:0}
@@ -16,7 +17,8 @@ DESKTOP_CSS = r'''
 #results :is(.group-id-chip,.episode-chip){white-space:normal}
 #results .empty{grid-column:1/-1}
 @media(min-width:960px){
-  #results{--library-columns:4}
+  #results,.dir-grid{--library-columns:4}
+  #dir_grid_container{--library-columns:5}
   body{--gutter:max(4vw,calc((100vw - 1420px)/2))}
   body:has(.desk-nav){font-family:"DM Sans",system-ui,sans-serif}
   .topbar:has(.desk-nav){height:72px;padding-inline:var(--gutter);box-shadow:none;gap:clamp(26px,4vw,68px)}

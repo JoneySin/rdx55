@@ -37,23 +37,52 @@ const assert=require('node:assert/strict');
    }
  }
  await checkGrid('#post_grid_container',1,4);
+ async function checkMode(selector,mode,mobile,desktop){
+   const grid=page.locator(selector);
+   assert.equal(await grid.locator('.poster-wrap').first().isVisible(),mode==='poster');
+   assert.ok(await grid.locator('.card-body').first().isVisible());
+   assert.ok(await grid.evaluate(el=>el.classList.contains('scroll-entries')));
+   await checkGrid(selector,mobile,desktop);
+ }
  for(const mode of ['poster','text']){
+   await page.locator('#post_grid_container .act-card').first().waitFor();
    await page.evaluate(value=>{
      localStorage.setItem('ff_view_mode',value);
      window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));
    },mode);
+   await checkMode('#post_grid_container',mode,1,4);
    assert.equal(await page.locator('#post_grid_container.grid-text-mode').count(),mode==='text'?1:0);
  }
  assert.equal(postSearches,beforeMode,'post view toggle must not refetch results');
- await page.goto(base+'/actors');await page.locator('.act-text-card').waitFor();
+ await page.goto(base+'/actors');await page.locator('.act-card').waitFor();
  assert.equal((await page.locator('#dir_mode_lbl').innerText()).trim(),'📄 Text');
  await checkGrid('#dir_grid_container',2,5);
+ assert.equal(await page.locator('#dir_grid_container img[src]').count(),0);
+ async function checkActorScroll(){
+   const grid=page.locator('#dir_grid_container');
+   await grid.evaluate(el=>{
+     el.dataset.entered='';
+     el.addEventListener('animationstart',e=>{
+       if(e.animationName==='libraryEnter' && e.target.matches('.entry-top,.entry-bottom'))el.dataset.entered='yes';
+     });
+     el.insertAdjacentHTML('afterend','<div id="scrollSpacer" style="height:200vh"></div>');
+     document.getElementById('scrollSpacer').scrollIntoView({block:'end',behavior:'instant'});
+   });
+   await page.waitForFunction(()=>document.querySelector('#dir_grid_container').getBoundingClientRect().bottom<0,null,{timeout:3000});
+   await page.waitForTimeout(150);
+   await page.evaluate(()=>document.querySelector('#dir_grid_container').scrollIntoView({block:'center',behavior:'instant'}));
+   await page.waitForSelector('#dir_grid_container[data-entered=yes]',{timeout:3000});
+   await page.evaluate(()=>document.getElementById('scrollSpacer').remove());
+ }
+ await checkActorScroll();
  const beforeDirectory=modeCalls;
- const original=await page.locator('.act-text-card').first().elementHandle();
+ const original=await page.locator('.act-card').first().elementHandle();
  for(const mode of ['poster','text','poster','text']){
    await page.locator('#dir_mode_lbl').click();
    await page.locator('#dir_mode_menu [data-val='+mode+']').click();
-   await page.locator(mode==='text'?'.act-text-card':'.act-card').first().waitFor();
+   await checkMode('#dir_grid_container',mode,2,5);
+   assert.ok(await original.evaluate(el=>el.isConnected));
+   if(mode==='poster')await checkActorScroll();
  }
  assert.ok(await original.evaluate(el=>el.isConnected),'reuse current actor cards');
  assert.equal(modeCalls,beforeDirectory);

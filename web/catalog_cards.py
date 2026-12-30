@@ -3,7 +3,7 @@ from urllib.parse import quote
 from web.post_editor import post_image_src
 
 
-def render_catalog_card(item, kind, mode='poster'):
+def render_catalog_card(item, kind):
     ident = quote(str(item.get('_id', '')), safe='')
     if kind == 'actor':
         category = str(item.get('category') or 'actor')
@@ -20,13 +20,12 @@ def render_catalog_card(item, kind, mode='poster'):
         icon, path = '🎬', 'post'
     else:
         raise ValueError('Unknown catalogue card kind')
-    if kind == 'actor' and mode == 'text':
-        return f'''<div class="act-text-card" style="background:var(--card); border:1px solid var(--border); padding:15px; border-radius:8px; display:flex; justify-content:space-between; cursor:pointer; transition:0.2s;" onclick="openCatalogCard(this,'/actor/{ident}',event)" onmouseover="this.style.borderColor='var(--accent)'" onmouseout="this.style.borderColor='var(--border)'"><div class="act-name" style="font-weight:800; color:var(--text); font-size:14px; ">{title}</div><div style="background:var(--bg3); padding:4px 10px; border-radius:6px; font-size:11px; font-weight:800; color:var(--muted); white-space:nowrap; border:1px solid var(--border);">{icon} {label}</div></div>'''
     return f'''<div class="act-card card-enter" onclick="openCatalogCard(this,'/{path}/{ident}',event)">
-        <div class="poster-wrap" style="position:relative; padding-top:135%; background:var(--bg3); overflow:hidden;">
-            <img src="{image}" class="act-poster" loading="lazy" decoding="async">
-            <div style="position:absolute; top:8px; left:8px; background:#d40813; color:#fff; font-size:10px; padding:4px 8px; border-radius:4px; font-weight:800; z-index:2; text-transform:uppercase; box-shadow:0 2px 10px rgba(0,0,0,0.5);">{icon} {label}</div>
-            <div class="catalog-poster-title" data-kind="{kind}"><div class="act-name">{title}</div></div>
+        <div class="poster-wrap">
+            <img data-src="{image}" class="act-poster" loading="lazy" decoding="async" alt="">
         </div>
-        <div class="card-body"><div class="act-name" style="font-size:14px; font-weight:800; color:var(--text); text-overflow:ellipsis; overflow:hidden; white-space:nowrap;">{title}</div><div style="font-size:11px; color:var(--muted); font-weight:700; margin-top:4px;">{label}</div></div>
+        <div class="card-body">
+            <div class="act-name">{title}</div>
+            <div class="catalog-category">{icon} {label}</div>
+        </div>
     </div>'''

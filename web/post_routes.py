@@ -479,17 +479,7 @@ async def posts_directory_page(req):
     post_items = ''.join(render_catalog_card(p, 'post') for p in all_posts)
 
     empty_grid = '<div style="grid-column:1/-1;text-align:center;padding:60px 20px;color:var(--muted);">No posts found.</div>'
-    initial_grid = '''<style>
-    #post_grid_container:not(.grid-text-mode){grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:16px}
-    #post_grid_container .poster-wrap{padding-top:0!important;aspect-ratio:16/9}
-    #post_grid_container .act-poster{object-position:center 32%}
-    #post_grid_container .catalog-poster-title{display:none}
-    #post_grid_container:not(.grid-text-mode) .card-body{display:block;padding:12px 14px}
-    #post_grid_container:not(.grid-text-mode) .card-body>div+div{display:none}
-    #post_grid_container.grid-text-mode .card-body{min-width:0}
-    #post_grid_container .act-card{min-width:0;border-radius:14px}
-    #post_grid_container .poster-wrap>div:first-of-type{max-width:85%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-    </style>''' + f'<div id="post_grid_container" class="dir-grid"></div><template id="postInitial">{post_items or empty_grid}</template>'
+    initial_grid = f'<div id="post_grid_container" class="dir-grid"></div><template id="postInitial">{post_items or empty_grid}</template>'
 
     js_logic = catalog_navigation('post', has_next_init)
 
