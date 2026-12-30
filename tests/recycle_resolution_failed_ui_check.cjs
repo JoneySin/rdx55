@@ -35,7 +35,7 @@ const assert=require('node:assert/strict');
  assert.equal(await page.locator('[data-repair=resolve]').count(),0);
  await page.locator('[data-edit-failed]').click();
  await page.locator('#emSaveBtn:not([disabled])').waitFor();
- assert.match(await page.locator('#emQualityHelp').textContent(),/Resolution check failed/);
+ assert.match(await page.locator('#emQualityHelp').textContent(),/Repair failed/);
  assert.equal(await page.locator('#emName').inputValue(),'Failed <film> 00');
  assert.equal(await page.locator('#emAddCaption').inputValue(),'Tag & quote "yes"');
  assert.equal(await page.locator('#emFile').count(),1);

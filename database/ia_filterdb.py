@@ -23,7 +23,10 @@ from pyrogram.file_id import FileId
 from pyrogram.errors import FloodWait
 from info import DATABASE_URL, DATABASE_NAME, USE_CAPTION_FILTER, DELETE_CHANNEL
 from utils import temp
-from library_maintenance import ERROR_FIELD, PROBE_ERROR_FIELD, RESOLUTION_FAILURE_FIELD, RETRY_FIELD
+from library_maintenance import (
+    ERROR_FIELD, FAILED_QUERY, PROBE_ERROR_FIELD, RESOLUTION_FAILURE_FIELD,
+    RETRY_FIELD, has_repair_failure,
+)
 from media_probe import should_probe_media, probe_telegram_file
 
 logger = logging.getLogger(__name__)
@@ -349,15 +352,16 @@ RESOLUTION_MANUAL_FIELD = "_resolution_manual_complete"
 # existing admin edits made before a poster was required to clear a failure.
 ADMIN_QUALITY = re.compile(r"\S")
 NO_ADMIN_QUALITY = {"quality_override": {"$not": ADMIN_QUALITY}}
-# Only newly inserted records have this field. Source copies and Master
-# inherit the same policy without a timestamp cutoff or a mass DB rewrite.
-RESOLUTION_POLICY_FIELD = "_resolution_policy"
+# The former _resolution_policy is present on some existing files. Only
+# first inserts after this rollout carry the new marker, including mirrors.
+RESOLUTION_POLICY_FIELD = "_library_repair_v"
 SAVED_THUMBNAIL = re.compile(r"^(?:TG_ID:(?!NO_THUMB$)|https?://)\S+$", re.I)
 LEGACY_POSTER = {RESOLUTION_POLICY_FIELD: {"$exists": False}, "thumb_url": SAVED_THUMBNAIL}
-# A recorded probe failure still requires a successful retry or admin quality.
+# A saved poster never waives a failed or interrupted repair.
+ACCEPTED_LEGACY_FILE = {**LEGACY_POSTER, "$nor": FAILED_QUERY["$or"]}
 UNVERIFIED_RESOLUTION = {
     **NO_ADMIN_QUALITY, "meta.resolution_probe_v": {"$ne": RESOLUTION_PROBE_VERSION},
-    "$nor": [{**LEGACY_POSTER, RESOLUTION_FAILURE_FIELD: {"$ne": True}}],
+    "$nor": [ACCEPTED_LEGACY_FILE],
 }
 
 
@@ -373,9 +377,26 @@ def resolution_status(doc):
     meta = doc.get("meta")
     if isinstance(meta, dict) and meta.get("resolution_probe_v") == RESOLUTION_PROBE_VERSION:
         return "repair"
-    if doc.get(RESOLUTION_FAILURE_FIELD):
+    if has_repair_failure(doc):
         return "failed"
     return "legacy" if has_legacy_poster(doc) else "pending"
+
+
+async def editor_verification_status(doc, source):
+    """A stored poster on one mirror must not conceal a failed source."""
+    if has_repair_failure(doc):
+        return "failed"
+    status = resolution_status(doc)
+    if status == "legacy":
+        projection = {"thumb_url": 1, RETRY_FIELD: 1, RESOLUTION_FAILURE_FIELD: 1, ERROR_FIELD: 1}
+        mirrors = await asyncio.gather(*(
+            col.find_one({"_id": doc["_id"]}, projection)
+            for name, col in FILE_COLLECTIONS.items() if name != source))
+        if any(has_repair_failure(copy) for copy in mirrors if copy):
+            return "failed"
+        if any(not SAVED_THUMBNAIL.match(str(copy.get("thumb_url") or "")) for copy in mirrors if copy):
+            return "pending"
+    return status
 
 
 async def reconcile_manual_resolution(file_id, *, clear_quality=False):
@@ -482,7 +503,7 @@ def _prepare_file_fields(media, probed=None, *, file_id=None):
         meta["v"] = 1
 
     fields = {
-        RESOLUTION_POLICY_FIELD: "repair_or_admin",
+        RESOLUTION_POLICY_FIELD: 1,
         "file_ref": media.file_id,
         "file_name": f_name,
         "file_size": getattr(media, "file_size", None) or 0,
@@ -595,17 +616,23 @@ async def save_files_batch(medias, collection_type="primary", *, client=None):
     async def read_source():
         return {d["_id"]: d async for d in col.find({"_id": {"$in": list(unique)}})}
 
-    async def hidden_ids(other):
-        query = {"_id": {"$in": list(unique)}, "master_hidden": True}
-        return {d["_id"] async for d in other.find(query, {"_id": 1})}
+    async def other_copies(other):
+        # A file indexed into another source keeps its original eligibility.
+        # Fetch only policy and visibility, in the same batched lookup.
+        query = {"_id": {"$in": list(unique)}}
+        projection = {"_id": 1, "master_hidden": 1, RESOLUTION_POLICY_FIELD: 1, "thumb_url": 1,
+                      RETRY_FIELD: 1, RESOLUTION_FAILURE_FIELD: 1, ERROR_FIELD: 1}
+        return [doc async for doc in other.find(query, projection)]
 
     try:
-        others = [other for other in source_file_collections().values()
-                  if collection_type != "master" and other is not col]
-        existing, *hidden_sets = await asyncio.gather(
+        others = [other for other in FILE_COLLECTIONS.values() if other is not col]
+        existing, *copies = await asyncio.gather(
             _index_retry(read_source),
-            *(_index_retry(lambda other=other: hidden_ids(other)) for other in others))
-        hidden = set().union(*hidden_sets)
+            *(_index_retry(lambda other=other: other_copies(other)) for other in others))
+        hidden = {d["_id"] for batch in copies for d in batch if d.get("master_hidden")}
+        legacy = {d["_id"] for batch in copies for d in batch
+                  if has_legacy_poster(d) and not has_repair_failure(d)}
+        legacy.difference_update(d["_id"] for batch in copies for d in batch if has_repair_failure(d))
     except Exception:
         logger.exception("Index lookup failed")
         return 0, duplicate, errors + len(unique)
@@ -617,9 +644,14 @@ async def save_files_batch(medias, collection_type="primary", *, client=None):
 
     async def prepare(fid, media):
         try:
-            async with slots:
-                probe = await _index_probe(client, media) if time.monotonic() < deadline else None
+            probe = None
+            if fid not in legacy:
+                async with slots:
+                    if time.monotonic() < deadline:
+                        probe = await _index_probe(client, media)
             _, fields, caption = _prepare_file_fields(media, probe, file_id=fid)
+            if fid in legacy:
+                fields.pop(RESOLUTION_POLICY_FIELD)
             doc = {"_id": fid, **fields, "added_on": now}
             if caption:
                 doc["caption"] = caption

@@ -6,9 +6,15 @@ REVIEWED_FIELD = "_repair_reviewed"
 PROBE_ERROR_FIELD = "_repair_probe_error"
 RESOLUTION_FAILURE_FIELD = "_resolution_probe_failure"
 
-# Old repairs only left a retry token and/or the resolution flag.
-FAILED_QUERY = {"$or": [{RETRY_FIELD: {"$exists": True}}, {RESOLUTION_FAILURE_FIELD: True}]}
+# Older records can carry a retry token or an error independently.
+FAILED_QUERY = {"$or": [
+    {RETRY_FIELD: {"$exists": True}}, {RESOLUTION_FAILURE_FIELD: True}, {ERROR_FIELD: {"$exists": True}},
+]}
 _active_token = None
+
+
+def has_repair_failure(doc):
+    return bool(doc.get(RESOLUTION_FAILURE_FIELD)) or RETRY_FIELD in doc or ERROR_FIELD in doc
 
 
 def try_begin_repair(token):

@@ -386,17 +386,19 @@ to extract a frame from bounded video samples, reusing probe data. If that
 fails, check **Admin → Failed Files** to retry or upload a poster manually.
 One process permits one repair at a time. Multiple bot instances need external coordination.
 
-New inserts carry `_resolution_policy` on the source and Master. Only a repair
+New inserts carry `_library_repair_v` on the source and Master. Only a repair
 probe or an explicit admin quality confirms their resolution. A new preview,
 file name or indexing hint cannot verify a new file. Reindexing an existing
 record preserves its original policy.
 
-Older records with a saved Telegram thumbnail ID or HTTP(S) poster URL are
-accepted as **Verified from existing thumbnail** and skipped by **New files
-only**. This compatibility rule is evaluated from the stored fields without
+Existing files, including those with the earlier `_resolution_policy` marker,
+qualify only with a saved Telegram thumbnail ID or HTTP(S) poster URL and no
+outstanding failures. These files appear as **Verified from existing thumbnail**
+and are skipped by **New files only**. This compatibility rule is evaluated from the stored fields without
 rewriting old records or claiming that a probe ran. Blank or missing values,
-`NO_THUMB` and empty Telegram IDs do not qualify. Recorded failures remain
-available in **Retry failed files**. Prior admin and repair results take
+`NO_THUMB` and empty Telegram IDs do not qualify. A failure or interrupted
+repair on any copy keeps the ID out of the new-file run. Review these items
+in **Failed Files** and choose **Retry failed files**. Prior admin and repair results take
 precedence over the thumbnail rule.
 
 Repair writes v2 after reading valid dimensions from the video. The count

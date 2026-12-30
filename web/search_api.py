@@ -2466,7 +2466,7 @@ async def api_file_editor(req):
         detected = doc_resolution_text(doc) or _quality_label("", doc.get("file_name", ""))[0]
         return web.json_response({"group_id": str(owner["_id"]) if owner else "",
                                   "quality_override": str(doc.get("quality_override") or ""),
-                                  "resolution_status": library_db.resolution_status(doc),
+                                  "resolution_status": await library_db.editor_verification_status(doc, col),
                                   "detected_quality": detected}, dumps=fast_json,
                                  headers={"Cache-Control": "no-store"})
     except Exception as e:

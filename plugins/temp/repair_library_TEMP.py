@@ -9,7 +9,6 @@ from dataclasses import dataclass, field
 
 from pyrogram import Client, filters
 from pyrogram.errors import BadRequest, FloodWait, MessageNotModified
-from pymongo import ReturnDocument
 from pymongo.errors import AutoReconnect, CursorNotFound
 from keyboards import ui_button, ui_keyboard
 
@@ -34,7 +33,7 @@ _REPAIR_PROJECTION = {"_id": 1, "file_ref": 1, "file_id": 1, "file_name": 1,
                       "file_size": 1, "file_type": 1, "meta": 1,
                       "thumb_url": 1, "thumb_source": 1, "thumb_admin_set": 1,
                       "thumb_revision": 1, "is_thumb_permanent": 1, ERROR_FIELD: 1, PROBE_ERROR_FIELD: 1,
-                      RESOLUTION_FAILURE_FIELD: 1, RESOLUTION_POLICY_FIELD: 1,
+                      RESOLUTION_FAILURE_FIELD: 1, RESOLUTION_POLICY_FIELD: 1, RETRY_FIELD: 1,
                       "quality_override": 1, REVIEWED_FIELD: 1}
 # A schema version only says metadata was stored, not that dimensions were
 # successfully read from the file.
@@ -346,7 +345,7 @@ async def _repair_file(client, collection, doc, run, pending):
                 probed, diagnostics = {}, {}
                 name = str(getattr(media, "file_name", None) or doc.get("file_name") or "")
                 probe_needed = need_resolution or (
-                    status == "pending" and should_probe_media(media, name))
+                    status in ("pending", "failed") and should_probe_media(media, name))
                 if probe_needed:
                     try:
                         probed = await probe_telegram_file(
@@ -453,6 +452,7 @@ async def _read_repair_page(collection, phase_query, run, *, last_id=None, has_l
         cursor = None
         try:
             projection = {"_id": 1, RESOLUTION_POLICY_FIELD: 1, "thumb_url": 1,
+                          RETRY_FIELD: 1, ERROR_FIELD: 1,
                           "quality_override": 1, "meta.resolution_probe_v": 1,
                           "meta.mime": 1, "file_type": 1, "file_name": 1, RESOLUTION_FAILURE_FIELD: 1}
             cursor = collection.find(page_query, projection).sort("_id", 1).limit(REPAIR_PAGE_SIZE)
@@ -473,12 +473,12 @@ async def _read_repair_page(collection, phase_query, run, *, last_id=None, has_l
 
 
 async def _process_record(client, run, collection, fid, phase_query, pending):
-    # Claim before Telegram work so cancellation or a crash
-    # also defers this record to a future run.
+    # Read the pre-claim state so the running token cannot be mistaken for
+    # an earlier failure. A crash still leaves the claim saved for retry.
     claimed = await collection.find_one_and_update(
         {"$and": [{"_id": fid}, phase_query]},
         {"$set": {RETRY_FIELD: run.claim}},
-        projection=_REPAIR_PROJECTION, return_document=ReturnDocument.AFTER)
+        projection=_REPAIR_PROJECTION)
     if claimed is None:
         return False
     run.begin_file(fid)
@@ -522,21 +522,31 @@ async def _pending_files(phase_query, run):
     # documents. Close each cursor before Telegram work. Claims recheck scope.
     files = {}
     pending_resolution = set()
+    # Include failed IDs in the same paged scan to keep their other copies
+    # out of New files. Retry alone may process the failed records.
+    failed_ids = set()
+    scan = {"$or": [phase_query, FAILED_QUERY]} if run.scope == "new" else phase_query
     for name, collection in FILE_COLLECTIONS.items():
         last_id, has_last = None, False
         while not run.stop.is_set():
-            page = await _read_repair_page(collection, phase_query, run,
+            page = await _read_repair_page(collection, scan, run,
                                            last_id=last_id, has_last=has_last)
             if not page and has_last and not run.stop.is_set():
-                page = await _read_repair_page(collection, phase_query, run,
+                page = await _read_repair_page(collection, scan, run,
                                                last_id=last_id, has_last=True, cross_type=True)
             if not page:
                 break
             for doc in page:
                 last_id, has_last = doc["_id"], True
+                if run.scope == "new" and library_maintenance.has_repair_failure(doc):
+                    failed_ids.add(last_id)
+                    continue
                 files.setdefault(last_id, []).append(name)
                 if _needs_resolution(doc):
                     pending_resolution.add(last_id)
+    for fid in failed_ids:
+        files.pop(fid, None)
+        pending_resolution.discard(fid)
     run.pending_resolution = len(pending_resolution)
     return files
 
@@ -595,7 +605,7 @@ async def repair_library_cmd(client, message):
     buttons.append([ui_button("Cancel", callback_data="repair_scope:cancel")])
     menu = await message.reply(
         "<b>Library repair</b>\nChoose what to process.\n\n"
-        "New files only — pending work without previous failures.\n"
+        "New files only — new files and missing thumbnails without previous failures.\n"
         "Retry failed files — previous errors and unfinished repairs.",
         reply_markup=ui_keyboard(buttons))
     _menus[message.from_user.id] = (menu.chat.id, menu.id)

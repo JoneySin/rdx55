@@ -75,6 +75,8 @@ class RepairTests(unittest.IsolatedAsyncioTestCase):
     async def test_legacy_saved_posters_require_no_reads_or_reuploads(self):
         old = {"file_type": "video", "file_name": "Movie.mp4"}
         docs = [{**old, "_id": "preview", "thumb_url": "TG_ID:preview"},
+                {**old, "_id": "previous", "_resolution_policy": "repair_or_admin",
+                 "thumb_url": "TG_ID:stored"},
                 {**old, "_id": "v1", "thumb_url": "TG_ID:permanent", "is_thumb_permanent": True,
                  "meta": {"resolution_probe_v": 1, "w": 1280, "h": 720, "v": db.META_SCHEMA_VERSION}},
                 {**old, "_id": "url", "thumb_url": "https://example.org/cover.jpg"}]
@@ -88,7 +90,8 @@ class RepairTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((run.total, run.pending_resolution, run.scanned), (0, 0, 0))
         self.bot.send_cached_media.assert_not_awaited()
         self.bot.send_photo.assert_not_awaited()
-        self.assertEqual(await self.master.find_one({"_id": "v1"}), docs[1])
+        for doc in docs:
+            self.assertEqual(await self.master.find_one({"_id": doc["_id"]}), doc)
 
     async def test_legacy_missing_posters_and_explicit_probe_failures_still_get_checked(self):
         base = {"file_type": "video", "file_name": "Old.mp4", "meta": {"v": db.META_SCHEMA_VERSION}}
@@ -108,6 +111,41 @@ class RepairTests(unittest.IsolatedAsyncioTestCase):
         fixed = await self.source.find_one({"_id": "failed"})
         self.assertEqual(db.resolution_status(fixed), "repair")
         self.assertEqual(fixed["thumb_url"], "TG_ID:kept")
+
+    async def test_saved_poster_never_exempts_failed_or_interrupted_files(self):
+        old = {"file_type": "video", "thumb_url": "TG_ID:poster", "_resolution_policy": "repair_or_admin"}
+        cases = [{"_id": "interrupted", state.RETRY_FIELD: "running:old"},
+                 {"_id": "thumb", state.ERROR_FIELD: {"stage": "Thumbnail upload", "reason": "Timeout"}},
+                 {"_id": "resolution", state.RESOLUTION_FAILURE_FIELD: True}]
+        for fields in cases:
+            doc = {**old, **fields}
+            self.assertEqual(db.resolution_status(doc), "failed")
+            await self.source.insert_one(doc)
+            await self.master.insert_one({**old, "_id": doc["_id"]})
+        # A missing thumbnail on a mirror cannot bring a failure into New files.
+        await self.master.update_one({"_id": "interrupted"}, {"$unset": {"thumb_url": ""}})
+        self.assertEqual((await self.run_scope("new")).total, 0)
+        self.bot.send_cached_media.assert_not_awaited()
+        listing = await (await self.api.get("/api/failed-files")).json()
+        self.assertEqual(listing["total"], 3)
+        for item in listing["items"]:
+            self.assertTrue(item["failures"])
+            mirror = await self.master.find_one({"_id": item["id"]})
+            if mirror.get("thumb_url"):
+                self.assertEqual(await db.editor_verification_status(mirror, "master"), "failed")
+        with patch.object(worker, "probe_telegram_file", AsyncMock(return_value={"w": 1280, "h": 720})):
+            run = await self.run_scope("failed")
+            self.assertEqual((run.total, run.pending_resolution, run.probed), (3, 3, 3))
+        self.assertEqual((await (await self.api.get("/api/failed-files")).json())["total"], 0)
+
+    async def test_existing_file_keeps_eligibility_when_indexed_into_another_source(self):
+        self.cols["cloud"] = self.source.database.cloud
+        await self.source.insert_one({"_id": "video", "file_type": "video", "thumb_url": "TG_ID:old"})
+        with patch.object(db, "unpack_new_file_id", return_value="video"):
+            self.assertEqual(await db.save_files_batch([self.media], collection_type="cloud"), (1, 0, 0))
+        for col in self.cols.values():
+            self.assertEqual(db.resolution_status(await col.find_one({"_id": "video"})), "legacy")
+        self.assertEqual((await self.run_scope("new")).total, 0)
 
     async def test_reindex_preserves_old_eligibility_only_new_insert_needs_probe(self):
         await self.source.insert_one({"_id": "old", "file_type": "video", "thumb_url": "TG_ID:existing"})
