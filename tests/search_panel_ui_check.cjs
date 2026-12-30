@@ -11,8 +11,9 @@ const assert=require('node:assert/strict');
  const panel=page.locator('.home-search-panel');
  const appearance=()=>panel.evaluate(el=>{const s=getComputedStyle(el);return [s.backgroundColor,s.borderColor,s.borderWidth,s.borderRadius,s.boxShadow];});
  const dark=await appearance();assert.equal(dark[2],'1px');assert.equal(dark[3],'12px');
- for(const width of [320,390,767,768,1024,1440,1920]){
+ for(const width of [320,390,767,768,959,960,1024,1080,1440,1920]){
    await page.setViewportSize({width,height:800});
+   assert.equal(await page.locator('.desk-nav').isVisible(),width>=960);
    const bounds=await panel.boundingBox();assert.ok(bounds.x>=0&&bounds.x+bounds.width<=width);
    for(const selector of ['#qWrap','#cddGfWrap','#cddColWrap','#cddModeWrap']){
      const el=panel.locator(selector);assert.equal(await el.count(),1);
@@ -32,7 +33,10 @@ const assert=require('node:assert/strict');
    await page.evaluate(()=>document.documentElement.classList.remove('light'));
    const q=await page.locator('#qWrap').boundingBox(),gf=await page.locator('#cddGfWrap').boundingBox();
    const col=await page.locator('#cddColWrap').boundingBox(),mode=await page.locator('#cddModeWrap').boundingBox();
-   if(width>=768){
+   if(width>=960){
+     for(const r of [gf,col,mode])assert.ok(Math.abs(q.y-r.y)<1,'inline desktop filter at '+width);
+     assert.ok(q.width>gf.width && q.x+q.width<=gf.x && gf.x+gf.width<=col.x && col.x+col.width<=mode.x,'desktop order and spacing');
+   }else if(width>=768){
      for(const r of [gf,col,mode])assert.ok(r.y>=q.y+q.height-1,'filter below search at '+width);
      assert.ok(Math.abs(gf.y-col.y)<1&&Math.abs(col.y-mode.y)<1,'filters share a row at '+width);
      assert.ok(gf.x+gf.width<=col.x+1&&col.x+col.width<=mode.x+1,'filter order at '+width);
@@ -50,6 +54,9 @@ const assert=require('node:assert/strict');
    }
  }
  await page.setViewportSize({width:1100,height:800});
+ assert.equal(await page.locator('.desk-nav [aria-current=page]').getAttribute('href'),'/dashboard');
+ assert.deepEqual(await page.locator('.desk-nav a').evaluateAll(els=>els.map(el=>el.pathname)),
+   ['/dashboard','/posts','/playlists','/actors']);
 
  await page.locator('#cddColBtn').focus();await page.keyboard.press('Enter');
  assert.equal(await page.locator('#cddColBtn').getAttribute('aria-expanded'),'true');

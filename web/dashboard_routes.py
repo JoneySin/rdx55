@@ -357,6 +357,8 @@ function resetMediaPage(grid){
 }
 function paintMediaRows(grid,rows,switching=false){
     grid._modeRows=rows;
+    const counter=document.getElementById('libraryCount');
+    if(counter)counter.textContent=rows.length+(rows.length===1?' item':' items')+' on this page';
     grid.className='res-grid mode-'+pMode+(selMode?' sel-mode':'');
     grid.innerHTML=rows.map(f=>f.group?groupHtml(f):cardHtml(f,false)).join('');
     renderSelBar();
@@ -411,7 +413,8 @@ function groupHtml(g){
         '</div>';
     }
     var textTrigger=canManage&&pMode==='none'?' role="button" tabindex="0" aria-label="Show group editing options" aria-expanded="false" onkeydown="textGroupKey(this.closest(\\'.grp-card\\'),event)"':'';
-    var textInfo='<div class="grp-textinfo"'+textTrigger+'>'+idChip+badge+dur+chips+pill+'</div>'+
+    var textInfo='<div class="grp-textinfo"'+textTrigger+'><span class="row-details">'+idChip+badge+dur+'</span>'+
+        '<span class="row-versions">'+chips+'</span>'+pill+'</div>'+
         ((canManage&&pMode==='none')?'<div class="grp-textadmin">'+adm+'</div>':'');
     var inner=open?groupContents(g,rows):'';
     var textCard=canManage&&pMode==='none';
@@ -1415,6 +1418,7 @@ document.addEventListener('DOMContentLoaded',function(){
 
 SEARCH_ZONE = (
     '<div class="search-zone">'
+      '<div class="library-heading"><h1>Media library</h1><span id="libraryCount"></span></div>'
       '<div class="search-box home-search-panel">'
         '<div class="search-row1">'
             '<div class="search-wrap" id="qWrap">'
@@ -1462,6 +1466,8 @@ SEARCH_ZONE = (
     '</div>'
     '<div class="main" style="padding-top:4px;">'
         '<div style="padding:0 2px">'
+            '<div class="library-columns" aria-hidden="true"><span>Title</span><span>Details</span>'
+                '<span>Quality &amp; episodes</span><span>Source</span></div>'
             '<div id="results" class="res-grid">'
                 '<div class="empty"><div class="empty-icon">&#8981;</div>'
                 '<p>Find your favorite movies and TV shows.</p></div>'

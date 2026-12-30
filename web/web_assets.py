@@ -2,6 +2,7 @@ from web.media_cards import MEDIA_CARD_JS
 from web.playlist_picker import PLAYLIST_PICKER
 from web.brand import BRAND_MARKUP, BRAND_CSS, FAVICON_LINKS
 from web.theme import THEME_TOKENS, WEB_SKIN
+from web.desktop_library import DESKTOP_CSS
 import time
 import hashlib
 from contextvars import ContextVar
@@ -1429,6 +1430,8 @@ body:has(.edit-modal.open,#playlistPicker:not([hidden]),#rbConflict:not([hidden]
 }
 '''
 
+CSS += DESKTOP_CSS
+
 _HEAD_PRE = '<!DOCTYPE html><html><head>'
 _HEAD_POST = (
     '</title><meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -1521,12 +1524,12 @@ _NAV_SHELL = ('<div class="sidebar" id="sidebar" tabindex="-1" aria-hidden="true
     '<div class="nav-shade" aria-hidden="true" onclick="closeSidebar()"></div>'
     '<button class="nav-edge" id="navEdge" type="button" aria-label="Open navigation menu" aria-controls="sidebar" aria-expanded="false" onclick="toggleSidebar()"></button>'
     '<div class="topbar">'
-    '<a class="logo" href="/dashboard" aria-label="YourX home">' + BRAND_MARKUP + '</a>'
-    '<div class="topbar-right"><button class="theme-btn" onclick="toggleThemeFixed()"><span aria-hidden="true">🌗</span> Theme</button></div></div>')
+    '<a class="logo" href="/dashboard" aria-label="YourX home">' + BRAND_MARKUP + '</a>{shortcuts}'
+    '<div class="topbar-right"><button class="theme-btn" title="Switch theme" onclick="toggleThemeFixed()"><span aria-hidden="true">🌗</span> Theme</button></div></div>')
 
 _NAV_AUTH = ('<div class="topbar" style="position:absolute; width:100%; box-shadow:none; background:transparent;">'
     '<a class="logo guest-brand" href="/" aria-label="YourX home">' + BRAND_MARKUP + '</a>'
-    '<div class="topbar-right"><button class="theme-btn" onclick="toggleThemeFixed()"><span aria-hidden="true">🌗</span> Theme</button></div></div>')
+    '<div class="topbar-right"><button class="theme-btn" title="Switch theme" onclick="toggleThemeFixed()"><span aria-hidden="true">🌗</span> Theme</button></div></div>')
 
 
 def flash_message(req):
@@ -1544,7 +1547,12 @@ def build_page(title, body, cls="", active_tab="", role=None, *, preload_image="
             f'<a href="{href}" class="sb-link {"active" if active_tab == tab else ""}">{_nav_icon(icon)}<span class="sb-label">{label}</span></a>'
             for tab, href, icon, label in NAV_MENU
         )
-        nav = _NAV_SHELL.format(links=links)
+        shortcuts = ''.join(
+            f'<a href="{href}"' + (' aria-current="page"' if tab == active_tab else '')
+            + f'>{_nav_icon(icon)}{label}</a>'
+            for tab, href, icon, label in NAV_MENU if tab in ('dash', 'posts', 'playlists', 'actors')
+        )
+        nav = _NAV_SHELL.format(links=links, shortcuts=f'<nav class="desk-nav" aria-label="Library">{shortcuts}</nav>')
     else:
         nav = _NAV_AUTH
 

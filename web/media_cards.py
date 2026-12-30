@@ -194,9 +194,11 @@ function renderMediaFile(f, mode, opts) {
     var resClass = mini ? (text ? 'tr' : 'rc') : (text ? 'tc-res' : 'res-chip');
     var sourceClass = mini ? (text ? 'tp' : 'sp') : 'source-pill';
     var dot = mini ? 'sd' : 'source-dot';
-    var badges = episode + '<span class="'+sizeClass+'">'+size+'</span>' +
-        (f.duration ? '<span class="'+durClass+'">'+mediaEscape(f.duration)+'</span>' : '') +
-        (f.res ? '<span class="'+resClass+'">'+mediaEscape(f.res)+'</span>' : '') +
+    var details = '<span class="'+sizeClass+'">'+size+'</span>' +
+        (f.duration ? '<span class="'+durClass+'">'+mediaEscape(f.duration)+'</span>' : '');
+    var resolution = f.res ? '<span class="'+resClass+'">'+mediaEscape(f.res)+'</span>' : '';
+    var badges = (!mini && text ? '<span class="row-details">'+details+'</span><span class="row-versions">'+episode+resolution+'</span>'
+        : episode+details+resolution) +
         '<span class="'+sourceClass+' '+sc+'"><span class="'+dot+'"></span>'+(sc==='master'?'ALL':sc.toUpperCase())+'</span>';
     var playlist = (opts.playlist || (!mini && window.PLAYLIST_ADMIN)) && !text ? '<button type="button" class="btn-edit playlist-thumb-add" aria-label="Add video to playlist" title="Add to playlist" onclick="openPlaylistPicker(this,event)">＋ Playlist</button>' : '';
     if (mini) {
