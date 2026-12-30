@@ -43,13 +43,16 @@ for(const mode of ['none','tg']){
 for(const mode of ['none','tg'])for(const admin of [true,false]){
     w.pMode=mode;
     w.isAdminView=admin;
-    const variants=['E01','E02','E02','BTS','BTS'].map((ep,i)=>({
+    const variants=['E02','E01','E01','BTS','BTS'].map((ep,i)=>({
         episode_detected_label:ep,episode_label:ep,file_id:String(i),ql:i===4?'1080p':'720p'
     }));
     grid.innerHTML=w.groupHtml({...group,group_type:'series',variants,count:5,episode_count:3});
-    assert.deepEqual([...grid.querySelectorAll('.file-card')].map(el=>el.textContent),['0','1','2']);
-    assert.equal(grid.querySelectorAll('.episode-row').length,1);
-    assert.match(grid.querySelector('.episode-row .grp-title-button').textContent,/BTS/);
+    assert.deepEqual([...grid.querySelectorAll('.file-card')].map(el=>el.textContent),['0']);
+    const episodes=grid.querySelectorAll('.episode-row');
+    assert.equal(episodes.length,2);
+    assert.match(episodes[0].querySelector('.grp-title-button').textContent,/E01/);
+    assert.equal(episodes[0].querySelector('.grp-chip').textContent,'720p ×2');
+    assert.match(episodes[1].querySelector('.grp-title-button').textContent,/BTS/);
 }
 w.isAdminView=true;
 const custom = {...group,variants:['<HD>', '<HD>', '', ''].map((ql,i)=>({ql,file_id:String(i)}))};

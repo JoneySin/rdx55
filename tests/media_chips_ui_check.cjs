@@ -75,11 +75,15 @@ const assert=require('node:assert/strict');
       assert.deepEqual(await master.locator('.grp-badge').allTextContents(),['2 EPISODES','4 FILES']);
       await master.locator('.grp-title-button').click();
       const rows=series.locator(':scope > .grp-variants > .episode-row');
-      // All four fixture files are 720p. Keep both episode labels without extra folders.
-      assert.equal(await rows.count(),0);
-      const direct=series.locator(':scope > .grp-variants > .file-card');
-      assert.deepEqual(await direct.evaluateAll(els=>els.map(e=>e.dataset.fid).sort()),['a1','f1','f2','f3']);
-      assert.deepEqual((await direct.locator('.episode-chip').allTextContents()).sort(),['BTS','BTS','E01','E01']);
+      // Same resolution, two distinct files per episode.
+      assert.equal(await rows.count(),2);
+      for(const [i,ids] of [['f1','f2'],['a1','f3']].entries()){
+        const row=rows.nth(i);
+        assert.equal(await row.locator('.grp-master .grp-file-count').textContent(),'2 FILES');
+        await row.locator('.grp-title-button').click();
+        assert.deepEqual(await row.locator('.file-card').evaluateAll(els=>els.map(e=>e.dataset.fid).sort()),ids);
+        await row.locator(':scope > .grp-openhead .grp-open-title').click();
+      }
       await series.locator(':scope > .grp-openhead .grp-open-title').click();
     }
     assert.deepEqual(errors,[]);

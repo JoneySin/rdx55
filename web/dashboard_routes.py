@@ -280,10 +280,7 @@ function subgroupRows(group){
 // Subgroups share the parent's files and never get a separate saved group ID.
 function subgroupHtml(parent,row,name){
     var episode=parent.group_type==='series',items=row.items,key=row.key;
-    // Keep the episode in the summary even when it has no quality choice.
-    if(items.length<2 || (episode && items.every(v=>qlabel(v)===qlabel(items[0])))){
-        return items.map(v=>cardHtml(v,true,!!parent.read_only_group)).join('');
-    }
+    if(items.length===1)return cardHtml(items[0],true,!!parent.read_only_group);
     if(episode)items.sort(function(a,b){return (b.quality_height||0)-(a.quality_height||0);});
     var counts=new Map();
     if(!episode)counts.set(key,items.length);
