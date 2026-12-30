@@ -49,7 +49,7 @@ DESKTOP_CSS = r'''
     mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='black' stroke-width='1.8' fill='none' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='4'/%3E%3Cpath d='M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5'/%3E%3C/svg%3E") center/contain no-repeat}
   .light .desk-nav+.topbar-right .theme-btn:not(.sel-fab)::before{
     mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M20 15A9 9 0 0 1 9 3a9.4 9.4 0 1 0 11 12Z' fill='none' stroke='black' stroke-width='2'/%3E%3C/svg%3E")}
-  body .search-zone,.search-zone+.main,body .list-page,body .pl-page{padding-inline:var(--gutter);max-width:none}
+  body .search-zone,.search-zone+.main,body .list-page,body .pl-page,body .stats-page{padding-inline:var(--gutter);max-width:none}
   body .search-zone{padding-block:22px 12px}
   .search-zone+.main>div:first-child{padding-inline:0!important}
   body .list-page{padding-top:22px}

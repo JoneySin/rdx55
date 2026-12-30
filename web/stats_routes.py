@@ -11,7 +11,7 @@ stats_routes = web.RouteTableDef()
 
 _STATS_CSS = """<style>
  
-.stats-page{max-width:1140px;margin:auto;padding:26px clamp(12px,4vw,40px) 52px;color:var(--text);font-variant-numeric:tabular-nums;--green:#30cf98;--blue:#579fff;--gold:#ffb34e;--violet:#b28aff}
+.stats-page{margin:auto;padding:26px clamp(12px,4vw,40px) 52px;color:var(--text);font-variant-numeric:tabular-nums;--green:#30cf98;--blue:#579fff;--gold:#ffb34e;--violet:#b28aff}
 .stats-page *{box-sizing:border-box;min-width:0}
 .stats-page :is(h1,h2,h3,h4,p){margin:0;line-height:1.25;letter-spacing:-.02em}
 .stats-page svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
@@ -35,14 +35,13 @@ _STATS_CSS = """<style>
 .legend-dot{width:9px;height:9px;border-radius:50%;background:var(--tone)}
 .dist-primary{--tone:var(--green)}.dist-cloud{--tone:var(--blue)}.dist-archive{--tone:var(--gold)}.dist-master{--tone:var(--violet)}
 .section-heading{margin:26px 0 12px}.section-heading h2{font-size:20px}
-.collection-grid,.operations-grid,.breakdown{display:grid;gap:14px;grid-template-columns:repeat(2,minmax(0,1fr))}
-.collection-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+.collection-grid{display:grid;gap:14px;grid-template-columns:repeat(4,minmax(0,1fr))}
 .stats-card{border:1px solid var(--border);background:var(--card);padding:18px;border-radius:18px;box-shadow:0 4px 14px #090d1806;overflow-wrap:anywhere}
 .collection-card{background:linear-gradient(140deg,color-mix(in srgb,var(--tone) 10%,transparent),transparent 60%),var(--card)}
 .card-title{justify-content:start}.card-title h3{font-size:15px}
-.stat-icon,.section-icon{width:34px;height:34px;border-radius:11px;display:grid;place-items:center;background:color-mix(in srgb,var(--tone,var(--accent)) 20%,transparent);flex:none}
-.collection-number,.detail-number{font-size:clamp(24px,3vw,32px);line-height:1.2;font-weight:800;letter-spacing:-.04em;margin:13px 0 3px}
-.card-caption,.collection-meta,.bin-summary small,.detail-description,.cache-status,.operation-line,.stats-footnote,.breakdown-label{font-size:12px;line-height:1.5;color:var(--muted)}
+.stat-icon{width:34px;height:34px;border-radius:11px;display:grid;place-items:center;background:color-mix(in srgb,var(--tone,var(--accent)) 20%,transparent);flex:none}
+.collection-number{font-size:clamp(24px,3vw,32px);line-height:1.2;font-weight:800;letter-spacing:-.04em;margin:13px 0 3px}
+.card-caption,.collection-meta,.bin-summary small,.detail-description,.cache-status,.operation-line,.stats-footnote{font-size:12px;line-height:1.5;color:var(--muted)}
 .collection-meta strong,.operation-line strong{color:var(--text)}
 .meter{height:6px;background:var(--bg3);overflow:hidden;border-radius:8px;margin:13px 0}
 .meter span,.meter-fill{display:block;height:100%;border-radius:inherit;background:var(--tone,var(--accent))}
@@ -54,15 +53,18 @@ _STATS_CSS = """<style>
 .group-scan{margin-top:14px;display:grid;grid-template-columns:1fr auto;gap:6px 20px;align-items:center}
 .group-scan button{grid-area:1/2/4/3}
 .group-scan .cache-status{font-weight:700;color:var(--text)}
-.breakdown{gap:8px;margin-top:14px}.breakdown-item{background:var(--bg3);border-radius:11px;padding:10px 12px}
-.breakdown-value{font-size:19px;font-weight:800}
-.operation-card{display:flex;flex-direction:column;gap:10px;align-items:flex-start}
-.operation-card>*{width:100%}.operation-card .meter,.operation-card .detail-number,.operation-card .breakdown{margin:0}
+.operations-grid .card-title{min-height:38px}
+.operation-card{display:flex;flex-direction:column}
+.operation-card .card-caption{margin-bottom:6px}
+.operation-card .meter{margin:10px 0}
+.operation-card .cache-status{margin-top:8px}
+.operation-card .storage-retry{margin-top:12px}
+.operation-card .detail-description{margin:14px 0}
 .meter-fill{width:0;background:#18b887}.storage-warning{color:var(--accent)}
 .operation-card:has(.storage-warning) .meter-fill{background:var(--accent)}
 .stats-page .storage-retry:not(.visible),.cache-status:empty{display:none}
 .stats-page #group-rescan{background:#ce1026;color:white;border:none}
-.stats-page #flushBtn{background:var(--bg3)}.stats-page button:disabled{opacity:.65;cursor:wait}
+.stats-page #flushBtn{margin-top:auto;background:var(--bg3);color:var(--text)}.stats-page #flushBtn:hover{border-color:var(--tone)}.stats-page button:disabled{opacity:.65;cursor:wait}
 .cache-status.error{color:var(--accent)}.stats-footnote{margin-top:16px}
 @media(max-width:860px){
 .collection-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -73,7 +75,7 @@ _STATS_CSS = """<style>
 .overview-panel{gap:18px}.overview-side{border-top:1px solid #ffffff25;padding-top:16px;gap:24px}
 .group-scan{grid-template-columns:1fr;gap:10px}.group-scan button{grid-area:auto}
 .stats-page #group-rescan{width:100%}.stats-card{padding:15px}
-.collection-grid,.operations-grid{gap:10px}.collection-card{padding:12px}
+.collection-grid{gap:10px}.collection-card{padding:12px}
 .stat-icon{width:26px;height:26px;border-radius:8px}.stat-icon svg{width:16px}
 .collection-card h3{font-size:14px}.collection-meta{flex-wrap:wrap;gap:4px}
 .bin-summary small{max-width:145px}.stats-page .bin-summary a{margin:0;padding:8px}
@@ -178,6 +180,7 @@ _ICON = {
     'directory': '<rect x="4" y="3" width="16" height="18" rx="2"/><circle cx="12" cy="9" r="2.5"/><path d="M7.5 17c.8-2.7 8.2-2.7 9 0"/>',
     'posts': '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
     'storage': '<path d="M5 4h14l2 7v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-8z"/><path d="M3 11h18M7 16h.01M11 16h.01"/>',
+    'play': '<circle cx="12" cy="12" r="9"/><path d="M10 8l6 4-6 4z"/>',
     'image': '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>',
 }
 
@@ -263,6 +266,7 @@ async def stats(req):
         return round(100 * part / total, 1) if total else 0
 
     quality_pct = share(group_stats['quality'], group_stats['total']) if group_stats else 0
+    thumb_pct = share(s.get("total_thumb", 0), grand_total)
     active_pct = share(logged_in_today, users)
     actor_pct = share(act_dir, tot_dir)
     categorized_pct = share(post_total - post_other, post_total)
@@ -317,15 +321,27 @@ async def stats(req):
   </section>
 
   <section aria-labelledby="tools-title"><div class="section-heading"><h2 id="tools-title">Storage &amp; maintenance</h2></div>
-    <div class="operations-grid">
-      <article class="stats-card operation-card"><div class="card-top"><div class="card-title"><span class="section-icon">{_icon('storage')}</span><h3>Database storage</h3></div></div>
-        <div class="detail-number" id="db-used-val" aria-live="polite">Loading…</div><div class="operation-line"><span>Used storage</span><strong id="db-pct-val">—</strong></div>
-        <div class="meter" aria-hidden="true"><div class="meter-fill" id="db-prog-bar"></div></div><div class="operation-line"><span>Free tier reference</span><strong id="db-limit-val">512.0 MB</strong></div><button type="button" class="storage-retry" id="storage-retry">Retry storage check</button>
+    <div class="collection-grid operations-grid">
+      <article class="stats-card collection-card operation-card dist-primary">
+        <div class="card-title"><span class="stat-icon">{_icon('storage')}</span><h3>Database storage</h3></div>
+        <div class="collection-number" id="db-used-val" aria-live="polite">Loading…</div>
+        <div class="operation-line"><span>Used storage</span><strong id="db-pct-val">—</strong></div>
+        <div class="meter" aria-hidden="true"><div class="meter-fill" id="db-prog-bar"></div></div>
+        <div class="operation-line"><span>Free tier reference</span><strong id="db-limit-val">512.0 MB</strong></div>
+        <button type="button" class="storage-retry" id="storage-retry">Retry storage check</button>
       </article>
-      <article class="stats-card operation-card"><div class="card-top"><div class="card-title"><span class="section-icon">{_icon('image')}</span><h3>Cache &amp; activity</h3></div></div>
-        <div class="breakdown"><div class="breakdown-item"><div class="breakdown-label">Thumbnail records</div><div class="breakdown-value">{s.get('total_thumb', 0):,}</div></div><div class="breakdown-item"><div class="breakdown-label">Video stream plays</div><div class="breakdown-value">{total_plays:,}</div></div></div>
-        <div class="detail-description">Clear in-memory thumbnail and search caches when you need a fresh read.</div>
-        <button class="cache-btn" id="flushBtn" type="button" onclick="triggerCacheFlush()">{_icon('refresh')} Clear RAM cache</button><div class="cache-status" id="flush-status" aria-live="polite"></div>
+      {_stat_card('Thumbnail records', 'image', 'dist-master', s.get('total_thumb', 0),
+                  f"{thumb_pct:g}% of source files",
+                  thumb_pct, [('Source files', grand_total, '')])}
+      <article class="stats-card collection-card operation-card dist-cloud">
+        <div class="card-title"><span class="stat-icon">{_icon('play')}</span><h3>Video stream plays</h3></div>
+        <div class="collection-number">{total_plays:,}</div><div class="card-caption">All-time web plays</div>
+      </article>
+      <article class="stats-card collection-card operation-card dist-archive">
+        <div class="card-title"><span class="stat-icon">{_icon('refresh')}</span><h3>RAM cache</h3></div>
+        <p class="detail-description">Clear cached thumbnails and search results from memory.</p>
+        <button class="cache-btn" id="flushBtn" type="button" onclick="triggerCacheFlush()">Clear RAM cache</button>
+        <div class="cache-status" id="flush-status" role="status" aria-live="polite"></div>
       </article>
     </div>
   </section>

@@ -12,7 +12,7 @@ const assert=require('node:assert/strict');
    return url.startsWith(base+'/') ? r.continue() : r.abort();
  });
  try {
-   for(const width of [320,768,1200]){
+   for(const width of [320,768,960,1536]){
      await page.setViewportSize({width,height:900});
      await page.goto(base+'/stats');
      const card=page.locator('#saved-group-stats');
@@ -25,7 +25,14 @@ const assert=require('node:assert/strict');
      assert.match(await card.innerText(),/Series Groups/);
      const grids=await page.locator('.collection-grid').evaluateAll(grids=>grids.map(grid=>
        [...grid.children].map(card=>[card.offsetLeft,card.offsetWidth,getComputedStyle(card).getPropertyValue('--tone')])));
-     assert.equal(grids.length,2);
+     assert.equal(grids.length,3);
+     assert.equal(grids[2].length,4);
+     if(width>=960){
+       const pageBox=await page.locator('.stats-page').evaluate(el=>el.getBoundingClientRect().width);
+       assert.equal(pageBox,width);
+       assert.equal(grids[2][0][0],16);
+       assert.deepEqual(grids[2].map(r=>r.slice(0,2)),grids[0].map(r=>r.slice(0,2)));
+     }
      assert.equal(grids[1].length,4);
      assert.deepEqual(grids[1],grids[0]);
      assert.equal(await card.locator('.meter span').evaluate(el=>el.style.width),'50%');
