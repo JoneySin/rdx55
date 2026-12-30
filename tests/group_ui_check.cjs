@@ -24,7 +24,8 @@ const assert = require('node:assert/strict');
  const badge=aurora.locator('.file-card[data-fid="a2"] .res-chip');
  async function openQuality(label){
    await aurora.locator(':scope > .grp-master .grp-title-button').click();
-   await aurora.locator('.quality-row .grp-title-button').filter({hasText:label}).click();
+   const row=aurora.locator('.quality-row .grp-title-button').filter({hasText:label});
+   if(await row.count())await row.click();
  }
  assert.equal(await aurora.locator('.grp-variants > *').count(),0);
  await openQuality('720p');
@@ -40,7 +41,7 @@ const assert = require('node:assert/strict');
    await page.locator('#grpModal').waitFor({state:'detached'});
    await page.waitForFunction(()=>!activeSearch);
    await aurora.locator(':scope > .grp-master .grp-title-button').click();
-   await aurora.locator('.quality-row .grp-title-button').filter({hasText:expected}).waitFor({state:'attached',timeout:5000});
+   await aurora.locator('.grp-variants .res-chip,.quality-row .grp-title-button').filter({hasText:expected}).first().waitFor({state:'attached',timeout:5000});
    await page.reload();
    await openQuality(expected);
    await badge.waitFor();
@@ -170,8 +171,7 @@ const assert = require('node:assert/strict');
  assert.equal(await quality.locator(':scope > .grp-master .grp-title-button').evaluate(e=>document.activeElement===e),true);
  await series.locator(':scope > .grp-master .grp-title-button').click();
  const episodes=series.locator('.episode-row');
- assert.equal(await episodes.count(),2);
- for(const episode of await episodes.all())await episode.locator('.grp-title-button').click();
+ assert.equal(await episodes.count(),0);
  assert.equal(await series.locator('.grp-variants .file-card').count(),2);
  const nested=series.locator('.grp-variants .file-card').first();
 
@@ -236,7 +236,7 @@ const assert = require('node:assert/strict');
  assert.equal(await textGroup.locator(':scope > .grp-openhead .grp-oadmin').isHidden(),true);
  await textGroup.locator(':scope > .grp-openhead .grp-badge').click();
  assert.equal(await textGroup.locator(':scope > .grp-openhead .grp-oadmin').isVisible(),true);
- await textGroup.locator('.quality-row .grp-title-button').first().click();
+ for(const row of await textGroup.locator('.quality-row .grp-title-button').all())await row.click();
  const nestedText=textGroup.locator('.grp-variants .file-card').first();
  assert.equal(await nestedText.locator('.text-admin-row').isHidden(),true);
  await nestedText.locator('.fc-text-info').click();assert.equal(await nestedText.locator('.text-admin-row').isVisible(),true);

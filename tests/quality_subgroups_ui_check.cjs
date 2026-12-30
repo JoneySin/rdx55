@@ -24,27 +24,39 @@ for(const mode of ['none','tg']){
     grid.innerHTML=w.groupHtml(group);
     grid.querySelector('.grp-title-button').click();
     const rows=grid.querySelectorAll('.quality-row');
-    assert.equal(rows.length,4);
+    assert.equal(rows.length,2);
     assert.deepEqual([...rows].map(el=>el.querySelector('.grp-title-button').textContent),
-        ['360p All The Best','480p All The Best','720p All The Best','1080p All The Best']);
-    assert.equal(grid.querySelectorAll('.file-card').length,0);
+        ['720p All The Best','1080p All The Best']);
+    assert.deepEqual([...grid.querySelectorAll('.file-card')].map(el=>el.textContent),['0','1']);
     assert.equal(grid.querySelectorAll('.quality-row .btn-edit,.quality-row .group-id-chip').length,0);
-    const row=rows[2];
+    const row=rows[0];
     assert.equal(row.querySelector('.grp-title-button').textContent,'720p All The Best');
     assert.ok(row.matches('.subgroup-row'));
     assert.equal(row.querySelector('.grp-chip').textContent,'720p ×5');
     assert.equal(row.querySelector('.grp-file-count').textContent,'5 FILES');
     row.querySelector(mode==='tg'?'.group-poster-trigger':'.grp-title-button').click();
-    assert.deepEqual([...grid.querySelectorAll('.file-card')].map(el=>el.textContent),['2','3','4','5','6']);
+    assert.deepEqual([...row.querySelectorAll('.file-card')].map(el=>el.textContent),['2','3','4','5','6']);
     row.querySelector('.grp-open-title').click();
     assert.ok(!row.classList.contains('open'));
     assert.ok(grid.firstChild.classList.contains('open'));
 }
+for(const mode of ['none','tg'])for(const admin of [true,false]){
+    w.pMode=mode;
+    w.isAdminView=admin;
+    const variants=['E01','E02','E02','BTS','BTS'].map((ep,i)=>({
+        episode_detected_label:ep,episode_label:ep,file_id:String(i),ql:i===4?'1080p':'720p'
+    }));
+    grid.innerHTML=w.groupHtml({...group,group_type:'series',variants,count:5,episode_count:3});
+    assert.deepEqual([...grid.querySelectorAll('.file-card')].map(el=>el.textContent),['0','1','2']);
+    assert.equal(grid.querySelectorAll('.episode-row').length,1);
+    assert.match(grid.querySelector('.episode-row .grp-title-button').textContent,/BTS/);
+}
+w.isAdminView=true;
 const custom = {...group,variants:['<HD>', '<HD>', '', ''].map((ql,i)=>({ql,file_id:String(i)}))};
 grid.innerHTML=w.groupHtml(custom);
 assert.deepEqual([...grid.querySelectorAll('.quality-row .grp-title-button')].map(el=>el.textContent),['<HD> All The Best','Unknown All The Best']);
 grid.innerHTML=w.groupHtml({...group,variants:group.variants.slice(0,2)});
-assert.equal(grid.querySelectorAll('.subgroup-row.quality-row').length,2);
+assert.equal(grid.querySelectorAll('.subgroup-row.quality-row').length,0);
 w.isAdminView=false;
 grid.innerHTML=w.groupHtml({...group,variants:group.variants.slice(0,2)});
 assert.equal(grid.querySelectorAll('.file-card').length,2);

@@ -280,7 +280,10 @@ function subgroupRows(group){
 // Subgroups share the parent's files and never get a separate saved group ID.
 function subgroupHtml(parent,row,name){
     var episode=parent.group_type==='series',items=row.items,key=row.key;
-    if(episode&&!items[0].episode_detected_label)return cardHtml(items[0],true,!!parent.read_only_group);
+    // Keep the episode in the summary even when it has no quality choice.
+    if(items.length<2 || (episode && items.every(v=>qlabel(v)===qlabel(items[0])))){
+        return items.map(v=>cardHtml(v,true,!!parent.read_only_group)).join('');
+    }
     if(episode)items.sort(function(a,b){return (b.quality_height||0)-(a.quality_height||0);});
     var counts=new Map();
     if(!episode)counts.set(key,items.length);
@@ -307,7 +310,7 @@ function subgroupHtml(parent,row,name){
     });
 }
 function groupContents(g,rows){
-    if(rows&&rows.length&&((isAdminView&&g.gid&&!g.read_only_group)||rows.some(function(row){return row.items.length>1;}))){
+    if(rows&&rows.some(function(row){return row.items.length>1;})){
         var name=unesc(g.title);
         return rows.map(function(row){return subgroupHtml(g,row,name);}).join('');
     }
