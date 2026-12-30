@@ -51,6 +51,7 @@ if os.environ.get('RESOLUTION_FAILED_FIXTURE') == '1':
                                          send_cached_media=fixture_send_cached_media)
     search_api.temp.BOT_READY = True
     from plugins.temp import repair_library_TEMP as repair_worker
+    repair_worker.video_thumbnail = AsyncMock(return_value=b"video-frame")
     repair_worker.probe_telegram_file = AsyncMock(return_value={"w": 1280, "h": 720})
 
 if os.environ.get('ACTIVE_PLAY_FIXTURE') == '1':

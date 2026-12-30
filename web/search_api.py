@@ -138,7 +138,7 @@ async def _queue_backup(*args):
 
 
 async def _store_poster(target_collection, col_name, fid, existing, thumb_id, img_bytes):
-    saved_thumb_id = thumb_id
+    fields = {"thumb_url": f"TG_ID:{thumb_id}"}
     try:
         with io.BytesIO(img_bytes) as photo_buf:
             photo_buf.name = f"thumb_{fid}.jpg"
@@ -146,27 +146,20 @@ async def _store_poster(target_collection, col_name, fid, existing, thumb_id, im
                 temp.BOT.send_photo,
                 chat_id=MEDIA_STORAGE_CHANNEL, photo=photo_buf
             )
-        photo_obj = getattr(uploaded, "photo", None)
-        sizes = getattr(photo_obj, "sizes", None) if photo_obj else None
-        uploaded_id = (
-            getattr(sizes[-1], "file_id", None)
-            if sizes else getattr(photo_obj, "file_id", None)
-        )
-        if uploaded_id:
-            saved_thumb_id = uploaded_id
+        fields = library_db.stored_thumbnail_fields(uploaded) or fields
     except Exception:
         logger.warning("Thumbnail re-upload to MEDIA_STORAGE_CHANNEL failed; using extracted thumb_id", exc_info=True)
     observed_thumb = (existing or {}).get("thumb_url", {"$exists": False})
     result = await target_collection.update_one(
         {"_id": fid, "thumb_url": observed_thumb, "is_thumb_permanent": {"$ne": True},
          "thumb_source": {"$ne": "web"}, "thumb_admin_set": {"$ne": True}},
-        {"$set": {"thumb_url": f"TG_ID:{saved_thumb_id}"}}
+        {"$set": fields}
     )
     if not result.matched_count:
         return
     await propagate_file_fields(
         fid,
-        set_fields={"thumb_url": f"TG_ID:{saved_thumb_id}"},
+        set_fields=fields,
         guard={"is_thumb_permanent": {"$ne": True}, "thumb_source": {"$ne": "web"},
                "thumb_admin_set": {"$ne": True}},
         skip_collections=[col_name],

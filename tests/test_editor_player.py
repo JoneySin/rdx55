@@ -880,7 +880,9 @@ class EditorPlayerTests(unittest.IsolatedAsyncioTestCase):
             finally:
                 release.set()
                 await asyncio.gather(*list(api._THUMB_BACKFILL_TASKS))
-        self.assertEqual((await self.cols['primary'].find_one({'_id': 'slow'}))['thumb_url'], 'TG_ID:same-photo')
+        saved = await self.cols['primary'].find_one({'_id': 'slow'})
+        self.assertEqual(saved['thumb_url'], 'TG_ID:same-photo')
+        self.assertIs(saved.get('is_thumb_permanent'), True)
 
     async def test_background_metadata_preserves_concurrent_updates(self):
         col = self.cols['primary']

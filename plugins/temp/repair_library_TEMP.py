@@ -1,4 +1,5 @@
 import asyncio
+import io
 import logging
 import random
 import re
@@ -15,39 +16,45 @@ from keyboards import ui_button, ui_keyboard
 from database.ia_filterdb import (
     FILE_COLLECTIONS, META_SCHEMA_VERSION, RESOLUTION_FAILURE_FIELD, RESOLUTION_MANUAL_FIELD,
     RESOLUTION_PROBE_VERSION, apply_media_meta_update, groups,
-    best_thumbnail_id, build_meta_migration_query, msg_media, propagate_file_fields,
+    best_thumbnail_id, build_meta_migration_query, msg_media, propagate_file_fields, stored_thumbnail_fields,
 )
 from info import ADMINS, BIN_CHANNEL, LOG_CHANNEL, MEDIA_STORAGE_CHANNEL
-from media_probe import VIDEO_EXTS, probe_telegram_file, should_probe_media
+from media_probe import VIDEO_EXTS, probe_telegram_file, should_probe_media, video_thumbnail
 import library_maintenance
 from library_maintenance import ERROR_FIELD, FAILED_QUERY, PROBE_ERROR_FIELD, RETRY_FIELD, REVIEWED_FIELD
 from utils import get_readable_time
 from web.search_api import _invalidate_search_caches, thumb_cache
 
 logger = logging.getLogger(__name__)
-THUMB_QUERY = {"thumb_url": {"$not": re.compile(r"^TG_ID:"), "$ne": "NO_THUMB"},
-               "thumb_source": {"$ne": "web"}, "thumb_admin_set": {"$ne": True}}
 DELETE_BATCH = 100
-REPAIR_PAGE_SIZE = 25
+REPAIR_PAGE_SIZE = 500
 REPAIR_PAGE_ATTEMPTS = 3
 _REPAIR_PROJECTION = {"_id": 1, "file_ref": 1, "file_id": 1, "file_name": 1,
                       "file_size": 1, "file_type": 1, "meta": 1,
                       "thumb_url": 1, "thumb_source": 1, "thumb_admin_set": 1,
-                      "thumb_revision": 1, ERROR_FIELD: 1,
+                      "thumb_revision": 1, "is_thumb_permanent": 1, ERROR_FIELD: 1, PROBE_ERROR_FIELD: 1,
                       RESOLUTION_FAILURE_FIELD: 1, RESOLUTION_MANUAL_FIELD: 1}
 # A schema version only says metadata was stored, not that dimensions were
 # successfully read from the file. Re-probe older records once, including v2.
 _VIDEO_FILENAME = re.compile(r"(?:\.|\s)(?:" + "|".join(sorted(re.escape(ext[1:]) for ext in VIDEO_EXTS)) + r")\s*$", re.I)
-RESOLUTION_QUERY = {"$and": [
-    {"meta.resolution_probe_v": {"$ne": RESOLUTION_PROBE_VERSION}},
-    {RESOLUTION_MANUAL_FIELD: {"$ne": True}},
-    {"$or": [
-        {RESOLUTION_FAILURE_FIELD: True},
-        {"file_type": {"$in": ["video", "animation", "videonote", "video_note"]}},
-        {"meta.mime": {"$regex": r"^video/", "$options": "i"}},
-        {"file_name": _VIDEO_FILENAME},
-    ]},
+_VIDEO_TYPES = ("video", "animation", "videonote", "video_note")
+_VIDEO_FILTER = {"$or": [
+    {"file_type": {"$in": list(_VIDEO_TYPES)}},
+    {"meta.mime": {"$regex": r"^video/", "$options": "i"}},
+    {"file_name": _VIDEO_FILENAME},
 ]}
+RESOLUTION_QUERY = {
+    "meta.resolution_probe_v": {"$ne": RESOLUTION_PROBE_VERSION},
+    RESOLUTION_MANUAL_FIELD: {"$ne": True},
+    "$or": [{RESOLUTION_FAILURE_FIELD: True}, _VIDEO_FILTER],
+}
+# The indexer stores the original Telegram preview as TG_ID too. Only a
+# successful storage-channel upload or an admin poster is durable.
+THUMB_QUERY = {
+    "thumb_source": {"$ne": "web"}, "thumb_admin_set": {"$ne": True},
+    "is_thumb_permanent": {"$ne": True},
+    "$or": [{"thumb_url": {"$ne": "NO_THUMB"}}, _VIDEO_FILTER],
+}
 
 
 @dataclass
@@ -63,10 +70,34 @@ class RepairRun:
     probe_failed: int = 0
     thumbs: int = 0
     no_thumb: int = 0
+    kept: int = 0
     errors: int = 0
     cleanup_errors: int = 0
     group_errors: int = 0
     started: float = field(default_factory=time.monotonic)
+
+    _current_id: object = field(default_factory=object)
+    _counted: set = field(default_factory=set)
+    thumbnail_error: dict = None
+
+    def begin_file(self, fid):
+        # Copies are processed consecutively. Share the outcome of an
+        # expensive failed extraction while still claiming each copy.
+        if self._current_id != fid:
+            self._current_id = fid
+            self._counted.clear()
+            self.thumbnail_error = None
+            self.scanned += 1
+
+    def count(self, metric):
+        if metric == "kept" and "thumbs" in self._counted:
+            return
+        if metric == "thumbs" and "kept" in self._counted:
+            self.kept -= 1
+            self._counted.remove("kept")
+        if metric not in self._counted:
+            setattr(self, metric, getattr(self, metric) + 1)
+            self._counted.add(metric)
 
     @property
     def claim(self):
@@ -97,10 +128,16 @@ def _error(stage, reason):
     return {"stage": stage, "reason": reason, "at": int(time.time())}
 
 
+def _is_video(doc):
+    meta = doc.get("meta") if isinstance(doc.get("meta"), dict) else {}
+    return (doc.get("file_type") in _VIDEO_TYPES or str(meta.get("mime") or "").lower().startswith("video/")
+            or bool(_VIDEO_FILENAME.search(str(doc.get("file_name") or ""))))
+
+
 def _needs_thumb(doc):
-    thumb = doc.get("thumb_url")
-    return (doc.get("thumb_source") != "web" and doc.get("thumb_admin_set") is not True and thumb != "NO_THUMB"
-            and not (isinstance(thumb, str) and thumb.startswith("TG_ID:")))
+    return (doc.get("thumb_source") != "web" and doc.get("thumb_admin_set") is not True
+            and doc.get("is_thumb_permanent") is not True
+            and (doc.get("thumb_url") != "NO_THUMB" or _is_video(doc)))
 
 
 def _needs_meta(doc):
@@ -116,10 +153,7 @@ def _needs_resolution(doc):
     meta = doc.get("meta") if isinstance(doc.get("meta"), dict) else {}
     if meta.get("resolution_probe_v") == RESOLUTION_PROBE_VERSION or doc.get(RESOLUTION_MANUAL_FIELD) is True:
         return False
-    mime = str(meta.get("mime") or "").lower()
-    return (doc.get(RESOLUTION_FAILURE_FIELD) is True
-            or doc.get("file_type") in ("video", "animation", "videonote", "video_note")
-            or mime.startswith("video/") or bool(_VIDEO_FILENAME.search(str(doc.get("file_name") or ""))))
+    return doc.get(RESOLUTION_FAILURE_FIELD) is True or _is_video(doc)
 
 
 def _valid_dimensions(probed):
@@ -141,12 +175,13 @@ def _summary(run, heading):
         "",
         f"<b>📚 {_SCOPES[run.scope]}</b>",
         f"Checked: <code>{run.scanned:,}</code>  ·  Initially pending: <code>{run.total:,}</code>",
-        "<i>Source and Master copies count separately.</i>",
+        "<i>Each file ID counts once across all collections.</i>",
         "",
         "<b>🛠 Repair results</b>",
         f"🎬 Metadata updated: <code>{run.meta:,}</code>",
         f"📐 Resolution verified: <code>{run.probed:,}</code>",
         f"🖼 Thumbnails saved: <code>{run.thumbs:,}</code>",
+        f"🔒 Existing posters kept: <code>{run.kept:,}</code>",
         f"📭 No thumbnail: <code>{run.no_thumb:,}</code>",
     ]
     if run.probe_failed or run.errors or run.cleanup_errors or run.group_errors:
@@ -211,13 +246,13 @@ async def _update_thumb(collection, doc, value):
 
 async def _sync_thumb(collection, fid, value, revision):
     try:
-        slots = [{"thumb_url": {"$exists": False}}, {"thumb_url": ""}, {"thumb_url": None}]
-        if str(value.get("thumb_url", "")).startswith("TG_ID:"):
-            slots.append({"thumb_url": "NO_THUMB"})
+        guard = THUMB_QUERY
+        if value.get("thumb_url") == "NO_THUMB":
+            # Never erase a preview on another copy with a negative result.
+            guard = {**guard, "thumb_url": {"$in": [None, ""]}}
         await propagate_file_fields(
             fid, set_fields={**value, "thumb_revision": revision},
-            guard={"$or": slots, "thumb_source": {"$ne": "web"}, "thumb_admin_set": {"$ne": True}},
-            skip_collections=[collection], strict=True)
+            guard=guard, skip_collections=[collection], strict=True)
         await groups.update_many({"thumb_fid": fid}, {"$set": {"thumb_revision": revision}})
     finally:
         for cname in FILE_COLLECTIONS:
@@ -225,9 +260,40 @@ async def _sync_thumb(collection, fid, value, revision):
         _invalidate_search_caches()
 
 
+async def _thumbnail_bytes(client, doc, media, fid, samples):
+    # Prefer the freshly returned preview, then the one cached at indexing.
+    old = str(doc.get("thumb_url") or "")
+    cached = old[6:] if old.startswith("TG_ID:") else None
+    for thumb_id in dict.fromkeys((best_thumbnail_id(media), cached)):
+        if not thumb_id:
+            continue
+        try:
+            buffer = await client.download_media(thumb_id, in_memory=True)
+            if buffer:
+                with buffer:
+                    data = buffer.getvalue()
+                    if data:
+                        return data
+        except FloodWait:
+            raise
+        except Exception as exc:
+            logger.debug("Telegram preview unavailable (%s)", type(exc).__name__)
+    if _is_video(doc) or should_probe_media(media, doc.get("file_name")):
+        return await video_thumbnail(client, getattr(media, "file_id", None) or fid,
+                                     getattr(media, "file_size", None) or doc.get("file_size"), samples)
+    return None
+
+
 async def _repair_file(client, collection, doc, run, pending):
     need_meta, need_thumb = _needs_meta(doc), _needs_thumb(doc)
     need_resolution = _needs_resolution(doc)
+    if (doc.get(PROBE_ERROR_FIELD) or {}).get("run") == run.token:
+        # A mirrored probe failure must not restart a probe for an
+        # independent thumbnail retry on this copy.
+        need_meta = need_resolution = False
+    if not need_thumb and doc.get("thumb_url") not in (None, "", "NO_THUMB"):
+        run.count("kept")
+    samples = {}
     if doc.get(RESOLUTION_FAILURE_FIELD) and not need_resolution:
         await collection.update_one(
             {"_id": doc["_id"], RETRY_FIELD: run.claim, "$or": [
@@ -241,10 +307,13 @@ async def _repair_file(client, collection, doc, run, pending):
                 value["is_thumb_permanent"] = True
             await _sync_thumb(collection, doc["_id"], value, doc.get("thumb_revision") or secrets.token_hex(16))
         except Exception as exc:
-            run.group_errors += 1
+            run.count("group_errors")
             return _error("Cover sync", f"Could not refresh related thumbnails ({type(exc).__name__}).")
-    if not need_meta and not need_resolution and not need_thumb:
-        return None
+    if not need_meta and not need_resolution:
+        if not need_thumb:
+            return None
+        if run.thumbnail_error:
+            return run.thumbnail_error
     fid = doc.get("file_ref") or doc.get("file_id") or doc.get("_id")
     if not fid:
         return _error("Telegram", "No media reference is available.")
@@ -267,7 +336,7 @@ async def _repair_file(client, collection, doc, run, pending):
                         probed = await probe_telegram_file(
                             client, getattr(media, "file_id", None) or fid,
                             file_size=getattr(media, "file_size", None) or doc.get("file_size") or 0,
-                            file_name=name, diagnostics=diagnostics) or {}
+                            file_name=name, diagnostics=diagnostics, samples=samples if need_thumb else None) or {}
                     except FloodWait:
                         raise
                     except Exception as exc:
@@ -285,7 +354,8 @@ async def _repair_file(client, collection, doc, run, pending):
                     guard = {"meta.resolution_probe_v": {"$ne": RESOLUTION_PROBE_VERSION},
                              RESOLUTION_MANUAL_FIELD: {"$ne": True}, REVIEWED_FIELD: {"$ne": True}}
                     failed = await collection.update_one({"_id": doc["_id"], **guard}, {"$set": failure})
-                    run.probe_failed += int(bool(failed.matched_count))
+                    if failed.matched_count:
+                        run.count("probe_failed")
                     await propagate_file_fields(doc["_id"], set_fields=failure,
                                                 guard=guard, skip_collections=[collection], strict=True)
                     logger.warning("Resolution unverified for file %s; retry repair", doc.get("_id"))
@@ -296,46 +366,41 @@ async def _repair_file(client, collection, doc, run, pending):
                         probed=probed or None, extra_meta=marker,
                         clear_resolution_failure=probe_needed, repair=True)
                     if saved is not None:
-                        run.meta += 1
+                        run.count("meta")
                         _invalidate_search_caches()
                         if probe_needed:
-                            run.probed += 1
+                            run.count("probed")
                 # FloodWait retries for the thumbnail must not re-run this step.
                 need_meta = need_resolution = False
 
             if run.stop.is_set():
                 return _error("Interrupted", "Repair stopped before the remaining steps.")
             if need_thumb:
+                if run.thumbnail_error:
+                    return run.thumbnail_error
                 stage = "Thumbnail"
-                thumbs = getattr(media, "thumbs", None) or []
-                thumb_id = best_thumbnail_id(media)
-                if thumbs and not thumb_id:
-                    return _error(stage, "No usable thumbnail ID returned by Telegram")
-                if not thumb_id:
+                data = await _thumbnail_bytes(client, doc, media, fid, samples)
+                if not data:
+                    run.count("no_thumb")
+                    if (_is_video(doc) or should_probe_media(media, doc.get("file_name"))
+                            or getattr(media, "thumbs", None) or str(doc.get("thumb_url")).startswith("TG_ID:")):
+                        return _error(stage, "No readable Telegram preview or video frame. Retry or upload a poster.")
                     stage = "Cover sync"
-                    result = await _update_thumb(collection, doc, {"thumb_url": "NO_THUMB"})
-                    run.no_thumb += bool(result.modified_count)
+                    await _update_thumb(collection, doc, {"thumb_url": "NO_THUMB"})
                 else:
-                    stage = "Thumbnail download"
-                    buffer = await client.download_media(thumb_id, in_memory=True)
-                    if not buffer:
-                        return _error(stage, "Thumbnail download returned no data")
-                    try:
-                        if not buffer.seek(0, 2):
-                            return _error(stage, "Empty Telegram thumbnail")
-                        buffer.seek(0)
-                        stage = "Thumbnail upload"
+                    stage = "Thumbnail upload"
+                    with io.BytesIO(data) as buffer:
+                        buffer.name = "thumbnail.jpg"
                         uploaded = await client.send_photo(chat_id=MEDIA_STORAGE_CHANNEL, photo=buffer)
-                    finally:
-                        buffer.close()
-                    photo = getattr(uploaded, "photo", None)
-                    sizes = getattr(photo, "sizes", None) if photo else None
-                    new_id = getattr(photo, "file_id", None) or (getattr(sizes[-1], "file_id", None) if sizes else None)
-                    if not new_id:
+                    fields = stored_thumbnail_fields(uploaded)
+                    if not fields:
                         return _error(stage, "Thumbnail upload returned no file ID")
                     stage = "Cover sync"
-                    result = await _update_thumb(collection, doc, {"thumb_url": f"TG_ID:{new_id}", "is_thumb_permanent": True})
-                    run.thumbs += bool(result.modified_count)
+                    result = await _update_thumb(collection, doc, fields)
+                    if result.modified_count:
+                        run.count("thumbs")
+                    else:
+                        return _error("Thumbnail", "The file changed before the poster could be saved. Review and retry.")
                 need_thumb = False
             return None
         except FloodWait as exc:
@@ -347,7 +412,7 @@ async def _repair_file(client, collection, doc, run, pending):
                 return _error("Interrupted", "Repair cancelled during a Telegram rate limit.")
         except Exception as exc:
             if stage == "Cover sync":
-                run.group_errors += 1
+                run.count("group_errors")
             logger.warning("Repair failed for file %s", doc.get("_id"), exc_info=True)
             reason = "Telegram rejected the request" if isinstance(exc, BadRequest) else "Operation failed"
             return _error(stage, f"{reason} ({type(exc).__name__}).")
@@ -398,12 +463,14 @@ async def _process_record(client, run, collection, fid, phase_query, pending):
         projection=_REPAIR_PROJECTION, return_document=ReturnDocument.AFTER)
     if claimed is None:
         return False
-    run.scanned += 1
+    run.begin_file(fid)
     error = await _repair_file(client, collection, claimed, run, pending)
     # Probe failures have a separate flag shared with the file editor.
     # Other failures retain the retry marker until a successful retry.
     if error:
-        run.errors += 1
+        run.count("errors")
+        if error["stage"].startswith("Thumbnail"):
+            run.thumbnail_error = error
         update = {"$set": {RETRY_FIELD: run.token, ERROR_FIELD: error}}
     else:
         update = {"$unset": {RETRY_FIELD: "", ERROR_FIELD: ""}}
@@ -432,37 +499,48 @@ async def retry_file(client, fid, copies):
             library_maintenance.end_repair()
 
 
+async def _pending_files(phase_query, run):
+    # Snapshot just the matching IDs and collection names, never the full
+    # documents. Close each cursor before Telegram work. Claims recheck scope.
+    files = {}
+    for name, collection in FILE_COLLECTIONS.items():
+        last_id, has_last = None, False
+        while not run.stop.is_set():
+            page = await _read_repair_page(collection, phase_query, run,
+                                           last_id=last_id, has_last=has_last)
+            if not page and has_last and not run.stop.is_set():
+                page = await _read_repair_page(collection, phase_query, run,
+                                               last_id=last_id, has_last=True, cross_type=True)
+            if not page:
+                break
+            for doc in page:
+                last_id, has_last = doc["_id"], True
+                files.setdefault(last_id, []).append(name)
+    return files
+
+
 async def run_repair(client, run):
     phase_query = _scope_query(run.scope, run.token)
     pending = []
     interrupted = False
     try:
-        counts = await asyncio.gather(*(col.count_documents(phase_query) for col in FILE_COLLECTIONS.values()))
-        run.total = sum(counts)
+        files = await _pending_files(phase_query, run)
+        run.total = len(files)
         await _show(run, _summary(run, "🔄 Library repair running"))
-        for (name, collection), count in zip(FILE_COLLECTIONS.items(), counts):
-            if not count or run.stop.is_set():
-                continue
-            logger.info("Repairing collection %s (%s)", name, run.scope)
-            last_id, has_last = None, False
-            while not run.stop.is_set():
-                page = await _read_repair_page(collection, phase_query, run,
-                                               last_id=last_id, has_last=has_last)
-                if not page and has_last and not run.stop.is_set():
-                    page = await _read_repair_page(collection, phase_query, run,
-                                                   last_id=last_id, has_last=True, cross_type=True)
-                if not page:
+        for fid, sources in files.items():
+            if run.stop.is_set():
+                break
+            before = run.scanned
+            for name in sources:
+                if run.stop.is_set():
                     break
-                for doc in page:
-                    if run.stop.is_set():
-                        break
-                    last_id, has_last = doc["_id"], True
-                    if not await _process_record(client, run, collection, last_id, phase_query, pending):
-                        continue
-                    if run.scanned % 10 == 0 or run.scanned == run.total:
-                        await _show(run, _summary(run, "🔄 Library repair running"))
-                    if not run.stop.is_set():
-                        await _pause(run, random.uniform(8.0, 14.0))
+                await _process_record(client, run, FILE_COLLECTIONS[name], fid, phase_query, pending)
+            if run.scanned == before:
+                continue
+            if run.scanned % 10 == 0:
+                await _show(run, _summary(run, "🔄 Library repair running"))
+            if not run.stop.is_set() and run.scanned < run.total:
+                await _pause(run, random.uniform(8.0, 14.0))
     except asyncio.CancelledError:
         interrupted = True
         raise

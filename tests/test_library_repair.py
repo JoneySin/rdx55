@@ -1,5 +1,9 @@
 """Exercise the admin menu, record-level retry state and active-file review."""
+import asyncio
+import io
 import os
+import shutil
+import subprocess
 import unittest
 from pathlib import Path
 from types import SimpleNamespace as NS
@@ -51,6 +55,8 @@ class RepairTests(unittest.IsolatedAsyncioTestCase):
         self.media = NS(file_id="video", thumbs=[], file_name="Example.mp4")
         self.bot = NS(send_cached_media=AsyncMock(return_value=NS(id=2, media=NS(value="video"), video=self.media)),
                       delete_messages=AsyncMock())
+        self.enable_uploads()
+        self.media.thumbs = [NS(file_id="fresh-telegram-thumbnail-id")]
         self.item = {"_id": "video", "file_name": "Example.mp4", "file_type": "video",
                      "file_ref": "private-ref", "thumb_url": "NO_THUMB"}
 
@@ -59,6 +65,103 @@ class RepairTests(unittest.IsolatedAsyncioTestCase):
         await worker.run_repair(self.bot, run)
         self.assertNotIn("interrupted", run.status.edit.await_args.args[0].lower())
         return run
+
+    def enable_uploads(self):
+        self.bot.download_media = AsyncMock(side_effect=lambda *a, **kw: io.BytesIO(b"telegram image"))
+        self.bot.send_photo = AsyncMock(return_value=NS(photo=NS(file_id="stored-photo")))
+
+    async def test_eleven_indexed_videos_are_eleven_files_and_eleven_permanent_posters(self):
+        docs = [{**self.item, "_id": str(i), "thumb_url": "TG_ID:temporary-" + str(i)}
+                for i in range(11)]
+        for col in self.cols.values():
+            await col.insert_many(docs)
+        with patch.object(worker, "REPAIR_PAGE_SIZE", 4), \
+             patch.object(worker, "probe_telegram_file", AsyncMock(return_value={"w": 1280, "h": 720})):
+            run = await self.run_scope("new")
+        self.assertEqual((run.total, run.scanned, run.meta, run.probed, run.thumbs), (11, 11, 11, 11, 11))
+        self.assertIn("Initially pending: <code>11</code>", run.status.edit.await_args_list[0].args[0])
+        self.assertEqual(self.bot.send_cached_media.await_count, 11)
+        self.assertEqual(self.bot.send_photo.await_count, 11)
+        for col in self.cols.values():
+            self.assertEqual(await col.count_documents({"thumb_url": "TG_ID:stored-photo",
+                                                        "is_thumb_permanent": True}), 11)
+        self.assertEqual((await self.run_scope("new")).total, 0)
+
+    async def test_failed_upload_keeps_preview_and_verified_resolution_for_retry(self):
+        for col in self.cols.values():
+            await col.insert_one({**self.item, "thumb_url": "TG_ID:indexed"})
+        self.bot.send_photo.return_value = None
+        with patch.object(worker, "probe_telegram_file", AsyncMock(return_value={"w": 1280, "h": 720})) as probe:
+            run = await self.run_scope("new")
+            self.assertEqual((run.total, run.probed, run.thumbs, run.errors), (1, 1, 0, 1))
+            self.bot.send_photo.assert_awaited_once()
+            for col in self.cols.values():
+                doc = await col.find_one({})
+                self.assertEqual(doc["thumb_url"], "TG_ID:indexed")
+                self.assertEqual(doc[state.ERROR_FIELD]["stage"], "Thumbnail upload")
+            self.bot.send_photo.return_value = NS(photo=NS(sizes=[NS(file_id="saved")]))
+            run = await self.run_scope("failed")
+            self.assertEqual((run.total, run.scanned, run.thumbs, run.errors), (1, 1, 1, 0))
+            probe.assert_awaited_once()
+            for col in self.cols.values():
+                self.assertEqual(await col.count_documents(state.FAILED_QUERY), 0)
+                self.assertEqual((await col.find_one({}))["thumb_url"], "TG_ID:saved")
+
+    async def test_verified_video_retries_missing_preview_without_reprobing(self):
+        self.media.thumbs = []
+        current = {"v": db.META_SCHEMA_VERSION, "resolution_probe_v": db.RESOLUTION_PROBE_VERSION}
+        for col in self.cols.values():
+            await col.insert_one({**self.item, "meta": current})
+        with patch.object(worker, "probe_telegram_file", AsyncMock()) as probe, \
+             patch.object(worker, "video_thumbnail", AsyncMock(return_value=None)) as frame:
+            run = await self.run_scope("new")
+            self.assertEqual((run.total, run.scanned, run.errors, run.no_thumb), (1, 1, 1, 1))
+            frame.assert_awaited_once()
+            listing = await (await self.api.get("/api/failed-files")).json()
+            self.assertEqual(listing["total"], 1)
+            self.assertEqual(listing["items"][0]["failures"][0]["stage"], "Thumbnail")
+            self.assertEqual((await self.run_scope("new")).total, 0)
+            frame.return_value = b"frame"
+            run = await self.run_scope("failed")
+            probe.assert_not_awaited()
+            self.assertEqual((run.total, run.scanned, run.thumbs, run.errors), (1, 1, 1, 0))
+            self.bot.send_photo.assert_awaited_once()
+        self.assertEqual((await (await self.api.get("/api/failed-files")).json())["total"], 0)
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "FFmpeg is required for frame extraction")
+    async def test_frame_from_real_probe_bytes_without_second_download(self):
+        self.media.thumbs = []
+        video = await asyncio.to_thread(subprocess.check_output, [
+            "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=8",
+            "-t", "1", "-c:v", "mpeg4", "-threads", "1", "-movflags", "frag_keyframe+empty_moov",
+            "-f", "mp4", "pipe:1"])
+        self.media.file_size = len(video)
+        await self.source.insert_one(self.item)
+        photos = []
+
+        async def save(**kwargs):
+            photos.append(kwargs["photo"].getvalue())
+            return NS(photo=NS(file_id="video-frame"))
+
+        self.bot.send_photo.side_effect = save
+        with patch("media_probe.fetch_file_range", AsyncMock(return_value=video)) as fetch:
+            run = await self.run_scope("new")
+            fetch.assert_awaited_once()
+        self.assertEqual((run.probed, run.thumbs, run.errors), (1, 1, 0))
+        self.assertTrue(photos[0].startswith(b"\xff\xd8"))
+        self.assertEqual((await self.source.find_one({}))["thumb_url"], "TG_ID:video-frame")
+
+    async def test_protected_posters_and_master_only_records(self):
+        await self.source.insert_one({**self.item, "thumb_url": "TG_ID:preview"})
+        await self.master.insert_one({**self.item, "thumb_url": "TG_ID:custom", "thumb_source": "web"})
+        for key in ("is_thumb_permanent", "thumb_admin_set"):
+            await self.master.insert_one({**self.item, "_id": key, "thumb_url": "TG_ID:poster", key: True})
+        with patch.object(worker, "probe_telegram_file", AsyncMock(return_value={"w": 1280, "h": 720})):
+            run = await self.run_scope("new")
+        self.assertEqual((run.total, run.scanned, run.thumbs, run.kept), (3, 3, 1, 2))
+        self.assertEqual((await self.master.find_one({"_id": "video"}))["thumb_url"], "TG_ID:custom")
+        self.assertEqual(await self.master.count_documents({"thumb_url": "TG_ID:poster"}), 2)
+        self.bot.send_photo.assert_awaited_once()
 
     async def test_admin_menu_does_not_start_work_until_one_valid_choice(self):
         msg = NS(id=5, chat=NS(id=7), edit=AsyncMock())
@@ -111,7 +214,8 @@ class RepairTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.source.count_documents(worker._scope_query("new")), 1)
 
     async def test_active_claim_and_previously_verified_file(self):
-        doc = {**self.item, state.RETRY_FIELD: "running:old", state.RESOLUTION_FAILURE_FIELD: True,
+        doc = {**self.item, "thumb_url": "TG_ID:stored", "is_thumb_permanent": True,
+               state.RETRY_FIELD: "running:old", state.RESOLUTION_FAILURE_FIELD: True,
                "meta": {"v": db.META_SCHEMA_VERSION, "resolution_probe_v": db.RESOLUTION_PROBE_VERSION}}
         await self.source.insert_one(doc)
         self.assertTrue(state.try_begin_repair("running:old"))

@@ -5,6 +5,7 @@ import logging
 import shutil
 import struct
 import subprocess
+import tempfile
 
 logger = logging.getLogger(__name__)
 
@@ -625,7 +626,7 @@ def ffprobe_head(head):
 
 
 async def probe_telegram_file(client, file_ref, file_size=0, file_name="",
-                              head_mb=HEAD_MB, tail_mb=TAIL_MB, *, diagnostics=None):
+                              head_mb=HEAD_MB, tail_mb=TAIL_MB, *, diagnostics=None, samples=None):
     if not client or not file_ref:
         return {}
     try:
@@ -643,6 +644,8 @@ async def probe_telegram_file(client, file_ref, file_size=0, file_name="",
         if diagnostics is not None:
             diagnostics.setdefault("reason", "Telegram returned no video data.")
         return {}
+    if samples is not None:
+        samples[0] = head
     out = probe_bytes(head, None, file_name)
     if out.get("w") and out.get("h"):
         return out
@@ -664,6 +667,8 @@ async def probe_telegram_file(client, file_ref, file_size=0, file_name="",
             except Exception:
                 tail = None
             if tail:
+                if samples is not None:
+                    samples[tail_off] = tail
                 out2 = probe_bytes(head, tail, file_name)
                 if out2.get("w") and out2.get("h"):
                     return out2
@@ -686,3 +691,37 @@ async def probe_telegram_file(client, file_ref, file_size=0, file_name="",
     if fb.get("duration") and not out.get("duration"):
         out["duration"] = fb["duration"]
     return out
+
+
+def _decode_thumbnail(samples):
+    """Keep the original MP4 offsets without downloading the intervening video."""
+    with tempfile.NamedTemporaryFile() as video:
+        for offset_mb, data in samples.items():
+            video.seek(offset_mb * 1024 * 1024)
+            video.write(data)
+        video.flush()
+        proc = subprocess.run(
+            ["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file",
+             "-format_whitelist", "mov,matroska,webm,avi,mpegts,mpeg,flv,asf",
+             "-threads", "1", "-max_pixels", "33177600", "-i", video.name,
+             "-map", "0:V:0", "-frames:v", "1", "-vf", "scale=640:640:force_original_aspect_ratio=decrease",
+             "-threads", "1", "-q:v", "4", "-f", "image2pipe", "-c:v", "mjpeg", "pipe:1"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=FFPROBE_TIMEOUT,
+        )
+    if proc.returncode == 0 and proc.stdout.startswith(b"\xff\xd8") and proc.stdout.endswith(b"\xff\xd9"):
+        return proc.stdout
+    return None
+
+
+async def video_thumbnail(client, file_ref, file_size, samples):
+    """Reuse the resolution probe's bounded samples, even for end-indexed MP4s."""
+    size = int(file_size or 0)
+    if not samples:
+        samples[0] = await fetch_file_range(client, file_ref, size, 0, HEAD_MB)
+    head = samples.get(0)
+    if not head:
+        return None
+    if len(samples) == 1 and head[4:8] == b"ftyp" and b"moov" not in head and size > len(head):
+        offset = max(HEAD_MB, (size + 1048575) // 1048576 - TAIL_MB)
+        samples[offset] = await fetch_file_range(client, file_ref, size, offset, TAIL_MB)
+    return await asyncio.to_thread(_decode_thumbnail, samples)

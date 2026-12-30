@@ -372,10 +372,18 @@ folder can be removed cleanly at any time).
 After deploying and restarting the bot, run `/repair_library` in Telegram.
 Choose **New files only** for pending records with no recorded failure, or
 **Retry failed files** for failures and interrupted work. Cancel closes the menu.
-The chosen run
-scans Primary, Cloud, Archive and Master for pending metadata, video-resolution
-probes and thumbnails. Existing `TG_ID:`, `NO_THUMB`, web-custom posters and
-manual quality overrides are preserved. Backup the database before running it.
+The scan groups pending Primary, Cloud, Archive and Master copies by file ID.
+Pending, checked and repair result counts each count a file once per category.
+The scan holds matching IDs and collection names in memory and rechecks each
+copy before processing. New arrivals can be picked up by a later run.
+
+A Telegram preview stored by the indexer is temporary. Repair backs it up to
+the storage channel and shares the resulting permanent poster across eligible
+copies. Admin posters, permanent uploads and manual quality overrides are
+preserved. Videos with an old `NO_THUMB` marker are eligible even if resolution
+was already verified. When previews are absent or unreadable, FFmpeg tries
+to extract a frame from bounded video samples, reusing probe data. If that
+fails, check **Admin → Failed Files** to retry or upload a poster manually.
 One process permits one repair at a time. Multiple bot instances need external coordination.
 
 Video records are selected for a one-time resolution probe even if their metadata
@@ -384,13 +392,13 @@ probe marker to source/Master copies; a failed probe does not replace the existi
 metadata or mark it verified and is counted under `Resolution probe failed (retry)`.
 Choose **Retry failed files** to retry these records. Probe success means the container metadata
 was read, not an independent guarantee that it represents the visible video quality.
-An override still takes precedence. The initial pending count is records across
-collections; propagating a successful result may reduce the number processed.
+An override still takes precedence. A concurrent edit or deletion can reduce
+the number checked after the initial scan.
 
 It reads Telegram media, probes video bytes, writes MongoDB, and may upload posters
 to the configured thumbnail storage channel. There is a random 8–14 second pause
-after each processed record, in addition to processing time and Telegram FloodWaits;
-use Cancel to stop after the current operation.
+between files, in addition to processing time and Telegram FloodWaits.
+Use Cancel to stop after the current operation.
 
 Each record gets a claim before Telegram work. An interruption leaves that
 record eligible for the next retry. A successful repair clears the failure.

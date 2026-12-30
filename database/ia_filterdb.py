@@ -515,6 +515,16 @@ def _changes_library(operation):
     return wrapped
 
 
+def stored_thumbnail_fields(message):
+    """Only storage-channel photos qualify as permanent, not index previews."""
+    photo = getattr(message, "photo", None)
+    sizes = getattr(photo, "sizes", None)
+    photo_id = getattr(photo, "file_id", None) or (getattr(sizes[-1], "file_id", None) if sizes else None)
+    if photo_id:
+        return {"thumb_url": f"TG_ID:{photo_id}", "is_thumb_permanent": True}
+    return None
+
+
 def best_thumbnail_id(media):
     choices = (t for t in getattr(media, "thumbs", None) or ()
                if isinstance(getattr(t, "file_id", None), str)
