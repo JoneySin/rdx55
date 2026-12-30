@@ -343,14 +343,18 @@ def auto_group_plan(rows, blocked=()):
     return plans
 
 
-# Only a standalone number/code is a grouping instruction. Titles remain free text.
+# Only explicit episode codes group files. A free-text title can rename a subgroup.
 _LABEL_NUMBER = re.compile(
     r"(?:(?:s(?:eason)?[ ._-]*([0-9]{1,2})[ ._-]*)?"
     r"(?:episode|ep|e|part|pt|chapter|ch|bts)[ ._-]*)?([0-9]{1,3})", re.I)
 
 
 def label_episode_key(label):
-    match = _LABEL_NUMBER.fullmatch(str(label or "").strip())
+    value = str(label or "").strip()
+    # This is a manual label only. A filename containing BTS may be a different release.
+    if value.upper() == "BTS":
+        return "BTS"
+    match = _LABEL_NUMBER.fullmatch(value)
     if not match or not int(match[2]):
         return ""
     season = f"S{int(match[1]):02d}" if match[1] else ""
@@ -389,6 +393,14 @@ def assign_episode_labels(group, labels, *, pin=None):
     return list(files.values())
 
 
+def episode_sort_key(key):
+    """Numbered episodes first, then specials, then unassigned files."""
+    number = _LABEL_NUMBER.fullmatch(key) if key else None
+    if number:
+        return (0, int(number[1] or 0), int(number[2]))
+    return (1 if key else 2, 0, 0)
+
+
 def order_series(variants, group):
     group = group or {}
     assigned = episode_assignments(group)
@@ -400,18 +412,16 @@ def order_series(variants, group):
     for index, variant in enumerate(variants):
         item = dict(variant)
         fid = item.get("file_id")
-        detected = episode_number(assigned.get(fid) or item.get("name"))
+        detected = assigned.get(fid) or episode_identity(item.get("name"))
         custom = str(labels.get(fid) or "").strip()
         item["episode_custom_label"] = custom
-        item["episode_detected_label"] = detected[2] if detected else ""
+        item["episode_detected_label"] = detected
         item["episode_label"] = custom or item["episode_detected_label"]
         position = member_order.get(fid, len(member_order) + index)
         if saved_order:
             key = (0, saved_order[fid]) if fid in saved_order else (1, position)
-        elif detected:
-            key = (0, detected[0] if detected[0] is not None else 0, detected[1], position)
         else:
-            key = (1, position)
+            key = (*episode_sort_key(detected), position)
         rows.append((key, item))
     # New qualities inherit the episode name without changing the file name.
     shared = {}

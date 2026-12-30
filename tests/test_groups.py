@@ -883,6 +883,40 @@ class GroupingIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rows["a"]["ql"], "720p")
         self.assertEqual(rows["b"]["ql"], "Full HD")
 
+    async def test_manual_bts_subgroup_in_cards_player_and_editor(self):
+        labels = {"a": "E01", "b": "E01", "c": "BTS", "d": "BTS"}
+        await self.insert_files(doc("a", "Show 720p"), doc("b", "Show 1440p"),
+                                doc("c", "Show BTS Sky 720p"), doc("d", "Show BTS UnTuch 1440p"),
+                                doc("e", "Show 1080p"))
+        status, result = await self.post("/api/group/save", {
+            "name": "Show", "group_type": "series", "items": [{"id": i} for i in labels],
+            "episode_order": list(labels),
+            "episode_labels": [{"id": i, "label": label} for i, label in labels.items()]})
+        self.assertEqual(status, 200, result)
+        gid = result["group_id"]
+        group = await self.groups.find_one({"_id": gid})
+        self.assertEqual({f["id"]: f["episode_key"] for f in group["files"]}, labels)
+        for mode in ("none", "tg"):
+            card = (await api._group_cards([group], mode))[0]
+            self.assertEqual((card["episode_count"], card["count"]), (2, 4))
+        self.assertEqual([(e["key"], e["count"]) for e in await api._episode_choices(group)],
+                         [("E01", 2), ("BTS", 2)])
+        switches = await api._switches_for("c")
+        self.assertEqual(switches["current_episode"], "episode:BTS")
+        self.assertEqual([(e["label"], len(e["items"])) for e in switches["episodes"]],
+                         [("E01", 2), ("BTS", 2)])
+        status, result = await self.post("/api/group/save", {
+            "group_id": gid, "items": [{"id": "e"}], "episode": {"key": "E02", "create": True}})
+        self.assertEqual(status, 200, result)
+        group = await self.groups.find_one({"_id": gid})
+        self.assertEqual(group["episode_order"], ["a", "b", "e", "c", "d"])
+        status, result = await self.post("/api/group/update", {
+            "group_id": gid, "rename_episode": {"key": "BTS", "label": "Behind the scenes"}})
+        self.assertEqual(status, 200, result)
+        renamed = await api._switches_for("d")
+        self.assertEqual(renamed["current_episode"], "episode:BTS")
+        self.assertEqual(renamed["episodes"][-1]["label"], "Behind the scenes")
+
     async def test_series_create_edit_order_labels_and_auto_join(self):
         docs = [doc("a", "Same Name Episode 1.mkv", duration=1500),
                 doc("b", "Same Name Episode 2.mkv", "cloud", duration=2500)]

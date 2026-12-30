@@ -181,6 +181,14 @@ function toggleMiniPlaylistMenu(trigger, event) {
     document.querySelectorAll('.mini-playlist-active').forEach(function(item){item.classList.remove('mini-playlist-active');var b=item.querySelector('.mini-playlist-trigger');if(b)b.setAttribute('aria-expanded','false');});
     if(card && open){card.classList.add('mini-playlist-active');trigger.setAttribute('aria-expanded','true');}
 }
+function mediaEpisodeCode(value){
+    var label=String(value||'').trim();
+    if(label.toUpperCase()==='BTS')return 'BTS';
+    var m=label.match(/^(?:(?:s(?:eason)?[ ._-]*([0-9]{1,2})[ ._-]*)?(?:episode|ep|e|part|pt|chapter|ch|bts)[ ._-]*)?([0-9]{1,3})$/i);
+    if(!m||!Number(m[2]))return '';
+    return (m[1]?'S'+String(Number(m[1])).padStart(2,'0'):'')+'E'+String(Number(m[2])).padStart(2,'0');
+}
+
 // The same metadata is rendered once per card. Only placement changes with the view.
 function mediaChip(kind, label, count=1) {
     if (label == null || label === '') return '';

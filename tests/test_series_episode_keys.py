@@ -25,6 +25,16 @@ class EpisodeKeyTests(unittest.TestCase):
         self.assertEqual([(p["kind"], len(p["items"])) for p in plans], [("series", 7)])
         self.assertNotEqual(series_key("Show BTS1"), series_key("Show E01"))
 
+    def test_legacy_bts_is_one_manual_special_separate_from_e01(self):
+        labels = ["E01", "E01", "BTS", " bts "]
+        rows = [{"file_id": str(i), "name": name} for i, name in enumerate(
+            ["Show Sky", "Show UnTuch", "Show BTS Sky", "Show BTS UnTuch", "Other BTS"])]
+        group = {"episode_labels": [{"id": str(i), "label": label} for i, label in enumerate(labels)]}
+        self.assertEqual([r["episode_detected_label"] for r in order_series(rows, group)],
+                         ["E01", "E01", "BTS", "BTS", ""])
+        self.assertEqual(label_episode_key("BTS"), "BTS")
+        self.assertFalse(label_episode_key("Show BTS"))
+
     def test_manual_overrides_and_legacy_labels(self):
         for row in self.rows:
             row["name"] = "Wrong E09"

@@ -42,7 +42,8 @@ from web.brand import BRAND_MARKUP, BRAND_CSS, FAVICON_LINKS
 from web.theme import THEME_TOKENS, MINI_SKIN
 from web.player_assets import PLAYER_UI
 from web.grouping import (AUTO_QUALITY_MAX, AUTO_SERIES_MAX, GROUP_TYPES,
-                          ambiguous_episode, ambiguous_release, auto_group_plan, duration_seconds, assign_episode_labels, episode_assignments, episode_identity, episode_number, filename_release_label, group_type,
+                          ambiguous_episode, ambiguous_release, auto_group_plan, duration_seconds, assign_episode_labels, episode_assignments, episode_identity,
+                          episode_sort_key, filename_release_label, group_type, label_episode_key,
                           order_series, quality_title_key, series_key, series_title, strip_release_segments)
 
 logger = logging.getLogger(__name__)
@@ -3293,13 +3294,11 @@ async def api_group_save(req):
             changes = {"updated_at": now, "scanned_at": 0}
             if episode and episode.get("create") and target.get("episode_order"):
                 # Insert a missing episode without reordering the admin's other entries.
-                def rank(key):
-                    season, number, _ = episode_number(key)
-                    return season or 0, number
+                rank = episode_sort_key(episode["key"])
 
                 ordered = [r for r in await _episode_rows(target) if r["file_id"] != file_ids[0]]
                 pos = next((i for i, r in enumerate(ordered) if r["episode_detected_label"]
-                            and rank(r["episode_detected_label"]) > rank(episode["key"])), len(ordered))
+                            and episode_sort_key(r["episode_detected_label"]) > rank), len(ordered))
                 changes["episode_order"] = [r["file_id"] for r in ordered]
                 changes["episode_order"].insert(pos, file_ids[0])
             if episode and not fresh:
@@ -3674,7 +3673,7 @@ async def api_group_thumb(req):
         return web.Response(status=400)
     revision = req.query.get("v", "")[:100]
     episode = req.query.get("episode", "")
-    if episode and not re.fullmatch(r"(?:S[0-9]{2})?E[0-9]{2,3}", episode):
+    if episode and label_episode_key(episode) != episode:
         return web.Response(status=400)
     ck = f"g:{gid}" + (f":ep:{episode}" if episode else "") + (f":{revision}" if revision else "")
     img = await _get_or_fetch_group_thumb(gid, ck, episode)

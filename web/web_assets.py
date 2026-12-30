@@ -603,7 +603,7 @@ function sgBuildGroup(d){
     if(d.episodes&&d.episodes.length){
         d.episodes.forEach(function(ep,ei){
             var key=String(ep.key||'').replace(/^episode:/,'');
-            if(!/^(?:S[0-9]{2})?E[0-9]{2,3}$/.test(key))key='preview-'+ei;
+            if(!key||mediaEpisodeCode(key)!==key)key='preview-'+ei;
             (ep.items||[]).forEach(function(it){
                 raws.push({it:it,epKey:key,epLabel:ep.custom||ep.label||('E'+(ei+1)),pos:ei+1});
             });

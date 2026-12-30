@@ -52,6 +52,36 @@ const assert=require('node:assert/strict');
         }
       }
     }
+    // Exercise the real editor and persisted rows after a fresh dashboard load.
+    await page.reload();
+    await page.waitForSelector('#results > .grp-card');
+    await page.evaluate(()=>openGroupModal({mode:'create',name:'Behind the scenes test',groupType:'series',
+      files:['f1','f2','f3','a1'].map(id=>FILE_DATA[id])}));
+    for(const [i,label] of ['E01','E01','BTS','BTS'].entries())
+      await page.locator('.gm-episode-input').nth(i).fill(label);
+    assert.equal(await page.locator('#gmFileCount').textContent(),'2 Episodes · 4 Files');
+    await page.click('#gmSave');
+    await page.locator('#grpModal').waitFor({state:'detached'});
+    await page.waitForFunction(()=>!activeSearch);
+    await page.reload();
+    const series=page.locator('#results > .grp-card').filter({hasText:'Behind the scenes test'});
+    for(const [width,mode] of [[390,'none'],[1440,'tg']]){
+      await page.setViewportSize({width,height:760});
+      await page.click('#cddModeBtn');
+      await page.click('#cddModeMenu [data-val='+mode+']');
+      await page.waitForSelector('#results.mode-'+mode);
+      const master=series.locator(':scope > .grp-master');
+      assert.deepEqual(await master.locator('.episode-chip').allTextContents(),['E01','BTS']);
+      assert.deepEqual(await master.locator('.grp-badge').allTextContents(),['2 EPISODES','4 FILES']);
+      await master.locator('.grp-title-button').click();
+      const rows=series.locator(':scope > .grp-variants > .episode-row');
+      assert.equal(await rows.count(),2);
+      assert.deepEqual(await rows.locator('.grp-master .grp-file-count').allTextContents(),['2 FILES','2 FILES']);
+      await rows.nth(1).locator('.grp-title-button').click();
+      assert.deepEqual(await rows.nth(1).locator('.file-card').evaluateAll(els=>els.map(e=>e.dataset.fid).sort()),['a1','f3']);
+      await rows.nth(1).locator(':scope > .grp-openhead .grp-open-title').click();
+      await series.locator(':scope > .grp-openhead .grp-open-title').click();
+    }
     assert.deepEqual(errors,[]);
     console.log('Matching series, quality and file chips on mobile and desktop in both themes OK');
   }finally{await browser.close();}
