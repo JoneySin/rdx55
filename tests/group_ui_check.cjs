@@ -188,6 +188,17 @@ const assert = require('node:assert/strict');
  assert.equal(await nested.locator('.file-actions-toggle').count(),0);
  await nested.locator('.file-poster-trigger').click();
  assert.equal(await nested.locator('.poster-admin').isVisible(),true);
+ const actionColors=await nested.locator('.poster-admin').evaluate(panel=>{
+   const root=document.documentElement, original=root.classList.contains('light');
+   try {
+     return [false,true].map(light=>{
+       root.classList.toggle('light',light);
+       return [...panel.querySelectorAll('button')].map(btn=>getComputedStyle(btn).backgroundColor);
+     });
+   } finally { root.classList.toggle('light',original); }
+ });
+ assert.equal(new Set(actionColors[0]).size,6,'Edit, Merge, Group, Delete, Remove and Playlist have distinct colors');
+ assert.deepEqual(actionColors[0],actionColors[1]);
  assert.equal(await nested.locator('.file-poster-trigger').getAttribute('aria-expanded'),'true');
  assert.equal(await series.evaluate(e=>e.classList.contains('open')),true);
  await series.locator(':scope > .grp-openhead .grp-open-title').click();

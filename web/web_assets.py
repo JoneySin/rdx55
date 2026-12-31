@@ -205,15 +205,22 @@ CSS = """
 .file-poster-trigger:focus-visible,.group-poster-trigger:focus-visible{outline:3px solid var(--accent);outline-offset:-4px}
 .fc-name:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .btn-edit,.btn-del{flex:1;min-width:0;padding:6px 0;border-radius:6px;font-size:11px;font-weight:700;white-space:nowrap;cursor:pointer;transition:background .12s,transform .1s;border:none;text-shadow:0 1px 3px rgba(0,0,0,.5)}
-.btn-edit{background:#30313a;color:#fff;border:1px solid #777984}
-.btn-edit:hover{background:#484a55;border-color:#a4a6af}
-.btn-del{background:var(--accent);color:#fff;border:1px solid rgba(255,255,255,.22)}
-.btn-del:hover{background:var(--accent-hover);border-color:var(--accent-hover)}
+/* Shared card actions in both themes, including group headers and playlists. */
+.btn-edit,.episode-edit{--action-bg:#175bcc}
+.btn-del{--action-bg:var(--accent-hover)}
+.action-merge{--action-bg:#7136c6}
+.action-group,.show-group-btn{--action-bg:#006e79}
+.action-remove,[data-pl-action="remove"]{--action-bg:#ae4609}
+.playlist-thumb-add{--action-bg:#117043}
+button:is(.btn-edit,.btn-del,.episode-edit,.show-group-btn){
+ background:var(--action-bg);color:#fff;border:1px solid #ffffff70;
+ font-style:normal;text-shadow:0 1px 2px #0004;transition:filter .15s,transform .1s
+}
+.poster-admin button:is(.btn-edit,.btn-del,.show-group-btn){border-radius:9px;box-shadow:0 2px 5px #0003}
+button:is(.btn-edit,.btn-del,.episode-edit,.show-group-btn):enabled:is(:hover,:focus-visible){filter:brightness(.88)}
+button:is(.btn-edit,.btn-del,.episode-edit,.show-group-btn):focus-visible{outline:2px solid #fff;outline-offset:1px;box-shadow:0 0 0 4px #111}
+button:is(.btn-edit,.btn-del,.episode-edit):enabled:active{transform:scale(.97);filter:brightness(.78)}
 
-.light .btn-edit{background:#fff;color:var(--text);border-color:rgba(10,10,12,.16);box-shadow:0 2px 8px rgba(0,0,0,.12);text-shadow:none}
-.light .btn-edit:hover{background:var(--bg3);color:var(--accent);border-color:var(--accent)}
-.light .btn-del{background:var(--accent);color:#fff;border-color:var(--accent)}
-.light .btn-del:hover{background:var(--accent-hover);border-color:var(--accent-hover)}
 
 
 .res-grid{display:grid;grid-template-columns:1fr;gap:4px;margin-bottom:24px}
@@ -235,7 +242,7 @@ CSS = """
 .file-card:hover .fc-poster{transform:scale(1.08)}
 
 .thumb-error{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#1f1f1f;z-index:2}
-.show-group-btn{display:none;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:3;padding:8px 14px;border-radius:10px;border:0;background:#7c3aed;color:#fff;font-size:12px;font-weight:700;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.45);white-space:nowrap}
+.show-group-btn{display:none;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:3;padding:8px 14px;border-radius:10px;font-size:12px;font-weight:700;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.45);white-space:nowrap}
 .file-card.group-peek .show-group-btn{display:block}
 .file-card.admin-active .show-group-btn{display:block;top:34%}
 .sgm-item{border:1px solid var(--border,rgba(255,255,255,.1));border-radius:14px;overflow:hidden;background:rgba(255,255,255,.03)}
@@ -246,9 +253,9 @@ CSS = """
 .sgm-dl{background:rgba(255,255,255,.12);color:var(--text,#e5e7eb)}
 .sgm-close{width:100%;padding:11px;border-radius:12px;border:1px solid var(--border,rgba(255,255,255,.2));background:transparent;color:var(--text,#e5e7eb);cursor:pointer;font-size:13px;font-weight:700;font-family:inherit;margin-top:12px}
 .sg-inline{grid-column:1/-1;width:100%;margin:8px 0}
-.fc-text-info>.show-group-btn{display:inline-flex;align-items:center;justify-content:center;position:static;transform:none;z-index:auto;min-height:34px;padding:6px 11px;border-radius:8px;font:inherit;font-size:12px;font-weight:700;box-shadow:none;background:#6d28d9;color:white}
+.fc-text-info>.show-group-btn{display:inline-flex;align-items:center;justify-content:center;position:static;transform:none;z-index:auto;min-height:34px;padding:6px 11px;border-radius:8px;font:inherit;font-size:12px;font-weight:700;box-shadow:none}
 .show-group-btn[aria-busy=true]{cursor:progress;opacity:.8}
-.show-group-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
 
 .fc-body{padding:10px 11px 12px;flex:1;display:flex;flex-direction:column;justify-content:center}
 .fc-name{color:var(--text);font-family:inherit;font-size:12.5px;font-weight:600;line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer;transition:color .18s;text-decoration:none;text-align:left;border:0;padding:0;background:none;width:fit-content;max-width:100%}

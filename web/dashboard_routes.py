@@ -82,16 +82,6 @@ body.light .grp-card.open .grp-open-title{color:var(--accent);background:rgba(va
 .grp-title{cursor:pointer}
 .grp-openhead .grp-oadmin{display:flex;gap:5px}
 .grp-openhead .grp-oadmin button{flex:none;padding:6px 10px}
-/* Keep controls readable even when the cover is bright. */
-:is(.file-card,.grp-master) .poster-admin :is(.btn-del,.action-remove){--button-bg:var(--accent-hover)}
-:is(.file-card,.grp-master) .poster-admin button:is(.btn-edit,.btn-del,.show-group-btn){
- background:var(--button-bg,rgba(12,12,12,.87));border:1px solid #ffffff80;
- color:#fff;text-shadow:0 1px 3px #0008;box-shadow:0 2px 5px #0003;
- border-radius:9px;font-style:normal;transition:background-color .15s,transform .1s
-}
-:is(.file-card,.grp-master) .poster-admin button:is(:hover,:focus-visible,:active){background-color:var(--accent)}
-:is(.file-card,.grp-master) .poster-admin button:focus-visible{outline:2px solid white;outline-offset:1px}
-:is(.file-card,.grp-master) .poster-admin button:active{transform:scale(.97)}
 .grp-variants .poster-admin{flex-wrap:wrap}
 .grp-variants .poster-admin .btn-edit,.grp-variants .poster-admin .btn-del,.grp-variants .text-admin-row button{flex:1 1 45%}
 .grp-variants .text-admin-row{flex-wrap:wrap}
@@ -99,7 +89,7 @@ body.light .grp-card.open .grp-open-title{color:var(--accent);background:rgba(va
 .grp-card.open>.grp-variants{transform-origin:top center;min-height:0}
 .grp-card.closing>.grp-variants{pointer-events:none}
 .grp-variants{display:none;border-top:1px solid var(--border)}
-.episode-edit{background:var(--ep-bg);color:var(--ep);border:0;border-radius:9px;padding:9px 11px;font-size:13px;font-weight:700;cursor:pointer}
+.episode-edit{border-radius:9px;padding:9px 11px;font-size:13px;font-weight:700;cursor:pointer}
 #mergeNewEpisode:not([hidden]){display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
 #mergeNewEpisode label{min-width:0;font-size:12px;color:var(--text)}
 #mergeNewEpisode input{margin-top:5px}
