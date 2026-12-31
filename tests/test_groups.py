@@ -2282,6 +2282,19 @@ class GroupingIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(play.await_count, 2)
             self.assertFalse(api._stream_jobs)
 
+    async def test_episode_actor_index_reuses_legacy_name_on_restart(self):
+        await self.groups.create_index("episode_meta.actors", name="qg_ep_actors_idx")
+        with (patch.object(db, "db", self.db), patch.object(db, "actors", self.db.Actors),
+              patch.object(db, "posts", self.db.Posts), patch.object(db, "recycle_bin", self.db.RecycleBin),
+              patch.object(db, "group_search_cursors", self.db.GroupSearchCursors),
+              patch.object(self.groups, "index_information", wraps=self.groups.index_information) as info):
+            for _ in range(2):
+                self.assertEqual(await db.ensure_indexes(), [])
+            self.assertEqual(info.await_count, 2)
+        indexes = await self.groups.index_information()
+        self.assertEqual(indexes["qg_ep_actors_idx"]["key"], [("episode_meta.actors", 1)])
+        self.assertNotIn("qg_episode_actors_idx", indexes)
+
     async def test_index_conflict_isolated(self):
         create = AsyncMock(side_effect=[RuntimeError("IndexOptionsConflict")] + [None] * 5)
         with (patch.object(db.primary, "create_index", create),
@@ -2317,6 +2330,7 @@ class GroupingIntegrationTests(unittest.IsolatedAsyncioTestCase):
         indexes = await self.db.GroupSearchCursors.index_information()
         self.assertEqual(indexes["group_search_cursor_ttl"]["expireAfterSeconds"], 0)
         group_indexes = await self.groups.index_information()
+        self.assertEqual(group_indexes["qg_episode_actors_idx"]["key"], [("episode_meta.actors", 1)])
         self.assertEqual(group_indexes["qg_recent_idx"]["key"], [('updated_at', -1), ('_id', -1)])
 
     async def test_group_pages_and_cursor_storage_failure(self):

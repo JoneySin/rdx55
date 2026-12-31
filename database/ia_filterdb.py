@@ -175,11 +175,22 @@ RECYCLE_ORDER = [("deleted_at", -1), ("_id", -1)]
 
 async def ensure_indexes():
     failed = []
-    async def ensure(collection, keys, name, **options):
+    index_info = {}
+
+    async def ensure(collection, keys, name, *, legacy_name=None, **options):
         try:
+            if legacy_name or options.get("default_language") == "none":
+                if collection.name not in index_info:
+                    index_info[collection.name] = await collection.index_information()
+                indexes = index_info[collection.name]
+                # Reuse the old name only for the same ascending key. Let MongoDB
+                # validate options via its normal idempotent create_index call.
+                if (legacy_name and name not in indexes
+                        and indexes.get(legacy_name, {}).get("key") == [(keys, 1)]):
+                    name = legacy_name
             if options.get("default_language") == "none":
                 # Preserve existing language semantics. Never drop a live search index.
-                existing = (await collection.index_information()).get(name, {})
+                existing = indexes.get(name, {})
                 if existing.get("default_language") == "english":
                     options["default_language"] = "english"
                     logger.info("Keeping existing English text index %s", name)
@@ -211,7 +222,7 @@ async def ensure_indexes():
     await ensure(groups, "file_ids", "qg_file_ids_idx")
     await ensure(groups, "num", "qg_num_idx")
     await ensure(groups, "actors", "qg_actors_idx")
-    await ensure(groups, "episode_meta.actors", "qg_episode_actors_idx")
+    await ensure(groups, "episode_meta.actors", "qg_episode_actors_idx", legacy_name="qg_ep_actors_idx")
     await ensure(groups, "auto_keys", "qg_autokeys_idx")
     await ensure(groups, "name", "qg_name_idx")
     await ensure(groups, [("name", "text"), ("files.name", "text")], "qg_text_idx", default_language="none")
