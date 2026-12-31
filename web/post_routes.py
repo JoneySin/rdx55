@@ -465,16 +465,11 @@ async def posts_directory_page(req):
 
     all_posts, has_next_init = await catalog_page(posts_col, {}, kind='post')
 
-    admin_btn = '''<button onclick="window.location.href='/admin/create_post'" style="background:var(--accent); color:#fff; border:none; padding:10px 15px; border-radius:8px; font-weight:800; cursor:pointer; font-size:13px; flex:1; min-width:130px; box-shadow:0 4px 15px rgba(var(--accent-rgb),0.3); transition:0.2s;">➕ Create</button>''' if role == 'admin' else ""
-    if role == 'admin':
-        admin_btn += '<button onclick="window.location.href=\'/admin/bulk_posts\'" style="background:var(--bg3);color:var(--text);border:1px solid var(--border);padding:10px 15px;border-radius:8px;font-weight:800;cursor:pointer;font-size:13px;flex:1;min-width:130px;">⚡ Group posts</button>'
-
-
     categories = [('All', 'All'), ('Movies', '🎬 Movies'), ('Web Series', '📺 Web Series'),
                   ('App Video', '📱 App Video'), ('Porn', '🔞 Porn'), ('Uncategorized', 'Uncategorized')]
     if role == 'admin':
         categories.append(('__needs_details', 'Needs details'))
-    search_ui = catalog_controls('post', categories, 'Search movies, series, posts...', admin_btn)
+    search_ui = catalog_controls('post', categories, 'Search movies, series, posts...', role == 'admin')
 
     post_items = ''.join(render_catalog_card(p, 'post') for p in all_posts)
 

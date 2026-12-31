@@ -90,10 +90,10 @@ const assert=require('node:assert/strict');
  const light=await appearance();assert.notEqual(light[0],dark[0]);assert.notEqual(light[1],dark[1]);
  await page.goto(base+'/posts');
  const post=await page.locator('.search-box').evaluate(el=>{const s=getComputedStyle(el);return [s.backgroundColor,s.borderColor,s.borderWidth,s.borderRadius,s.boxShadow];});
- assert.deepEqual(post,light);
+ assert.equal(post[0],'rgba(0, 0, 0, 0)');
  await page.goto(base+'/actors');
  const actor=await page.locator('.search-box').evaluate(el=>{const s=getComputedStyle(el);return [s.backgroundColor,s.borderColor,s.borderWidth,s.borderRadius,s.boxShadow];});
- assert.deepEqual(actor,light);
+ assert.deepEqual(actor,post);
 
  const styles=async locator=>locator.evaluate(el=>{
    const s=getComputedStyle(el);return ['backgroundColor','color','borderColor','borderWidth','borderRadius','padding','fontSize','fontWeight','fontFamily','boxShadow'].map(k=>s[k]);
@@ -108,7 +108,10 @@ const assert=require('node:assert/strict');
    for(const [path,menu] of [['/posts','#post_cat_menu'],['/actors','#dir_cat_menu']]){
      await page.goto(base+path);await page.evaluate(t=>document.documentElement.classList.toggle('light',t==='light'),theme);
      await page.mouse.move(0,0);await page.waitForTimeout(650);
-     assert.deepEqual(await styles(page.locator(menu).locator('..')),homeWrap,theme+' '+path+' filter');
+     assert.equal((await styles(page.locator(menu).locator('..')))[4],'20px');
+     assert.equal((await styles(page.locator('.catalog-search .search-wrap')))[4],'24px');
+     assert.equal(await page.locator('.catalog-head h1').innerText(),path==='/actors'?'Actors':'Posts');
+     assert.equal(await page.locator('.catalog-actions a').count(),path==='/actors'?1:2);
      assert.deepEqual(await styles(page.locator(menu)),homeMenu,theme+' '+path+' menu');
      assert.deepEqual(await styles(page.locator(menu+' .cdd-item').nth(1)),homeItem,theme+' '+path+' option');
    }
@@ -130,7 +133,7 @@ const assert=require('node:assert/strict');
        assert.equal(await page.locator(".topbar").evaluate(el=>getComputedStyle(el).paddingLeft),"16px",label+" header");
      }
      if(width>=960){
-       for(const key of ['x','width','height'])assert.ok(Math.abs(rect[key]-home[key])<1,label+' '+key+' '+rect[key]+' vs '+home[key]);
+       for(const key of path==='/posts'||path==='/actors'?['x','width']:['x','width','height'])assert.ok(Math.abs(rect[key]-home[key])<1,label+' '+key+' '+rect[key]+' vs '+home[key]);
        if(path!=='/dashboard'){
          const grid=await page.locator('.dir-grid,#plGrid').boundingBox();
          if(grid)assert.ok(Math.abs(grid.width-home.width)<1,label+' grid');
@@ -139,7 +142,7 @@ const assert=require('node:assert/strict');
      for(const control of await bar.locator('.cdd-wrap,.s-row-2>button').all()){
        const r=await control.boundingBox();
        assert.ok(r.x>=rect.x && r.x+r.width<=rect.x+rect.width+1,label+' overflow');
-       if(width>=960)assert.ok(Math.abs(field.y-r.y)<1,label+' inline');
+       if(width>=960)assert.ok(Math.abs(field.y+field.height/2-r.y-r.height/2)<1,label+' inline');
      }
    }
  }

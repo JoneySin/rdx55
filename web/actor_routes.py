@@ -21,10 +21,8 @@ async def actors_directory_page(req):
 
     all_actors, has_next_init = await catalog_page(actors, {}, kind='actor')
 
-    admin_btn = '''<button onclick="window.location.href='/admin/create_actor'" style="background:var(--accent); color:#fff; border:none; padding:10px 15px; border-radius:8px; font-weight:800; cursor:pointer; font-size:13px; flex:1; min-width:130px; box-shadow:0 4px 15px rgba(var(--accent-rgb),0.3); transition:0.2s;">➕ Create Profile</button>''' if role == 'admin' else ""
-
     categories = [('all', 'All'), ('actor', '🎭 Actor'), ('app', '📱 App'), ('website', '🌐 Website')]
-    search_ui = catalog_controls('dir', categories, 'Search...', admin_btn)
+    search_ui = catalog_controls('dir', categories, 'Search names or tags', role == 'admin')
 
     cards = ''.join(render_catalog_card(actor, 'actor') for actor in all_actors)
     initial_grid = f'<div id="dir_grid_container" class="dir-grid"></div><template id="dirInitial">{cards}</template>'

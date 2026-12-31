@@ -2,7 +2,7 @@
 from html import escape
 
 from web.catalog_search import CATALOG_PAGE_SIZE
-from web.web_assets import DEFAULT_CATALOG_MODE, DIRECTORY_CSS
+from web.web_assets import DEFAULT_CATALOG_MODE, DIRECTORY_CSS, NAV_MENU, _nav_icon
 
 
 def _menu(prefix, kind, choices):
@@ -15,17 +15,32 @@ def _menu(prefix, kind, choices):
             f'<div class="cdd-menu" id="{name}_menu">{items}</div></div>')
 
 
-def catalog_controls(prefix, categories, placeholder, actions):
+def catalog_controls(prefix, categories, placeholder, admin):
+    profiles = prefix == 'dir'
+    tab = 'actors' if profiles else 'posts'
+    icon, title = next((icon, label) for key, _, icon, label in NAV_MENU if key == tab)
+    actions = ''
+    if admin:
+        if profiles:
+            actions = '<a class="primary" href="/admin/create_actor">+ Create Profile</a>'
+        else:
+            actions = ('<a href="/admin/bulk_posts">Group posts</a>'
+                       '<a class="primary" href="/admin/create_post">+ Create</a>')
     category = _menu(prefix, 'cat', categories)
     mode = _menu(prefix, 'mode' if prefix == 'dir' else 'view',
                  [('poster', '🖼️ Poster'), ('text', '📄 Text')])
     return f'''{DIRECTORY_CSS}
-    <div class="search-box list-search" id="{prefix}_controls">
+    <header class="catalog-head {tab}">
+        <h1>{_nav_icon(icon)}{title}</h1>
+        <div class="catalog-actions">{actions}</div>
+    </header>
+    <div class="search-box list-search catalog-search" id="{prefix}_controls">
         <div class="search-wrap" id="{prefix}SearchRow">
             <input type="search" id="{prefix}_q" aria-label="{escape(placeholder)}" class="search-input" placeholder="{escape(placeholder)}">
+            <button type="button" class="search-clear" id="{prefix}_clear" aria-label="Clear search" hidden>×</button>
             <span class="search-spinner" id="{prefix}Spinner"></span>
         </div>
-        <div class="s-row-2">{category}{mode}{actions}</div>
+        <div class="s-row-2">{category}{mode}</div>
     </div>'''
 
 
@@ -147,7 +162,7 @@ function initCatalog(prefix,limit,hasNext,defaultMode){
     }
     el('pBtn').onclick=()=>navigate(-1);
     el('nBtn').onclick=()=>navigate(1);
-    const cancelInput=bindLiveSearch(input,null,()=>{
+    const cancelInput=bindLiveSearch(input,el('clear'),()=>{
         cancel();pages.style.display='none';
     },()=>search());
     window[profiles?'searchDirectory':'searchPosts']=()=>search();

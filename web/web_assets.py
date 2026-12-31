@@ -114,10 +114,40 @@ DIRECTORY_CSS = """
         .dir-grid .act-card { min-width:0; }
         .dir-grid .poster-wrap { position:relative; aspect-ratio:20/27; background:var(--bg3); overflow:hidden; }
         #post_grid_container .poster-wrap { aspect-ratio:16/9; }
-        .dir-grid .card-body { padding:14px; text-align:left; overflow-wrap:anywhere; }
-        .dir-grid .act-name { font-size:14px; font-weight:800; color:var(--text); }
-        .dir-grid .catalog-category { display:inline-block; margin-top:7px; padding:4px 8px; border-radius:6px; background:var(--bg3); font-size:11px; font-weight:700; color:var(--muted); }
-        .grid-text-mode .poster-wrap { display: none !important; }
+        .catalog-head,.catalog-head h1,.catalog-actions{display:flex;align-items:center;gap:10px}
+        .catalog-head{justify-content:space-between;flex-wrap:wrap;margin-bottom:16px;--tone:var(--brand-ink)}
+        .catalog-head.posts,#post_grid_container{--tone:var(--blue,#58adf8)}
+        .catalog-head h1{font-size:clamp(22px,2.5vw,30px);letter-spacing:-.045em;line-height:1.2}
+        .catalog-head .sb-icon,.catalog-initial{width:38px;height:38px;padding:8px;border-radius:12px;color:var(--tone,var(--brand-ink));background:color-mix(in srgb,currentColor 12%,transparent)}
+        .catalog-actions a{padding:10px 14px;border:1px solid var(--border);border-radius:12px;font-size:13px;font-weight:750;text-decoration:none;color:var(--text);background:var(--card)}
+        .catalog-actions .primary{background:var(--accent);border-color:transparent;color:white}
+        .catalog-actions a:hover{box-shadow:0 0 0 3px var(--focus-ring)}
+        .list-page .search-box.catalog-search{background:transparent;padding:0;border:0;box-shadow:none;gap:10px 6px}
+        .catalog-search.search-box .search-wrap{border-radius:24px;background:var(--bg3);min-height:48px;border-color:transparent}
+        .catalog-search.search-box .search-wrap:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--focus-ring)}
+        .catalog-search .search-input::-webkit-search-cancel-button{display:none}
+        .catalog-search .search-clear{cursor:pointer;color:var(--muted);font-size:20px;background:transparent;border:none;width:32px}
+        .catalog-search.search-box .cdd-wrap{border-radius:20px;background:var(--card);min-height:40px}
+        .catalog-search.list-search .filter-label{display:none}
+        .dir-grid .act-card{position:relative;border-radius:16px;text-decoration:none;color:var(--text)}
+        .dir-grid .poster-wrap:before{content:attr(data-initial);position:absolute;inset:0;display:grid;place-items:center;color:var(--tone,var(--brand-ink));font-size:36px;font-weight:800;background:linear-gradient(145deg,color-mix(in srgb,currentColor 12%,var(--bg3)),var(--bg3))}
+        .dir-grid .act-poster:is([hidden],:not([src])){display:none}
+        .dir-grid .act-name{font-size:14px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+        .catalog-category{padding:5px 9px;font-size:11px;font-weight:750;line-height:1.3;background:var(--bg3);color:var(--muted);border-radius:8px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+        .dir-grid:not(.grid-text-mode) .catalog-category{position:absolute;top:10px;left:10px;max-width:calc(100% - 20px);background:#0a1325dc;color:white}
+        .dir-grid:not(.grid-text-mode) .catalog-initial,.grid-text-mode .poster-wrap{display:none}
+        #post_grid_container:not(.grid-text-mode) .card-body{padding:12px 14px}
+        #post_grid_container .act-poster{object-position:center 32%}
+        #dir_grid_container:not(.grid-text-mode) .card-body{position:absolute;inset:0}
+        #dir_grid_container:not(.grid-text-mode) .act-name{position:absolute;bottom:12px;left:10px;right:10px;text-align:center;color:white;font-weight:900;-webkit-text-stroke:1px black;paint-order:stroke fill;text-shadow:0 1px 3px black}
+        .grid-text-mode .card-body{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;padding:12px 14px;gap:5px 9px}
+        .grid-text-mode .catalog-initial{display:grid;place-items:center;grid-row:span 2;font-weight:800}
+        .grid-text-mode .catalog-category{justify-self:start}
+        #post_grid_container.grid-text-mode .catalog-category{background:none;padding:0;font-size:12px;font-weight:500}
+        @media(max-width:400px){
+          #dir_grid_container.grid-text-mode .catalog-initial{display:none}
+          #dir_grid_container.grid-text-mode .card-body{grid-template-columns:minmax(0,1fr);padding:10px}
+        }
     </style>
 """
 
