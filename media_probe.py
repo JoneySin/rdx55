@@ -1,3 +1,4 @@
+from hybrid import core
 import asyncio
 from contextlib import aclosing
 import json
@@ -159,6 +160,8 @@ def _parse_trak(buf, start, end):
 
 
 def _parse_moov_payload(buf, start, end):
+    if core and isinstance(buf, bytes):
+        return core.movie(buf[start:end], True)
     w = h = 0
     dur = None
     pos = start
@@ -178,6 +181,8 @@ def _parse_moov_payload(buf, start, end):
 
 
 def parse_mp4(data):
+    if core and isinstance(data, bytes):
+        return core.movie(data, False)
     try:
         end = len(data)
         pos = 0
@@ -356,6 +361,8 @@ def _ebml_leaf(eid, buf, start, end, st, in_video):
 
 
 def parse_mkv(data):
+    if core and isinstance(data, bytes):
+        return core.matroska(data)
     try:
         end = len(data)
         if end < 16:
@@ -457,6 +464,8 @@ def _avi_walk(buf, start, end, parent):
 
 
 def parse_avi(data):
+    if core and isinstance(data, bytes):
+        return core.avi(data)
     try:
         end = len(data)
         if end < 32 or bytes(data[0:4]) != b"RIFF" or bytes(data[8:12]) != b"AVI ":

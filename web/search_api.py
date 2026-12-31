@@ -42,7 +42,7 @@ from web.playlist_picker import PLAYLIST_PICKER
 from web.brand import BRAND_MARKUP, BRAND_CSS, FAVICON_LINKS
 from web.theme import THEME_TOKENS, MINI_SKIN
 from web.player_assets import PLAYER_UI
-from web.grouping import (AUTO_QUALITY_MAX, AUTO_SERIES_MAX, GROUP_TYPES,
+from web.grouping import (AUTO_SERIES_MAX, GROUP_TYPES,
                           ambiguous_episode, ambiguous_release, auto_group_plan, duration_seconds, assign_episode_labels, episode_assignments, episode_identity,
                           episode_sort_key, filename_release_label, group_type, label_episode_key,
                           order_series, quality_title_key, series_key, series_title, strip_release_segments)
@@ -1146,7 +1146,9 @@ async def _auto_persist(cards, scan=False):
                             resolved[fid] = group
 
             remaining = [fresh[fid] for fid in ids if fid in fresh and fid not in resolved and fid not in blocked]
-            for plan in auto_group_plan(remaining, blocked):
+            plans = (await asyncio.to_thread(auto_group_plan, remaining, blocked)
+                     if len(remaining) >= 256 else auto_group_plan(remaining, blocked))
+            for plan in plans:
                 entries = plan["items"]
                 member_ids = [fid for fid, _ in entries]
                 name = _row_name(entries[0][1])
@@ -2959,26 +2961,14 @@ async def _scan_all_groups():
                 await _mark_scanned({gid for gid, _ in accepted})
 
         available = [row for fid, row in canonical.items() if fid not in owner and fid not in excluded_ids]
-        plans = auto_group_plan(available, excluded_ids)
+        oversized = []
+        plans = await asyncio.to_thread(auto_group_plan, available, excluded_ids, oversized=oversized)
         st["multi_buckets"] = len(plans)
-        series_ids = {fid for plan in plans if plan["kind"] == "series" for fid, _ in plan["items"]}
-        series_counts, quality_counts = defaultdict(list), defaultdict(list)
-        for row in available:
-            name, fid = _row_name(row), row["_id"]
-            if episode_identity(name) and series_key(name):
-                series_counts[series_key(name)].append(row)
-            if fid not in series_ids and quality_title_key(name) and duration_seconds(row):
-                quality_counts[(quality_title_key(name), duration_seconds(row), episode_identity(name))].append(row)
-        for key, rows in series_counts.items():
-            if len(rows) > AUTO_SERIES_MAX and len({episode_identity(_row_name(row)) for row in rows}) >= 2:
-                st["skipped_big"] += 1
-                if len(st["skipped_keys"]) < 20:
-                    st["skipped_keys"].append(f"{key} ({len(rows)} files)")
-        for (key, _, _), rows in quality_counts.items():
-            if len(rows) > AUTO_QUALITY_MAX:
-                st["skipped_big"] += 1
-                if len(st["skipped_keys"]) < 20:
-                    st["skipped_keys"].append(f"{key} ({len(rows)} files)")
+        st["skipped_big"] += len(oversized)
+        for key, count in oversized:
+            if len(st["skipped_keys"]) >= 20:
+                break
+            st["skipped_keys"].append(f"{key} ({count} files)")
 
         st["phase"] = "Saving groups"
         batch, batch_size = [], 0

@@ -1,0 +1,4 @@
+__pycache__/
+*.py[cod]
+/rdx_core.so
+/native/target/

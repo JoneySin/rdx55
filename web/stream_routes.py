@@ -1,3 +1,4 @@
+from hybrid import core
 import os, secrets, mimetypes, logging, gc, ctypes, asyncio, time
 from urllib.parse import quote, urlencode
 from aiohttp import web
@@ -60,6 +61,19 @@ async def watch_handler(request):
     except Exception as e:
         logger.error(f"Watch Error: {e}")
         return web.Response(status=500, text="Internal Server Error")
+
+
+def stream_plan(header, size):
+    if core and 0 < size < 2**64 and (not header or header.isascii()):
+        return core.stream_plan(header or "", size)
+    parsed = parse_range(header, size)
+    if not parsed or parsed[2] <= 0:
+        return None
+    first, last, length, _ = parsed
+    chunk = chunk_size(length)
+    offset = offset_fix(first, chunk)
+    return (*parsed, chunk, offset, first - offset, last % chunk + 1,
+            last // chunk - first // chunk + 1)
 
 
 def parse_range(header, file_size):
@@ -181,21 +195,14 @@ async def media_download(request, message_id: int):
         mime_type = (guessed_type or ("video/mp4" if info.is_video else "application/octet-stream")) \
             if declared_type in ("", "application/octet-stream", "binary/octet-stream") else declared_type
 
-        parsed = parse_range(request.headers.get('Range'), file_size)
+        parsed = stream_plan(request.headers.get('Range'), file_size)
         if parsed is None:
             return web.Response(
                 status=416,
                 body="416: Range Not Satisfiable",
                 headers={"Content-Range": f"bytes */{file_size}"}
             )
-        fb, ub, req_len, is_partial = parsed
-
-        ncs    = chunk_size(req_len)
-        offset = offset_fix(fb, ncs)
-
-        first_cut = fb - offset
-        last_cut  = (ub % ncs) + 1
-        parts     = (req_len + first_cut + ncs - 1) // ncs
+        fb, ub, req_len, is_partial, ncs, offset, first_cut, last_cut, parts = parsed
 
         enc_fn = quote(file_name)
         disposition = "inline" if request.query.get("inline") == "1" and mime_type.startswith(("video/", "audio/")) else "attachment"

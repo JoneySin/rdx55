@@ -1,3 +1,4 @@
+from hybrid import core
 import re
 import unicodedata
 from collections import defaultdict
@@ -140,6 +141,7 @@ def duration_seconds(value):
     return total
 
 
+@lru_cache(maxsize=4096)
 def _normalized_title(text):
     text = unicodedata.normalize("NFKC", strip_release_segments(text)[0]).casefold()
     text = _AUDIO_LAYOUT.sub(" ", text)
@@ -302,7 +304,28 @@ def series_title(name):
     return re.sub(r"^[\]\)}\s]+", "", text)
 
 
-def auto_group_plan(rows, blocked=()):
+def _buckets(keys, series, maximum):
+    if core:
+        return core.buckets(keys, series, AUTO_GROUP_MIN, maximum)
+    groups = defaultdict(list)
+    for i, key in enumerate(keys):
+        if key[0]:
+            groups[key[0] if series else key].append(i)
+    return [group for group in groups.values()
+            if AUTO_GROUP_MIN <= len(group) <= maximum
+            and (not series or len({keys[i][2] for i in group}) > 1)]
+
+
+def _accepted_groups(keys, series, maximum, oversized):
+    upper = maximum if oversized is None else max(maximum, len(keys))
+    for group in _buckets(keys, series, upper):
+        if len(group) <= maximum:
+            yield group
+        elif oversized is not None:
+            oversized.append((keys[group[0]][0], len(group)))
+
+
+def auto_group_plan(rows, blocked=(), *, oversized=None):
     blocked = set(blocked or ())
     unique = {}
     for row in rows:
@@ -313,33 +336,26 @@ def auto_group_plan(rows, blocked=()):
                 or ambiguous_release(row.get("name") or row.get("file_name"))):
             blocked.add(fid)
         unique.setdefault(fid, row)
-    available = {fid: row for fid, row in unique.items() if fid not in blocked}
-    by_series = defaultdict(list)
-    for fid, row in available.items():
-        name = row.get("name") or row.get("file_name") or ""
-        key = series_key(name)
-        if len(key) >= 2:
-            by_series[key].append((fid, row))
+    available = [(fid, row) for fid, row in unique.items() if fid not in blocked]
+    names = [row.get("name") or row.get("file_name") or "" for _, row in available]
+    episodes = [episode_identity(name) for name in names]
+    keys = [(key if len(key) >= 2 else "", "", episode)
+            for key, episode in zip(map(series_key, names), episodes)]
+    plans, used = [], set()
+    for indices in _accepted_groups(keys, True, AUTO_SERIES_MAX, oversized):
+        plans.append({"kind": "series", "key": keys[indices[0]][0],
+                      "items": [available[i] for i in indices]})
+        used.update(indices)
 
-    plans, in_series = [], set()
-    for key, entries in by_series.items():
-        identities = {episode_identity(row.get("name") or row.get("file_name")) for _, row in entries}
-        if AUTO_GROUP_MIN <= len(entries) <= AUTO_SERIES_MAX and len(identities) >= 2:
-            plans.append({"kind": "series", "key": key, "items": entries})
-            in_series.update(fid for fid, _ in entries)
-
-    by_quality = defaultdict(list)
-    for fid, row in available.items():
-        if fid in in_series:
-            continue
-        name = row.get("name") or row.get("file_name") or ""
-        title, seconds = quality_title_key(name), duration_seconds(row)
-        if title and seconds:
-            by_quality[(title, seconds, episode_identity(name))].append((fid, row))
-    for (key, seconds, episode), entries in by_quality.items():
-        if AUTO_GROUP_MIN <= len(entries) <= AUTO_QUALITY_MAX:
-            plans.append({"kind": "quality", "key": key, "seconds": seconds,
-                          "episode": episode, "items": entries})
+    remaining = [i for i in range(len(names)) if i not in used]
+    keys = []
+    for i in remaining:
+        seconds = duration_seconds(available[i][1])
+        keys.append((quality_title_key(names[i]) if seconds else "", str(seconds), episodes[i]))
+    for indices in _accepted_groups(keys, False, AUTO_QUALITY_MAX, oversized):
+        key, seconds, episode = keys[indices[0]]
+        plans.append({"kind": "quality", "key": key, "seconds": int(seconds),
+                      "episode": episode, "items": [available[remaining[i]] for i in indices]})
     return plans
 
 

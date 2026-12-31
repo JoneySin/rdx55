@@ -14,3 +14,9 @@
 **/*.py[cod]
 **/.env*
 **/*.session*
+
+!native/
+!native/Cargo.toml
+!native/Cargo.lock
+!native/src/
+!native/src/*.rs

@@ -908,6 +908,14 @@ def _tag_docs(docs, col_name: str):
         doc["source_col"] = col_name
     return docs
 
+async def _search_page(col, query, scored, offset, limit):
+    """Use identical projection and deterministic ordering across all libraries."""
+    fields = FILE_PROJECTION_SCORED if scored else FILE_PROJECTION
+    order = [("score", {"$meta": "textScore"}), ("_id", -1)] if scored else [("_id", -1)]
+    cursor = col.find(query, fields).sort(order).skip(offset).limit(limit)
+    return await cursor.to_list(length=limit)
+
+
 async def _search(col, raw_query: str, regex, offset: int, limit: int, lang=None, bypass_count=False, exclude_grouped=False, grouped_only=False, cached_total=None):
     flt, is_text = build_query_filter(raw_query, regex, lang)
     flt, is_text = await group_tag_search_flt(raw_query, regex, flt, is_text)
@@ -917,14 +925,8 @@ async def _search(col, raw_query: str, regex, offset: int, limit: int, lang=None
 
     col_name = col.name.lower()
 
-    async def read(query, scored):
-        fields = FILE_PROJECTION_SCORED if scored else FILE_PROJECTION
-        order = [("score", {"$meta": "textScore"}), ("_id", -1)] if scored else [("_id", -1)]
-        cursor = col.find(query, fields).sort(order).skip(offset).limit(limit)
-        return await cursor.to_list(length=limit)
-
     try:
-        docs = await read(flt, is_text)
+        docs = await _search_page(col, flt, is_text, offset, limit)
         # An empty later text page must not restart the search in another order.
         if is_text and offset and not docs and await col.find(flt, {"_id": 1}).limit(1).to_list(length=1):
             return [], 0
@@ -946,7 +948,7 @@ async def _search(col, raw_query: str, regex, offset: int, limit: int, lang=None
         if not flt:
             return [], 0
         flt = _apply_group_filter(flt, exclude_grouped, grouped_only)
-        docs = await read(flt, False)
+        docs = await _search_page(col, flt, False, offset, limit)
 
     if not docs:
         return [], 0
@@ -972,14 +974,11 @@ async def get_search_results(query, max_results, offset=0, lang=None, collection
 
     if collection_type == "all" and bypass_count:
         remaining, skip = max_results + 1, max(0, offset)
-        projection = FILE_PROJECTION_SCORED if is_text else FILE_PROJECTION
         sources = []
         for col in (primary, cloud, archive):
             if remaining <= 0:
                 break
-            cursor = col.find(flt, projection)
-            cursor = cursor.sort([("score", {"$meta": "textScore"}), ("_id", -1)]) if is_text else cursor.sort('_id', -1)
-            docs = await cursor.skip(skip).limit(remaining).to_list(length=remaining)
+            docs = await _search_page(col, flt, is_text, skip, remaining)
             if docs:
                 _tag_docs(docs, col.name.lower())
                 results.extend(docs)
@@ -1025,7 +1024,6 @@ async def get_search_results(query, max_results, offset=0, lang=None, collection
 
         rem_limit = max_results
         curr_offset = offset
-        projection = FILE_PROJECTION_SCORED if is_text else FILE_PROJECTION
 
         for col, cnt in [(primary, cnt_p), (cloud, cnt_c), (archive, cnt_a)]:
             if cnt == 0 or rem_limit <= 0: continue
@@ -1034,10 +1032,7 @@ async def get_search_results(query, max_results, offset=0, lang=None, collection
                 curr_offset -= cnt
                 continue
 
-            cursor = col.find(flt, projection)
-            cursor = cursor.sort([("score", {"$meta": "textScore"}), ("_id", -1)]) if is_text else cursor.sort('_id', -1)
-            cursor.skip(curr_offset).limit(rem_limit)
-            docs = await cursor.to_list(length=rem_limit)
+            docs = await _search_page(col, flt, is_text, curr_offset, rem_limit)
 
             results.extend(_tag_docs(docs, col.name.lower()))
 

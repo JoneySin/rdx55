@@ -1,3 +1,9 @@
+FROM rust:1.95-bookworm AS engine
+WORKDIR /build
+COPY native/Cargo.toml native/Cargo.lock ./
+COPY native/src ./src
+RUN PYO3_NO_PYTHON=1 cargo build --release --locked
+
 FROM python:3.11-slim-bookworm
 
 # 1. Runtime, Memory & Timezone Environment
@@ -25,5 +31,8 @@ RUN python -m pip install --no-cache-dir --no-compile --prefer-binary -r require
     && ffprobe -version > /dev/null
 
 COPY . .
+COPY --from=engine /build/target/release/librdx_core.so /app/rdx_core.so
+ENV RDX_ENGINE=rust
+RUN python -c "from hybrid import core; assert core.stream_plan('', 1)[2] == 1"
 EXPOSE 8080
 CMD ["python", "-O", "bot.py"]
