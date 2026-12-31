@@ -120,7 +120,7 @@ function stopLibraryAnimation(container){
 function animateLibrary(container,seenKeys,switching=false){
     stopLibraryAnimation(container);
     container.classList.add('scroll-entries');
-    var cards=container.querySelectorAll(':scope > :is(.grp-card,.file-card,.fc,.act-card,.rb-card,.pl-entry:not(.active))');
+    var cards=container.querySelectorAll(':scope > :is(.grp-card,.file-card,.fc,.act-card,.act-text-card,.rb-card,.pl-entry:not(.active))');
     cards.forEach(function(card){
         card.classList.remove('card-visible','entry-top','entry-bottom');
         card._skipFirstEntry=switching||!!seenKeys&&seenKeys.has(card._playlistEntranceKey);

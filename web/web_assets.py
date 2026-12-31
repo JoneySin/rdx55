@@ -100,8 +100,7 @@ DIRECTORY_FILTER_CSS = """<style>
 DIRECTORY_CSS = """
 
     <style>
-        .dir-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
-        @media(min-width: 768px) { .dir-grid { grid-template-columns: repeat(5, 1fr); gap: 20px; } }
+        .dir-grid { display:grid; }
 
         .s-row-1 { display: flex; gap: 10px; margin-bottom: 12px; position: relative; }
         .s-input { flex: 1; background:var(--bg3); border:1px solid var(--border); padding:12px 16px; color:var(--text); border-radius:8px; outline:none; font-family:inherit; font-weight:600; font-size:14px; transition:0.2s; }
