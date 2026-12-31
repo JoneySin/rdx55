@@ -1,3 +1,5 @@
+import re
+from pymongo.errors import DuplicateKeyError
 import asyncio
 import logging
 import hashlib
@@ -65,13 +67,19 @@ class OTPRateLimited(Exception):
     pass
 
 
+def email_filter(email):
+    # Legacy accounts may contain mixed case and surrounding spaces.
+    return {"$regex": r"^\s*" + re.escape(email.strip()) + r"\s*$", "$options": "i"}
+
+
 class WebAuthDB:
     def __init__(self, db):
         self.col = db["web_users"]
         self.sessions = db["web_sessions"]
 
     async def create_user(self, tg_id, email, password):
-        if await self.col.find_one({"$or": [{"tg_id": tg_id}, {"email": email}]}, {"_id": 1}):
+        email = email.strip().lower()
+        if await self.col.find_one({"$or": [{"tg_id": tg_id}, {"email": email_filter(email)}]}, {"_id": 1}):
             return False, "Telegram ID or Email already registered!"
 
         user_data = {
@@ -80,13 +88,16 @@ class WebAuthDB:
             "password": await _password_work(hash_password, password),
             "joined_date": get_local_now()
         }
-        await self.col.insert_one(user_data)
+        try:
+            await self.col.insert_one(user_data)
+        except DuplicateKeyError:
+            return False, "Telegram ID or Email already registered!"
         return True, "Account Created Successfully!"
 
     async def verify_login(self, email, password):
         if not isinstance(email, str) or not isinstance(password, str):
             return None
-        user = await self.col.find_one({"email": email})
+        user = await self.col.find_one({"email": email_filter(email)})
         if not user or not await _password_work(verify_password, password, user.get("password")):
             return None
         old_hash = user["password"]
@@ -96,7 +107,7 @@ class WebAuthDB:
                 {"_id": user["_id"], "password": old_hash}, {"$set": {"password": new_hash}}
             )
             if not result.matched_count:
-                user = await self.col.find_one({"_id": user["_id"], "email": email})
+                user = await self.col.find_one({"_id": user["_id"], "email": user["email"]})
                 if not user or not await _password_work(verify_password, password, user.get("password")):
                     return None
             else:
@@ -243,8 +254,22 @@ class Database:
     async def total_chat_count(self):
         return await self.groups.count_documents({})
 
-    async def update_settings(self, gid, st):
-        await self.groups.update_one({"id": int(gid)}, {"$set": {"settings": st}}, upsert=True)
+    async def update_group_setting(self, gid, key, value=None):
+        """Set one switch or atomically invert its persisted value."""
+        if key not in ("search_enabled", "auto_delete", "spell_check"):
+            raise ValueError("Invalid group switch")
+        field = "settings." + key
+        if value is None:
+            current = {"$ifNull": ["$" + field, self.df_set[key]]}
+            update = [{"$set": {field: {"$eq": [current, False]}}}]
+        elif isinstance(value, bool):
+            update = {"$set": {field: value}}
+        else:
+            raise ValueError("Expected a boolean")
+        row = await self.groups.find_one_and_update(
+            {"id": int(gid)}, update, projection={"settings": 1},
+            upsert=True, return_document=ReturnDocument.AFTER)
+        return {**self.df_set, **row["settings"]}
 
     async def get_settings(self, gid):
         return {**self.df_set, **((await self.groups.find_one({"id": int(gid)}, {"settings": 1})) or {}).get("settings", {})}
@@ -368,20 +393,15 @@ class Database:
 
     async def get_today_logged_in_users_count(self):
         try:
-            from utils import temp
-            ram_users = set()
-
-            now = time.time()
-            for session_data in temp.USER_SESSIONS.values():
-                if session_data.get("expiry", 0) > now:
-                    ram_users.add(session_data.get("tg_id"))
-
-            today_start = get_local_now().astimezone(timezone.utc) - timedelta(days=1)
-            db_cursor = self.db["web_users"].find({"last_login": {"$gte": today_start}}, {"tg_id": 1})
-            async for user in db_cursor:
-                ram_users.add(user.get("tg_id"))
-
-            return len(ram_users)
+            now = get_local_now()
+            midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+            # web_users has one document per Telegram ID. An active session
+            # can predate today and is not itself a login event.
+            return await self.db["web_users"].count_documents({
+                "last_login": {"$gte": midnight.astimezone(timezone.utc),
+                               "$lte": now.astimezone(timezone.utc)},
+                "tg_id": {"$ne": None},
+            })
         except Exception as e:
             logger.error(f"Error counting logged in users: {e}")
             return 0

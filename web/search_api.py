@@ -16,7 +16,8 @@ import urllib.parse
 from collections import OrderedDict, Counter, defaultdict, deque
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
-from functools import wraps
+from functools import cache, wraps
+from pathlib import Path
 from lru import LRU
 from aiohttp import web
 from media_queue import background_send
@@ -29,19 +30,21 @@ from stream_security import sign_params, STREAM_TTL, verify
 from info import BIN_CHANNEL, ADMINS, is_bot_admin, BOT_TOKEN, MAX_WEB_RESULTS, MAX_THUMB_CACHE, MEDIA_STORAGE_CHANNEL
 from database.ia_filterdb import invalidate_recent, COLLECTIONS, FILE_COLLECTIONS, groups, group_seq, group_search_cursors, get_files_by_ids, find_phrase_files, search_groups, get_groups_by_ids, get_search_results, get_recent_files, db as filter_db, delete_single_file, permanently_delete_source_file, build_media_meta, doc_resolution_text, msg_media, FILE_PROJECTION, FILE_PROJECTION_SCORED, GROUP_PROJECTION, GROUP_LIBRARY_ORDER, _build_regex, _strict_text_query, build_query_filter, build_actor_search_filter, actors, group_tag_gids, group_tag_or_clause, is_group_id_query, invalidate_group_tag_cache, unpack_new_file_id, propagate_file_edit, propagate_file_fields, hide_from_master
 from database.ia_filterdb import reconcile_manual_resolution
-from web.utils.custom_dl import TGCustomYield
 from web.utils.media_info import get_media_info, prime_media_info
+from web.utils.shared_work import shared_read, shared_task
 from media_probe import probe_telegram_file, should_probe_media
 from database.users_chats_db import db
 from database import ia_filterdb as library_db
 from web.web_assets import get_auth as web_get_auth, get_client_ip, fast_json, fast_json_response, DEFAULT_MEDIA_MODE
 from web.media_cards import MEDIA_CARD_JS
+from web.media_urls import file_thumbnail, group_cover, thumbnail_version
 from web.playlist_picker import PLAYLIST_PICKER
 from web.brand import BRAND_MARKUP, BRAND_CSS, FAVICON_LINKS
 from web.theme import THEME_TOKENS, MINI_SKIN
 from web.player_assets import PLAYER_UI
 from web.grouping import (AUTO_QUALITY_MAX, AUTO_SERIES_MAX, GROUP_TYPES,
-                          ambiguous_episode, ambiguous_release, auto_group_plan, duration_seconds, assign_episode_labels, episode_assignments, episode_identity, episode_number, filename_release_label, group_type,
+                          ambiguous_episode, ambiguous_release, auto_group_plan, duration_seconds, assign_episode_labels, episode_assignments, episode_identity,
+                          episode_sort_key, filename_release_label, group_type, label_episode_key,
                           order_series, quality_title_key, series_key, series_title, strip_release_segments)
 
 logger = logging.getLogger(__name__)
@@ -136,7 +139,7 @@ async def _queue_backup(*args):
 
 
 async def _store_poster(target_collection, col_name, fid, existing, thumb_id, img_bytes):
-    saved_thumb_id = thumb_id
+    fields = {"thumb_url": f"TG_ID:{thumb_id}"}
     try:
         with io.BytesIO(img_bytes) as photo_buf:
             photo_buf.name = f"thumb_{fid}.jpg"
@@ -144,27 +147,20 @@ async def _store_poster(target_collection, col_name, fid, existing, thumb_id, im
                 temp.BOT.send_photo,
                 chat_id=MEDIA_STORAGE_CHANNEL, photo=photo_buf
             )
-        photo_obj = getattr(uploaded, "photo", None)
-        sizes = getattr(photo_obj, "sizes", None) if photo_obj else None
-        uploaded_id = (
-            getattr(sizes[-1], "file_id", None)
-            if sizes else getattr(photo_obj, "file_id", None)
-        )
-        if uploaded_id:
-            saved_thumb_id = uploaded_id
+        fields = library_db.stored_thumbnail_fields(uploaded) or fields
     except Exception:
         logger.warning("Thumbnail re-upload to MEDIA_STORAGE_CHANNEL failed; using extracted thumb_id", exc_info=True)
     observed_thumb = (existing or {}).get("thumb_url", {"$exists": False})
     result = await target_collection.update_one(
         {"_id": fid, "thumb_url": observed_thumb, "is_thumb_permanent": {"$ne": True},
          "thumb_source": {"$ne": "web"}, "thumb_admin_set": {"$ne": True}},
-        {"$set": {"thumb_url": f"TG_ID:{saved_thumb_id}"}}
+        {"$set": fields}
     )
     if not result.matched_count:
         return
     await propagate_file_fields(
         fid,
-        set_fields={"thumb_url": f"TG_ID:{saved_thumb_id}"},
+        set_fields=fields,
         guard={"is_thumb_permanent": {"$ne": True}, "thumb_source": {"$ne": "web"},
                "thumb_admin_set": {"$ne": True}},
         skip_collections=[col_name],
@@ -175,6 +171,37 @@ def _remember_upload(key, revision, image):
     # Bound memory and only serve JPEG data from the existing JPEG endpoint.
     if len(image) <= 512 * 1024 and image.startswith(b"\xff\xd8\xff") and image.endswith(b"\xff\xd9"):
         thumb_cache[f"{key}:{revision}"] = bytes(image)
+
+
+_preview_repairs = {}
+_preview_worker = asyncio.Semaphore(1)
+
+
+def _schedule_preview_repair(col, fid, existing, msg, image, cache_key):
+    if not existing.get(library_db.RESOLUTION_POLICY_FIELD):
+        return False
+    if fid in _preview_repairs:
+        return True
+    if len(_preview_repairs) >= 24:
+        return False
+    try:
+        from plugins.temp.repair_library_TEMP import repair_web_preview
+    except ImportError:
+        return False
+
+    async def work():
+        try:
+            async with _preview_worker:
+                changed = await repair_web_preview(temp.BOT, col, fid, existing, msg, image)
+                if changed and not image:
+                    thumb_cache.pop(cache_key, None)
+        except Exception:
+            logger.warning("Background preview repair interrupted", exc_info=True)
+        finally:
+            _preview_repairs.pop(fid, None)
+
+    _preview_repairs[fid] = asyncio.create_task(work())
+    return True
 
 
 async def _get_or_fetch_thumb(fid, col_name="primary", is_retry=False, version="", *, saved_only=False):
@@ -200,7 +227,7 @@ async def _get_or_fetch_thumb(fid, col_name="primary", is_retry=False, version="
             target_collection = FILE_COLLECTIONS[col_name]
             existing = await target_collection.find_one(
                 {"_id": fid},
-                {"thumb_url": 1, "thumb_revision": 1, "is_thumb_permanent": 1,
+                {library_db.RESOLUTION_POLICY_FIELD: 1, "thumb_url": 1, "thumb_revision": 1, "is_thumb_permanent": 1,
                  "thumb_source": 1, "thumb_admin_set": 1,
                  "duration": 1, "meta": 1, "file_ref": 1, "file_size": 1, "file_name": 1}
             )
@@ -208,6 +235,11 @@ async def _get_or_fetch_thumb(fid, col_name="primary", is_retry=False, version="
                 thumb_cache[cache_key] = "NO_THUMB"
                 return None
 
+            indexed_preview = (existing.get(library_db.RESOLUTION_POLICY_FIELD)
+                               and not existing.get("is_thumb_permanent")
+                               and not existing.get("thumb_admin_set") and existing.get("thumb_source") != "web")
+            if saved_only and indexed_preview:
+                return None  # Only an actual view should start repair.
             if existing and (existing.get("thumb_url") or "").startswith("TG_ID:"):
                 saved_thumb_id = existing["thumb_url"].replace("TG_ID:", "")
                 try:
@@ -216,6 +248,8 @@ async def _get_or_fetch_thumb(fid, col_name="primary", is_retry=False, version="
                     if file_data:
                         img_bytes = file_data.getvalue()
                         thumb_cache[cache_key] = img_bytes
+                        if indexed_preview:
+                            _schedule_preview_repair(target_collection, fid, existing, None, img_bytes, cache_key)
                         return img_bytes
                 except FloodWait:
                     return None
@@ -237,26 +271,27 @@ async def _get_or_fetch_thumb(fid, col_name="primary", is_retry=False, version="
                     msg = await background_send(
                         temp.BOT.send_cached_media, chat_id=BIN_CHANNEL, file_id=existing.get("file_ref") or fid
                     )
-                    thumb_id = None
-
                     await db.add_to_delete_queue(BIN_CHANNEL, msg.id, 5)
-                    await _schedule_thumb_backfill(target_collection, fid, existing, msg)
-
-                    if msg.video and msg.video.thumbs and len(msg.video.thumbs) > 0:
-                        thumb_id = msg.video.thumbs[0].file_id
-                    elif msg.document and msg.document.thumbs and len(msg.document.thumbs) > 0:
-                        thumb_id = msg.document.thumbs[0].file_id
-
+                    media = msg_media(msg) or getattr(msg, "video", None) or getattr(msg, "document", None)
+                    thumbs = getattr(media, "thumbs", None) or []
+                    thumb_id = library_db.best_thumbnail_id(media) or (thumbs[0].file_id if thumbs else None)
+                    img_bytes = None
                     if thumb_id:
-                        file_data = await temp.BOT.download_media(thumb_id, in_memory=True)
-                        if file_data:
-                            img_bytes = file_data.getvalue()
-                            thumb_cache[cache_key] = img_bytes
+                        try:
+                            file_data = await temp.BOT.download_media(thumb_id, in_memory=True)
+                            if file_data:
+                                with file_data:
+                                    img_bytes = file_data.getvalue()
+                        except FloodWait:
+                            raise
+                        except Exception:
+                            logger.debug("Preview download failed, trying video fallback", exc_info=True)
+                    if not _schedule_preview_repair(target_collection, fid, existing, msg, img_bytes, cache_key):
+                        await _schedule_thumb_backfill(target_collection, fid, existing, msg)
+                        if img_bytes:
                             await _queue_backup(target_collection, col_name, fid, existing, thumb_id, img_bytes)
-                            return img_bytes
-                    else:
-                        thumb_cache[cache_key] = "NO_THUMB"
-                        return None
+                    thumb_cache[cache_key] = img_bytes or "NO_THUMB"
+                    return img_bytes or None
 
                 except FloodWait as exc:
                     logger.info("Thumbnail deferred for Telegram cooldown (%ss)", exc.value)
@@ -307,14 +342,17 @@ async def _backfill_media_meta(col, fid, existing, msg):
             except (TypeError, ValueError):
                 pass
         observed_meta = existing.get("meta", {"$exists": False})
-        saved = await col.update_one({"_id": fid, "meta": observed_meta}, {"$set": set_payload})
+        # Automatic backfills are hints. Never replace a checked resolution
+        # on another copy or a concurrent admin edit.
+        guard = library_db.UNVERIFIED_RESOLUTION
+        saved = await col.update_one({"_id": fid, "meta": observed_meta, **guard}, {"$set": set_payload})
         if saved.matched_count:
             if "meta.v" in set_payload:
-                await propagate_file_fields(fid, set_fields=set_payload, skip_collections=[col])
+                await propagate_file_fields(fid, set_fields=set_payload, guard=guard, skip_collections=[col])
             else:
                 await propagate_file_fields(
                     fid, set_fields=set_payload,
-                    guard={"$or": [{"meta.w": {"$exists": False}}, {"meta.w": 0}]},
+                    guard={**guard, "$or": [{"meta.w": {"$exists": False}}, {"meta.w": 0}]},
                     skip_collections=[col],
                 )
         if saved.matched_count and pdur > 0:
@@ -382,7 +420,7 @@ _warm_slots = asyncio.Semaphore(3)
 
 
 def _warm_thumbnail(doc, epoch):
-    key = (doc["_id"], doc.get("source_col", "primary"), _thumb_version(doc))
+    key = (doc["_id"], doc.get("source_col", "primary"), thumbnail_version(doc))
     if key in _warming or len(_warming) >= 24:
         return
     _warming.add(key)
@@ -401,16 +439,16 @@ def _warm_thumbnail(doc, epoch):
 
 
 async def bg_prefetch_worker(tg_id, q, col, mode, prefetch_offset, lim):
-    cache_key = (tg_id, q, col, mode, prefetch_offset, lim)
+    cache_key = (library_db._recent_generation, tg_id, q, col, mode, prefetch_offset, lim)
     epoch = _SEARCH_CACHE_EPOCH
     pending = (epoch, cache_key)
     if cache_key in PREFETCH_CACHE or pending in _prefetch_pending or len(_prefetch_pending) >= 40:
         return
     _prefetch_pending.add(pending)
     try:
-        docs, next_off = await _fetch_page(q, col, prefetch_offset, lim)
+        docs, next_off = await _shared_file_page(q, col, prefetch_offset, lim)
 
-        if docs and epoch == _SEARCH_CACHE_EPOCH:
+        if docs and epoch == _SEARCH_CACHE_EPOCH and cache_key[0] == library_db._recent_generation:
             PREFETCH_CACHE[cache_key] = (docs, next_off)
 
             if mode != "none":
@@ -472,11 +510,6 @@ async def get_user_role(req):
     return (role, tg_id) if role else (None, None)
 
 
-def _thumb_version(doc):
-    raw = str(doc.get("thumb_url") or "")
-    return str(doc.get("thumb_revision") or (f"{zlib.crc32(raw.encode('utf-8')):08x}" if raw.startswith("TG_ID:") else "0"))
-
-
 def _row_in_collection(row, col):
     copies = row.get("copies")
     if col in ("all", "master"):
@@ -492,32 +525,27 @@ def _build_results_list(all_m, mode):
         fid = d.get("file_ref") or d.get("_id")
         db_id = d.get("_id")
         source_collection_name = d.get("source_col", "primary")
+        seconds = duration_seconds(d)
         detected_res = doc_resolution_text(d)
         display_res, _ = _quality_description(d.get("quality_override"), detected_res, d.get("file_name"))
 
-        if mode == "none":
-            tg_thumb = ""
-            poster_url = ""
-        else:
-            v_salt = _thumb_version(d)
-            tg_thumb = f"/api/thumb?file_id={urllib.parse.quote(str(db_id), safe='')}&col={urllib.parse.quote(str(source_collection_name), safe='')}&v={urllib.parse.quote(str(v_salt), safe='')}"
-            poster_url = tg_thumb
+        tg_thumb = "" if mode == "none" else file_thumbnail(d)
 
         results_list.append({
             "file_id": db_id,
             "name": d.get("file_name", "Unknown File"),
             "episode_hint": episode_identity(d.get("file_name")),
             "size": get_size(d.get("file_size", 0)),
-            "duration": get_duration_str(duration_seconds(d)),
-            "duration_seconds": duration_seconds(d),
+            "duration": get_duration_str(seconds),
+            "duration_seconds": seconds,
             "res": display_res,
             "detected_res": detected_res,
             "quality_override": str(d.get("quality_override") or ""),
-            "type": d.get("file_type", "document").upper(),
+            "type": (d.get("file_type") or "document").upper(),
             "source": source_collection_name.capitalize(),
             "raw_collection": source_collection_name,
             "copies": list(d.get("copies") or ()) or [source_collection_name],
-            "poster": poster_url,
+            "poster": tg_thumb,
             "tg_thumb": tg_thumb,
             "stream_id": fid,
             "watch": f"/setup_stream?file_id={fid}&mode=watch",
@@ -873,11 +901,10 @@ def group_results(results, manual=None, blocked=None):
         rep = choices[0]
         thumb = next((d.get("tg_thumb") for d in choices if d.get("tg_thumb")), "")
         if mg and thumb:
-            revision = urllib.parse.quote(str(mg.get("thumb_revision") or mg.get("updated_at") or 0), safe="")
             if mg.get("thumb_url"):
-                thumb = f"/api/group/thumb?gid={urllib.parse.quote(gid, safe='')}&v={revision}"
+                thumb = group_cover(mg, custom=True)
             elif mg.get("thumb_fid") and mg.get("thumb_col"):
-                thumb = f"/api/thumb?file_id={urllib.parse.quote(str(mg['thumb_fid']), safe='')}&col={urllib.parse.quote(str(mg['thumb_col']), safe='')}&v={revision}"
+                thumb = group_cover(mg, custom=False)
         if mg:
             title = _html.escape(_display_group_name(mg, vlist))
             key = "m" + gid
@@ -926,6 +953,15 @@ async def _fetch_page(q, col, off, lim):
         return await get_recent_files(lim, offset=off, collection_type=col)
     docs, nxt, _, _ = await get_search_results(q, lim, offset=off, collection_type=col, bypass_count=True)
     return docs, nxt
+
+
+_file_reads = {}
+
+
+async def _shared_file_page(q, col, off, lim):
+    # Auth, presentation and user-specific prefetch state stay with the caller.
+    key = (_SEARCH_CACHE_EPOCH, library_db._recent_generation, q, col, off, lim)
+    return await shared_read(_file_reads, key, _fetch_page, q, col, off, lim)
 
 
 GROUP_RESCAN_SECS = 6 * 3600
@@ -1639,6 +1675,10 @@ async def actor_search_page(actor_id, search_query, final_tags, col, offset, lim
     return await _cursor_search_page(context, col, offset, limit, mode, gf, initial_groups, raw_fetch)
 
 
+async def _read_file_page(collection, query, fields, order, skip, take):
+    return await collection.find(query, fields).sort(order).skip(skip).limit(take).to_list(length=take)
+
+
 async def _ordered_file_page(q, col, offset, limit, plans=None, *, actor_filter=None):
     if col == 'all':
         sources = ('master',) if FILE_COLLECTIONS.get('master') is not None else ('primary', 'cloud', 'archive')
@@ -1646,7 +1686,7 @@ async def _ordered_file_page(q, col, offset, limit, plans=None, *, actor_filter=
         sources = (col,)
     if not q and actor_filter is None:
         ordered = {name: FILE_COLLECTIONS[name] for name in sources if FILE_COLLECTIONS.get(name) is not None}
-        return await get_recent_files(limit, offset, col, ordered_sources=ordered)
+        return await get_recent_files(limit, offset, col, cache_first=True, ordered_sources=ordered)
     result, skip = [], offset
     target = limit + 1
     regex = _build_regex(q) if q else None
@@ -1682,10 +1722,8 @@ async def _ordered_file_page(q, col, offset, limit, plans=None, *, actor_filter=
         take = target - len(result)
         projection = FILE_PROJECTION_SCORED if text_search else FILE_PROJECTION
         order = [('score', {'$meta': 'textScore'}), ('_id', -1)] if text_search else [('_id', -1)]
-        async def read_page(flt, fields, sort):
-            return await collection.find(flt, fields).sort(sort).skip(skip).limit(take).to_list(length=take)
         try:
-            docs = await read_page(query, projection, order)
+            docs = await _read_file_page(collection, query, projection, order, skip, take)
         except Exception as exc:
             if not text_search:
                 raise
@@ -1700,7 +1738,7 @@ async def _ordered_file_page(q, col, offset, limit, plans=None, *, actor_filter=
             plans[source] = query, text_search
             if query is None:
                 continue
-            docs = await read_page(query, FILE_PROJECTION, [('_id', -1)])
+            docs = await _read_file_page(collection, query, FILE_PROJECTION, [('_id', -1)], skip, take)
         if docs:
             for doc in docs:
                 if actor_filter is not None:
@@ -1818,7 +1856,8 @@ async def _collection_results_page(q, col, offset, limit, mode, groups_only):
     async def get_group_plan():
         nonlocal group_plan
         if group_plan is None:
-            group_plan = await _group_records_query(q, first if complete_groups else None, limit)
+            capture_first = state["phase"] == "groups" and not state["gg"]
+            group_plan = await _group_records_query(q, first if capture_first else None, limit)
         return group_plan
 
     if state['phase'] == 'groups':
@@ -1889,21 +1928,16 @@ async def _catalog_page(q, col, off, limit, mode, groups_only):
     cached = _master_pages.get(key)
     if cached and cached[0] > time.monotonic():
         return cached[1]
-    task = _master_pending.get(key)
-    if task is None:
-        async def run():
-            try:
-                page = await _collection_results_page(*args)
-                # The home feed only shares in-flight work. Recent data has its own cache.
-                if q and key[0] == _SEARCH_CACHE_EPOCH and sum(len(c.get("variants", ())) for c in page[0]) <= 300:
-                    _master_pages[key] = (time.monotonic() + _MASTER_SEARCH_TTL, page)
-                return page
-            finally:
-                _master_pending.pop(key, None)
-        task = asyncio.create_task(run())
-        _master_pending[key] = task
-        task.add_done_callback(lambda done: None if done.cancelled() else done.exception())
-    return await asyncio.shield(task)
+
+    async def build():
+        page = await _collection_results_page(*args)
+        # The home feed only shares in-flight work. Recent data has its own cache.
+        if (q and key[:2] == (_SEARCH_CACHE_EPOCH, library_db._recent_generation)
+                and sum(len(c.get("variants", ())) for c in page[0]) <= 300):
+            _master_pages[key] = (time.monotonic() + _MASTER_SEARCH_TTL, page)
+        return page
+
+    return await shared_read(_master_pending, key, build)
 
 
 @search_routes.get("/api/search")
@@ -1975,7 +2009,8 @@ async def api_search(req):
         })
 
     cache_epoch = _SEARCH_CACHE_EPOCH
-    trend_key = (col, mode, q.lower(), lim)
+    generation = library_db._recent_generation
+    trend_key = (generation, col, mode, q.lower(), lim)
     if off == 0:
         now_ts = time.time()
         if trend_key in TRENDING_CACHE and TRENDING_CACHE[trend_key]["expiry"] > now_ts:
@@ -1984,14 +2019,15 @@ async def api_search(req):
             if _PREFETCH_NEXT_PAGE and cached["next_offset"]:
                 asyncio.create_task(bg_prefetch_worker(tg_id, q, col, mode, cached["next_offset"], lim))
 
-            return web.json_response({
+            return fast_json_response({
                 "results": await _finalize(cached["results"], want_group, gf, mode),
                 "total": off + len(cached["results"]) + (1 if cached["next_offset"] else 0),
                 "next_offset": cached["next_offset"],
-                "is_admin": role == "admin"
-            }, dumps=fast_json)
+                "is_admin": role == "admin",
+                "is_recent": False,
+            })
 
-    current_cache_key = (tg_id, q, col, mode, off, lim)
+    current_cache_key = (generation, tg_id, q, col, mode, off, lim)
     all_m = []
     next_offset = ""
 
@@ -2000,7 +2036,7 @@ async def api_search(req):
         del PREFETCH_CACHE[current_cache_key]
 
     if not all_m:
-        all_m, next_offset = await _fetch_page(q, col, off, lim)
+        all_m, next_offset = await _shared_file_page(q, col, off, lim)
 
     has_more = bool(next_offset)
 
@@ -2009,7 +2045,7 @@ async def api_search(req):
 
     results_list = _build_results_list(all_m, mode)
 
-    if off == 0 and results_list and cache_epoch == _SEARCH_CACHE_EPOCH:
+    if off == 0 and results_list and cache_epoch == _SEARCH_CACHE_EPOCH and generation == library_db._recent_generation:
         TRENDING_CACHE[trend_key] = {
             "results": results_list,
             "next_offset": next_offset,
@@ -2092,7 +2128,7 @@ def _switch_item(fid, doc, label):
         quality_key, _ = _quality_label(detected, str(doc.get("file_name") or ""))
     return {"file_id": fid, "name": str(doc.get("file_name") or "Untitled"),
             "label": str(label or ""), "quality_key": quality_key,
-            "thumb_col": doc.get("source_col") or "master", "thumb_revision": _thumb_version(doc),
+            "thumb_col": doc.get("source_col") or "master", "thumb_revision": thumbnail_version(doc),
             "duration": get_duration_str(duration_seconds(doc)), "size": size, "res": detected}
 
 
@@ -2153,6 +2189,7 @@ async def _switches_for(fid, *, admin=False):
 
     members = list(dict.fromkeys(str(member) for member in (group.get("file_ids") or []) if member))
     member_docs = {d["_id"]: d for d in await get_files_by_ids(members)}
+    apply_group_quality_labels(group, member_docs)
     live = [member for member in members if member in member_docs]
     if fid not in member_docs or len(live) < 2:
         return None
@@ -2294,9 +2331,7 @@ async def _stream_reference(fid):
 
 async def _prepare_stream(client, fid, count_play):
     msg = await client.send_cached_media(chat_id=BIN_CHANNEL, file_id=fid)
-    primed = prime_media_info(msg)
-    if primed:
-        TGCustomYield.warm_media_session(primed.file_id_obj)
+    prime_media_info(msg, warm=True)
     cleanup = db.add_to_delete_queue(BIN_CHANNEL, msg.id, STREAM_TTL)
     if count_play:
         await asyncio.gather(cleanup, db.track_video_play())
@@ -2321,18 +2356,8 @@ async def _tunnel_stream(fid: str, mode: str, *, resolve: bool = True) -> str:
         if cached and cached[0] > time.monotonic():
             await db.track_video_play()
             return cached[1]
-    task = _stream_jobs.get(key)
-    owner = task is None or task.done()
     count_play = mode in ("watch", "inline")
-    if owner:
-        task = asyncio.create_task(_prepare_stream(client, fid, count_play))
-        _stream_jobs[key] = task
-        def finished(done):
-            if _stream_jobs.get(key) is done:
-                _stream_jobs.pop(key, None)
-            if not done.cancelled():
-                done.exception()
-        task.add_done_callback(finished)
+    task, owner = shared_task(_stream_jobs, key, _prepare_stream, client, fid, count_play)
     msg = await asyncio.shield(task)
     if count_play and not owner:
         await db.track_video_play()
@@ -2483,6 +2508,7 @@ async def api_file_editor(req):
         detected = doc_resolution_text(doc) or _quality_label("", doc.get("file_name", ""))[0]
         return web.json_response({"group_id": str(owner["_id"]) if owner else "",
                                   "quality_override": str(doc.get("quality_override") or ""),
+                                  "resolution_status": await library_db.editor_verification_status(doc, col),
                                   "detected_quality": detected}, dumps=fast_json,
                                  headers={"Cache-Control": "no-store"})
     except Exception as e:
@@ -2583,7 +2609,8 @@ async def api_edit_name(req):
             thumb_cache.pop(f"{target_col}:{fid}", None)
 
         try:
-            await reconcile_manual_resolution(fid, clear_quality=clear_quality)
+            if quality is not None:
+                await reconcile_manual_resolution(fid, clear_quality=clear_quality)
         except Exception:
             logger.exception("File edit saved, but manual resolution status could not be synchronized")
             return web.json_response({"partial": True, "error": "File changes were saved, but failed-list status could not be synchronized. Please retry."}, status=500, dumps=fast_json)
@@ -2642,7 +2669,9 @@ async def _group_cleanup(pull_ids=None, strict=False, dissolve_ids=()):
             if deleted.deleted_count:
                 await _mark_files(members, "", expected_gid=gid, strict=True)
                 thumb_cache.pop(f"g:{gid}", None)
-        await groups.delete_many({"file_ids": {"$size": 0}})
+        # Targeted cleanup already removed all affected empty groups above.
+        if not dissolve_ids and not pull_ids:
+            await groups.delete_many({"file_ids": {"$size": 0}})
     except Exception as e:
         logger.warning(f"group cleanup failed: {e}")
         if strict:
@@ -2725,6 +2754,12 @@ async def _admin_json(req):
 def _quality_labels(group):
     return {entry["id"]: entry["label"] for entry in (group or {}).get("quality_labels") or []
             if isinstance(entry, dict) and entry.get("id") and entry.get("label")}
+
+
+def apply_group_quality_labels(group, docs):
+    for member, label in _quality_labels(group).items():
+        if member in docs:
+            docs[member] = dict(docs[member], quality_override=label)
 
 
 def _quality_updates(data, members, group=None):
@@ -3163,43 +3198,30 @@ async def api_group_preview(req):
                    if group_type(g) == "series" else [])
         ordered = list(dict.fromkeys(ordered + members))
         sample = ordered[:5]
-        remaining = set(sample)
-        docs = {}
-        for source, col in FILE_COLLECTIONS.items():
-            if not remaining:
-                break
-            found = await col.find({"_id": {"$in": list(remaining)}},
-                                   {"file_name": 1, "meta": 1, "quality_override": 1, "thumb_url": 1, "thumb_revision": 1}).to_list(length=len(remaining))
-            for doc in found:
-                docs[doc["_id"]] = (doc, source)
-                remaining.discard(doc["_id"])
+        docs = await library_db.lookup_file_documents(sample, FILE_COLLECTIONS, {
+            "file_name": 1, "meta": 1, "quality_override": 1, "thumb_url": 1, "thumb_revision": 1})
 
         labels = {item.get("id"): str(item.get("label") or "") for item in (g.get("episode_labels") or [])
                   if isinstance(item, dict) and item.get("id")}
         quality_labels = _quality_labels(g)
         preview_members = []
         for fid in sample:
-            doc, source = docs.get(fid, ({}, ""))
+            doc = docs.get(fid, {})
+            source = doc.get("source_col", "")
             name = str(doc.get("file_name") or "")
             label = labels.get(fid, "") if group_type(g) == "series" else quality_labels.get(fid) or _quality_description(doc.get("quality_override"), doc_resolution_text(doc), name)[0]
             preview_members.append({"name": name or "File unavailable", "label": label,
                                     "source": source, "available": bool(doc)})
 
-        revision = urllib.parse.quote(str(g.get("thumb_revision") or g.get("updated_at") or 0), safe="")
         cover, cover_label = "", ""
-        if str(g.get("thumb_url") or "").startswith("TG_ID:"):
-            cover = f"/api/group/thumb?gid={urllib.parse.quote(gid, safe='')}&v={revision}"
-            cover_label = "Group cover"
-        elif g.get("thumb_fid") in member_set and g.get("thumb_col") in FILE_COLLECTIONS:
-            cover = (f"/api/thumb?file_id={urllib.parse.quote(str(g['thumb_fid']), safe='')}"
-                     f"&col={urllib.parse.quote(str(g['thumb_col']), safe='')}&v={revision}")
+        custom = str(g.get("thumb_url") or "").startswith("TG_ID:")
+        if custom or (g.get("thumb_fid") in member_set and g.get("thumb_col") in FILE_COLLECTIONS):
+            cover = group_cover(g, custom=custom)
             cover_label = "Group cover"
         else:
             for fid in sample:
                 if fid in docs:
-                    doc, source = docs[fid]
-                    cover = (f"/api/thumb?file_id={urllib.parse.quote(str(fid), safe='')}"
-                             f"&col={urllib.parse.quote(source, safe='')}&v={urllib.parse.quote(_thumb_version(doc), safe='')}")
+                    cover = file_thumbnail(docs[fid])
                     cover_label = "Sample file"
                     break
         result = {"id": gid, "num": g.get("num") or gid, "name": _display_group_name(g),
@@ -3249,6 +3271,21 @@ async def _check_episode_add(target, items, episode):
     return None
 
 
+def _group_cover_fields(data, members):
+    fields = {}
+    if "thumb_file_id" in data:
+        fid = str(data.get("thumb_file_id") or "").strip()
+        col = str(data.get("thumb_col") or "").strip().lower()
+        if fid and (col not in FILE_COLLECTIONS or fid not in members):
+            raise ValueError("Thumbnail must be a file in this group and in a file collection.")
+        fields.update(thumb_fid=fid, thumb_col=col if fid else "")
+    if data.get("clear_custom"):
+        fields["thumb_url"] = ""
+    if fields:
+        fields["thumb_revision"] = uuid.uuid4().hex
+    return fields
+
+
 @search_routes.post("/api/group/save")
 @_serialize_group_writes
 async def api_group_save(req):
@@ -3295,6 +3332,7 @@ async def api_group_save(req):
                 return web.json_response({"error": problem}, status=409, dumps=fast_json)
         auto_keys = sorted(set().union(*(_file_auto_keys(name) for _, name in items)))
         try:
+            cover = _group_cover_fields(data, set(file_ids).union((target or {}).get("file_ids") or []))
             episode_data = _episode_updates(data, file_ids) if not target else {}
             if not target:
                 episode_data.update(_quality_updates(data, file_ids))
@@ -3311,16 +3349,14 @@ async def api_group_save(req):
                 add["files"] = {"$each": [{"id": i, "name": n} for i, n in fresh]}
             if auto_keys:
                 add["auto_keys"] = {"$each": auto_keys}
-            changes = {"updated_at": now, "scanned_at": 0}
+            changes = {"updated_at": now, "scanned_at": 0, "manual_edit": True, **cover}
             if episode and episode.get("create") and target.get("episode_order"):
                 # Insert a missing episode without reordering the admin's other entries.
-                def rank(key):
-                    season, number, _ = episode_number(key)
-                    return season or 0, number
+                rank = episode_sort_key(episode["key"])
 
                 ordered = [r for r in await _episode_rows(target) if r["file_id"] != file_ids[0]]
                 pos = next((i for i, r in enumerate(ordered) if r["episode_detected_label"]
-                            and rank(r["episode_detected_label"]) > rank(episode["key"])), len(ordered))
+                            and episode_sort_key(r["episode_detected_label"]) > rank), len(ordered))
                 changes["episode_order"] = [r["file_id"] for r in ordered]
                 changes["episode_order"].insert(pos, file_ids[0])
             if episode and not fresh:
@@ -3355,8 +3391,10 @@ async def api_group_save(req):
                 "files": members,
                 "auto_keys": auto_keys, "excluded": [], "group_type": saved_type, **episode_data,
                 "thumb_fid": "", "thumb_col": "", "thumb_url": "", "scanned_at": 0,
-                "created_at": now, "updated_at": now})
+                "created_at": now, "updated_at": now, "manual_edit": True, **cover})
 
+        if cover:
+            thumb_cache.pop(f"g:{gid}", None)
         other = {"_id": {"$ne": gid}, "file_ids": {"$in": file_ids}}
         affected = [str(group["_id"]) async for group in groups.find(other, {"_id": 1})]
         await groups.update_many(other, {
@@ -3368,7 +3406,10 @@ async def api_group_save(req):
         try:
             await _mark_files(file_ids, gid, strict=True)
         finally:
-            await _group_cleanup(dissolve_ids=affected, strict=True)
+            if affected:
+                await _group_cleanup(dissolve_ids=affected, strict=True)
+            else:
+                _invalidate_search_caches()
         return web.json_response({"success": True, "group_id": gid, "num": num,
                                   "group_name": name, "group_type": saved_type}, dumps=fast_json)
     except Exception as e:
@@ -3425,8 +3466,10 @@ async def api_group_update(req):
             _invalidate_search_caches()
             return web.json_response({"success": True})
         upd = {"updated_at": int(time.time())}
-        if "thumb_file_id" in data or data.get("clear_custom"):
-            upd["thumb_revision"] = uuid.uuid4().hex
+        try:
+            upd.update(_group_cover_fields(data, g.get("file_ids") or []))
+        except ValueError as exc:
+            return web.json_response({"error": str(exc)}, status=400, dumps=fast_json)
         if "group_type" in data:
             kind = data["group_type"]
             if not isinstance(kind, str) or kind not in GROUP_TYPES:
@@ -3455,17 +3498,7 @@ async def api_group_update(req):
                 upd["actors"] = clean_actors
             if clean_caption is not None:
                 upd["caption"] = clean_caption
-        if "thumb_file_id" in data:
-            tf = str(data.get("thumb_file_id") or "").strip()
-            tc = str(data.get("thumb_col") or "").strip().lower()
-            if tf:
-                if tc not in FILE_COLLECTIONS or tf not in (g.get("file_ids") or []):
-                    return web.json_response({"error": "Thumbnail must be a file in this group and in a file collection."}, status=400, dumps=fast_json)
-                upd["thumb_fid"], upd["thumb_col"] = tf, tc
-            else:
-                upd["thumb_fid"], upd["thumb_col"] = "", ""
         if data.get("clear_custom"):
-            upd["thumb_url"] = ""
             thumb_cache.pop(f"g:{gid}", None)
         upd["manual_edit"] = True
         result = await groups.update_one(_preview_write_filter(g, "files" in upd), {"$set": upd})
@@ -3584,7 +3617,17 @@ async def api_group_merge(req):
             add["excluded"] = {"$each": src["excluded"]}
         updates = {"updated_at": int(time.time()), "scanned_at": 0}
         if src.get("quality_labels"):
-            updates.update(_quality_updates({"quality_labels": src["quality_labels"]}, src["file_ids"], tgt))
+            labels = {}
+            for group in (tgt, src):
+                members = set(group.get("file_ids") or [])
+                for item in group.get("quality_labels") or []:
+                    if not isinstance(item, dict):
+                        continue
+                    fid, label = item.get("id"), item.get("label")
+                    if (isinstance(fid, str) and fid in members and isinstance(label, str)
+                            and 0 < len(label.strip()) <= 32):
+                        labels.setdefault(fid, label.strip())
+            updates["quality_labels"] = [{"id": k, "label": v} for k, v in labels.items()]
         if group_type(tgt) == "series":
             if tgt.get("episode_order") or src.get("episode_order"):
                 def complete_order(group):
@@ -3617,6 +3660,7 @@ async def api_group_merge(req):
 
 
 @search_routes.post("/api/group/upload_thumb")
+@_serialize_group_writes
 async def api_group_upload_thumb(req):
     role, _ = await get_user_role(req)
     if role != "admin":
@@ -3637,11 +3681,11 @@ async def api_group_upload_thumb(req):
         if not gid or not image_bytes:
             return web.json_response({"error": "Missing required assets!"}, status=400, dumps=fast_json)
         group = await groups.find_one({"_id": gid})
+        if not group:
+            return web.json_response({"error": "Group not found."}, status=404, dumps=fast_json)
         if episode is not None and (not episode or group_type(group) != "series" or not any(
                 row["episode_detected_label"] == episode for row in await _episode_rows(group))):
             return _target_changed_response()
-        if not group:
-            return web.json_response({"error": "Group not found."}, status=404, dumps=fast_json)
 
         with io.BytesIO(image_bytes) as buf:
             buf.name = "group_poster.jpg"
@@ -3662,7 +3706,7 @@ async def api_group_upload_thumb(req):
             fields = {"episode_meta": _with_episode_meta(group, meta)}
             cache_key += f":ep:{episode}"
         fields["updated_at"] = int(time.time())
-        result = await groups.update_one(_preview_write_filter(group, bool(episode)), {"$set": fields})
+        result = await groups.update_one(_preview_write_filter(group, True), {"$set": fields})
         if not result.matched_count:
             return _target_changed_response()
         thumb_cache.pop(cache_key, None)
@@ -3684,7 +3728,7 @@ async def api_group_thumb(req):
         return web.Response(status=400)
     revision = req.query.get("v", "")[:100]
     episode = req.query.get("episode", "")
-    if episode and not re.fullmatch(r"(?:S[0-9]{2})?E[0-9]{2,3}", episode):
+    if episode and label_episode_key(episode) != episode:
         return web.Response(status=400)
     ck = f"g:{gid}" + (f":ep:{episode}" if episode else "") + (f":{revision}" if revision else "")
     img = await _get_or_fetch_group_thumb(gid, ck, episode)
@@ -3789,11 +3833,6 @@ async def api_upload_thumb(req):
             except Exception as exc:
                 logger.error(f"Thumbnail saved, but group cover revision failed: {exc}")
                 return web.json_response({"partial": True, "error": "Could not refresh the selected group cover. Edit the group to retry."}, status=500, dumps=fast_json)
-            try:
-                await reconcile_manual_resolution(file_id_field)
-            except Exception:
-                logger.exception("Thumbnail saved, but manual resolution status could not be synchronized")
-                return web.json_response({'partial': True, 'error': 'Thumbnail saved, but failed-list status could not be synchronized. Please retry.'}, status=500, dumps=fast_json)
         finally:
             thumb_cache.pop(cache_k, None)
             _invalidate_file_caches(file_id_field)
@@ -3843,17 +3882,22 @@ async def api_flush_cache(req):
         return web.json_response({"error": str(e)}, status=500, dumps=fast_json)
 
 
-@search_routes.get("/miniapp")
-async def miniapp_page(req):
-    base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    html_path = os.path.join(base_dir, "web", "miniapp.html")
-    if not os.path.exists(html_path):
-        return web.Response(text="miniapp.html page template not found.", status=404)
-    with open(html_path, "r", encoding="utf-8") as f:
-        html_src = f.read()
+@cache
+def _miniapp_template():
+    # Only static markup is shared. Telegram initialization happens in the browser.
+    html_src = Path(__file__).with_name("miniapp.html").read_text(encoding="utf-8")
     html_src = (html_src.replace("__DEFAULT_MEDIA_MODE__", DEFAULT_MEDIA_MODE).replace("__MEDIA_CARD_JS__", MEDIA_CARD_JS)
                 .replace("__BRAND_CSS__", BRAND_CSS).replace("__BRAND_MARKUP__", BRAND_MARKUP)
                 .replace("__FAVICON_LINKS__", FAVICON_LINKS)
                 .replace("__THEME_TOKENS__", THEME_TOKENS).replace("__MINI_SKIN__", MINI_SKIN)
                 .replace("__PLAYLIST_PICKER__", PLAYLIST_PICKER).replace("__PLAYER_UI__", PLAYER_UI))
-    return web.Response(text=html_src, content_type="text/html", charset="utf-8")
+    return html_src.encode("utf-8")
+
+
+@search_routes.get("/miniapp")
+async def miniapp_page(req):
+    try:
+        body = await asyncio.to_thread(_miniapp_template)
+    except FileNotFoundError:
+        return web.Response(text="miniapp.html page template not found.", status=404)
+    return web.Response(body=body, content_type="text/html", charset="utf-8")

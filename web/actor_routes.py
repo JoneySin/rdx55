@@ -1,14 +1,14 @@
 import io, time, html, re, uuid
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import quote, urlsplit
 from aiohttp import web
 from bson.objectid import ObjectId
 from utils import temp
 from info import MAX_WEB_RESULTS, MEDIA_STORAGE_CHANNEL
 from database.ia_filterdb import actors, delete_actor_profile, delete_gallery_image_by_index
-from web.web_assets import build_page, get_auth, fast_json, DIRECTORY_FILTER_CSS, DEFAULT_CATALOG_MODE, DEFAULT_MEDIA_MODE, render_category_picker
+from web.web_assets import flash_message, build_page, get_auth, fast_json, DIRECTORY_FILTER_CSS, DEFAULT_CATALOG_MODE, DEFAULT_MEDIA_MODE, render_category_picker
 from web.search_api import catalog_image, actor_search_page, _invalidate_search_caches, _GroupCursorLimitError, _GroupCursorStorageError
 from web.library_components import SEARCH_PANEL_CSS, GROUP_CARD_CSS, GROUP_ENGINE_JS
-from web.catalog_search import catalog_page
+from web.catalog_search import catalog_page, catalog_form_result
 from web.catalog_page import catalog_response, render_catalog
 
 actor_routes = web.RouteTableDef()
@@ -28,7 +28,6 @@ async def api_directory_search(req):
 
     q = req.query.get("q", "").strip()
     cat = req.query.get("cat", "all")
-    mode = req.query.get("mode", DEFAULT_CATALOG_MODE)
     offset = req.query.get("offset", 0)
 
     query = {}
@@ -37,6 +36,7 @@ async def api_directory_search(req):
         safe_q = re.escape(q)
         query["$or"] = [{field: {"$regex": safe_q, "$options": "i"}} for field in ("name", "tags")]
 
+    mode = req.query.get("mode", DEFAULT_CATALOG_MODE)
     return await catalog_response(catalog_page(actors, query, offset), 'actor', mode, req.query.get("views") == "both")
 
 
@@ -155,15 +155,6 @@ PROFILE_FORM_JS = r'''<script>
 </script>'''
 
 
-def _actor_result(req, destination, error=None, status=400):
-    if 'application/json' in req.headers.get('Accept', ''):
-        return web.json_response({'error': error} if error else {'success': True, 'redirect': destination},
-                                 status=status if error else 200, dumps=fast_json)
-    if error:
-        return web.HTTPFound(destination + ('&' if '?' in destination else '?') + urlencode({'err': error}))
-    return web.HTTPFound(destination)
-
-
 def actor_form_fields(name="", category="actor", bio="", tags="", links=None):
     links = links or []
     esc = lambda value: html.escape(str(value or ""), quote=True)
@@ -247,17 +238,17 @@ async def api_create_actor(req):
             elif part.name == 'photo': image_bytes = await part.read()
 
         if not name or not bio or not image_bytes:
-            return _actor_result(req, '/admin/create_actor', 'Name, biography and profile photo are required.')
+            return catalog_form_result(req, '/admin/create_actor', 'Name, biography and profile photo are required.')
         try:
             links = _parse_profile_links(labels, urls) if links_present else None
         except ValueError as exc:
-            return _actor_result(req, '/admin/create_actor', str(exc))
+            return catalog_form_result(req, '/admin/create_actor', str(exc))
 
         with io.BytesIO(image_bytes) as img_buffer:
             img_buffer.name = f"{name.replace(' ', '_')}.jpg"
             msg = await temp.BOT.send_photo(chat_id=MEDIA_STORAGE_CHANNEL, photo=img_buffer)
         if not msg or not msg.photo:
-            return _actor_result(req, '/admin/create_actor', 'Profile photo upload failed. Please retry.', 500)
+            return catalog_form_result(req, '/admin/create_actor', 'Profile photo upload failed. Please retry.', 500)
 
         tg_photo_id = msg.photo.sizes[-1].file_id if hasattr(msg.photo, "sizes") and msg.photo.sizes else msg.photo.file_id
         now_ts = int(time.time())
@@ -265,9 +256,9 @@ async def api_create_actor(req):
         if links is not None:
             profile["profile_links"] = links
         await actors.insert_one(profile)
-        return _actor_result(req, '/actors?msg=Profile+created+successfully!')
+        return catalog_form_result(req, '/actors?msg=Profile+created+successfully!')
     except Exception as e:
-        return _actor_result(req, '/admin/create_actor', str(e) or 'Could not create the profile.', 500)
+        return catalog_form_result(req, '/admin/create_actor', str(e) or 'Could not create the profile.', 500)
 
 
 @actor_routes.get('/api/actor/photo')
@@ -404,8 +395,8 @@ async def actor_profile_display(req):
         gallery_grid_html += '<div class="actor-gallery-empty">🖼️ The gallery is empty.</div>'
     else:
         gallery_v = actor.get("gallery_revision") or int(actor.get("gallery_updated_at") or actor.get("photo_updated_at") or actor.get("created_at") or 0)
-        gallery_urls = [f"/api/actor/photo?id={actor_id}&gallery_idx={i}&v={gallery_v}" for i in range(len(gallery_list))]
-        g_items = "".join([f'<div class="gallery-item-wrap actor-gal-enter" role="button" tabindex="0" aria-label="Enlarge image" data-src="{gallery_urls[i]}" data-idx="{i}" onclick="openLightbox(\'{gallery_urls[i]}\',{i})"><img src="{gallery_urls[i]}" class="gallery-item" loading="lazy" onload="this.classList.add(\'on\')" onerror="this.classList.add(\'on\')">' + (f'<button class="gallery-del-btn" title="Remove" onclick="deleteGalleryImage(\'{actor_id}\', {i}, event)">✕</button>' if role=='admin' else "") + '</div>' for i in range(len(gallery_list))])
+        gallery_urls = [f"/api/actor/photo?id={actor_id}&gallery_idx={i}&v={quote(str(gallery_v), safe='')}" for i in range(len(gallery_list))]
+        g_items = "".join([f'<div class="gallery-item-wrap actor-gal-enter" role="button" tabindex="0" aria-label="Enlarge image" data-src="{html.escape(gallery_urls[i], quote=True)}" data-idx="{i}" onclick="openLightbox(this.dataset.src,{i})"><img src="{html.escape(gallery_urls[i], quote=True)}" class="gallery-item" loading="lazy" onload="this.classList.add(\'on\')" onerror="this.classList.add(\'on\')">' + (f'<button class="gallery-del-btn" title="Remove" onclick="deleteGalleryImage(\'{actor_id}\', {i}, event)">✕</button>' if role=='admin' else "") + '</div>' for i in range(len(gallery_list))])
         gallery_grid_html += f'<div class="gallery-grid">{g_items}</div>'
 
     admin_top_btns = (
@@ -425,7 +416,7 @@ async def actor_profile_display(req):
     gallery_json_payload = fast_json(gallery_urls)
     safe_bio = html.escape(actor.get("bio", ""))
     bio_html = safe_bio if safe_bio else '<span style="color:var(--muted)">No description available.</span>'
-    photo_v = actor.get("photo_revision") or int(actor.get("photo_updated_at") or actor.get("created_at") or 0)
+    photo_v = quote(str(actor.get("photo_revision") or actor.get("photo_updated_at") or actor.get("created_at") or 0), safe="")
     profile_edit_modal = f'''
     <div class="edit-modal" id="actorEditModal" role="dialog" aria-modal="true" aria-labelledby="actorEditTitle" onclick="if(event.target===this)closeActorEditModal()">
       <div class="em-card profile-modal-card"><button class="em-close" type="button" aria-label="Close" onclick="closeActorEditModal()">&#10005;</button>
@@ -664,7 +655,7 @@ function openActorEditModal(){{document.getElementById('actorEditModal').classLi
 function closeActorEditModal(){{var m=document.getElementById('actorEditModal'),f=m&&m.querySelector('form[data-profile-form]');if(f&&f.dataset.saving==='true'){{showToast('Please wait for the save to finish.');return;}}if(m)m.classList.remove('open');}}
 function resetActorSearchPage(){{actCurPage=1;actOffset=0;actOffHist=[];actPageGroups={{}};}}
 async function triggerActorSearchAjax(fresh){{
-    clearTimeout(actMovieLiveTimer);
+    cancelActorSearch?.();
     if(fresh&&typeof actOffset==='string'&&/^g[12]_/.test(actOffset)){{actOffset=0;actCurPage=1;actOffHist=[];actPageGroups={{}};}}
     var q=document.getElementById('actor_movie_q').value.trim(),grid=document.getElementById('actor_video_results');
     var url='/api/actor/search?q='+encodeURIComponent(q)+'&offset='+encodeURIComponent(actOffset)+'&col='+actCol+'&mode=tg&group=1&gf='+actGF+'&id={actor_id}'+(fresh?'&fresh=1':'');
@@ -682,67 +673,53 @@ async function triggerActorSearchAjax(fresh){{
         var d=null;try{{d=await r.json();}}catch(_){{d=null;}}
         if(myReq!==actMovieReqId)return;
         if(!r.ok||(d&&d.error))throw new Error((d&&d.error)||('HTTP '+r.status));
+        resetMediaPage(grid);
         actVideosLoaded=true;
         if(typeof d.is_admin==='boolean')isAdminView=d.is_admin;
         pMode=actMode;
         grid.className='res-grid mode-'+actMode+(selMode?' sel-mode':'');
-        if(!d.results||!d.results.length){{
-            actNextOffset=d.next_offset||'';actPageGroups[actOffset]=[];
+        const rows=mediaPageRows(d.results||[],actOffHist,actPageGroups,actOffset);
+        actNextOffset=d.next_offset||'';
+        showMediaPager('actor_page_box',actCurPage,actNextOffset,rows.length,'actor_');
+        if(!rows.length){{
             grid.innerHTML='<div class="empty"><p>No video assets matching filters found.</p>'+(actNextOffset?'<p>More results may be on the next page.</p>':'')+'</div>';
-            document.getElementById('actor_page_box').style.display=(actNextOffset||actCurPage>1)?'flex':'none';
-            document.getElementById('actor_pBtn').disabled=(actCurPage<=1);
-            document.getElementById('actor_nBtn').disabled=!actNextOffset;
-            document.getElementById('actor_pgInfo').textContent='Page '+actCurPage;
             renderSelBar();return;
         }}
-        var earlier={{}};
-        actOffHist.forEach(function(oo){{(actPageGroups[oo]||[]).forEach(function(k){{earlier[k]=1;}});}});
-        var rows=d.results.filter(function(f){{return !(f.group&&earlier[f.key]);}});
-        actPageGroups[actOffset]=rows.filter(function(f){{return f.group;}}).map(function(f){{return f.key;}});
         paintMediaRows(grid,rows);
-        actNextOffset=d.next_offset||'';
-        document.getElementById('actor_page_box').style.display='flex';
-        document.getElementById('actor_pBtn').disabled=(actCurPage<=1);
-        document.getElementById('actor_nBtn').disabled=!actNextOffset;
-        document.getElementById('actor_pgInfo').textContent='Page '+actCurPage;
     }}catch(e){{
         clearTimeout(loadTimer);if(myReq!==actMovieReqId)return;if(wrap)wrap.classList.remove('loading');
+        resetMediaPage(grid);
         actVideosLoaded=false;
+        actNextOffset='';
+        showMediaPager('actor_page_box',actCurPage,'',false,'actor_');
         grid.innerHTML='<div class="empty"><p>Could not load linked videos. Please retry.</p></div>';
     }}finally{{if(actRequest===request)actRequest=null;}}
 }}
 var actorAvatarInProgress=false;async function updateActorAvatar(aid,input){{var field=input,f=field&&field.files[0];if(!f)return;if(actorAvatarInProgress){{field.value='';showToast('Please wait for the current photo upload.');return;}}actorAvatarInProgress=true;var save=document.querySelector('#actorEditModal button[type=submit]'),oldLabel=save&&save.textContent;if(save){{save.disabled=true;save.textContent='Uploading photo…';}}var fd=new FormData();fd.append('actor_id',aid);fd.append('photo',f);field.disabled=true;try{{var r=await fetch('/api/actor/update_avatar',{{method:'POST',body:fd}}),d=await r.json();if(!r.ok||!d.success)throw new Error(d.error||'Upload failed');var src='/api/actor/photo?id='+encodeURIComponent(aid)+'&v='+encodeURIComponent(d.photo_revision||Date.now());document.getElementById('actorMasterAvatarImage').src=src;var preview=document.getElementById('actorEditPreview');if(preview)preview.src=src;showToast('Profile photo updated.');}}catch(e){{showToast(e.message||'Network update error','error');}}finally{{field.value='';field.disabled=false;actorAvatarInProgress=false;if(save){{save.disabled=false;save.textContent=oldLabel;}}}}}}
 async function deleteGalleryImage(aid,idx,e){{if(e)e.stopPropagation();if(!await appConfirm('Delete photo', "Delete this photo from gallery permanently?"))return;try{{var r=await fetch('/api/actor/gallery_delete',{{method:'POST',body:JSON.stringify({{actor_id:aid,index:idx}}),headers:{{'Content-Type':'application/json'}}}}),d=await r.json();if(d.success){{window.location.reload();}}else showToast(d.error||"Delete failed!",'error');}}catch(e){{showToast("Network deletion error!",'error');}}}}
 async function deleteActorProfile(id){{if(!await appConfirm('Delete profile', "Are you sure you want to permanently delete this profile?"))return;try{{var r=await fetch('/api/actor/delete?id='+id,{{method:'POST'}}),d=await r.json();if(d.success){{window.location.href='/actors';}}else showToast(d.error||"Deletion failed!",'error');}}catch(e){{showToast("Network communication error!",'error');}}}}
-function scrollActorVideoTop(){{var bar=document.querySelector('.actor-tab-bar')||document.getElementById('tab-video');if(bar&&bar.scrollIntoView)bar.scrollIntoView({{behavior:'smooth',block:'start'}});}}
+function scrollActorVideoTop(){{var bar=document.querySelector('.actor-tab-bar')||document.getElementById('tab-video');if(bar&&bar.scrollIntoView)bar.scrollIntoView({{behavior:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'start'}});}}
 function actorPageNext(){{if(!actRequest&&actNextOffset){{actOffHist.push(actOffset);actCurPage++;actOffset=actNextOffset;triggerActorSearchAjax();scrollActorVideoTop();}}}}
 function actorPagePrev(){{if(!actRequest&&actCurPage>1){{actCurPage--;actOffset=actOffHist.length?actOffHist.pop():0;triggerActorSearchAjax();scrollActorVideoTop();}}}}
 (function(){{
     var aq=document.getElementById('actor_movie_q'),ac=document.getElementById('actMovieClear');
-    function syncActClear(){{if(ac&&aq)ac.hidden=!aq.value.length;}}
-    if(ac&&aq){{
-        ac.addEventListener('click',function(){{
-            clearTimeout(actMovieLiveTimer);
-            aq.value='';syncActClear();aq.focus();
-            resetActorSearchPage();triggerActorSearchAjax();
-        }});
-    }}
-    if(aq){{
-        aq.addEventListener('keydown',function(e){{if(e.key==='Enter'){{clearTimeout(actMovieLiveTimer);resetActorSearchPage();triggerActorSearchAjax();}}}});
-        aq.addEventListener('input',function(){{syncActClear();clearTimeout(actMovieLiveTimer);actMovieLiveTimer=setTimeout(function(){{resetActorSearchPage();triggerActorSearchAjax();}},350);}});
-    }}
-    syncActClear();
+    if(aq)cancelActorSearch=bindLiveSearch(aq,ac,()=>{{
+        ++actMovieReqId;
+        actRequest?.abort();actRequest=null;
+        document.getElementById('actMovieWrap')?.classList.remove('loading');
+        document.getElementById('actor_page_box').style.display='none';
+    }},()=>{{resetActorSearchPage();triggerActorSearchAjax();}});
     document.querySelectorAll('#tab-gallery img.gallery-item').forEach(function(im){{if(im.complete&&im.naturalWidth)im.classList.add('on');}});
     var initTab=new URLSearchParams(location.search).get('tab');
     if(initTab)activateActorTab(initTab,true);
 }})();
-var actMovieLiveTimer;'''
+var cancelActorSearch;'''
 
     css_js_minified = actor_page_markup + f"<script>{GROUP_ENGINE_JS}{actor_page_js}</script>"
 
     return build_page(
         f"{actor_name} - Directory Profile",
-        DIRECTORY_FILTER_CSS + SEARCH_PANEL_CSS + GROUP_CARD_CSS + ACTOR_FORM_CSS + css_js_minified + PROFILE_FORM_JS,
+        flash_message(req) + DIRECTORY_FILTER_CSS + SEARCH_PANEL_CSS + GROUP_CARD_CSS + ACTOR_FORM_CSS + css_js_minified + PROFILE_FORM_JS,
         "",
         "actors",
         role,
@@ -801,18 +778,18 @@ async def api_actor_update_profile(req):
         actor_id, name, bio = d.get('actor_id'), d.get('name', '').strip(), d.get('bio', '').strip()
         category = d.get('category', 'actor').strip()
         if not actor_id or not name or not bio:
-            return _actor_result(req, '/actors', 'Name and biography are required.')
+            return catalog_form_result(req, '/actors', 'Name and biography are required.')
         oid = ObjectId(actor_id)
         existing = await actors.find_one({"_id": oid})
         if not existing:
-            return _actor_result(req, '/actors', 'Profile not found.', 404)
+            return catalog_form_result(req, '/actors', 'Profile not found.', 404)
         updates = {"name": name, "bio": bio, "category": category,
                    "tags": [t.strip() for t in d.get('tags', '').strip().split(",") if t.strip()]}
         if 'links_present' in d:
             try:
                 updates['profile_links'] = _parse_profile_links(d.getall('link_label', []), d.getall('link_url', []))
             except ValueError as exc:
-                return _actor_result(req, f'/actor/{actor_id}', str(exc))
+                return catalog_form_result(req, f'/actor/{actor_id}', str(exc))
         else:
             fields = {'insta': 'instagram', 'yt': 'youtube', 'twitter': 'twitter'}
             supplied = {key: d[field] for field, key in fields.items() if field in d}
@@ -831,10 +808,10 @@ async def api_actor_update_profile(req):
                     updates['profile_links'] = links
         result = await actors.update_one({"_id": oid}, {"$set": updates})
         if not result.matched_count:
-            return _actor_result(req, '/actors', 'Profile not found.', 404)
-        return _actor_result(req, f'/actor/{actor_id}?msg=Profile+updated+successfully!')
+            return catalog_form_result(req, '/actors', 'Profile not found.', 404)
+        return catalog_form_result(req, f'/actor/{actor_id}?msg=Profile+updated+successfully!')
     except Exception as e:
-        return _actor_result(req, '/actors', str(e) or 'Could not update the profile.', 500)
+        return catalog_form_result(req, '/actors', str(e) or 'Could not update the profile.', 500)
 
 @actor_routes.post('/api/actor/update_avatar')
 async def api_actor_update_avatar(req):
@@ -842,9 +819,15 @@ async def api_actor_update_avatar(req):
     if role != 'admin': return web.json_response({"error": "Unauthorized"}, status=403, dumps=fast_json)
     try:
         data = await req.post()
-        if not data.get("actor_id") or not data.get("photo"): return web.json_response({"success": False, "error": "Invalid assets data"}, dumps=fast_json)
-
-        with io.BytesIO(data.get("photo").file.read()) as img_buffer:
+        photo = data.get("photo")
+        if not ObjectId.is_valid(data.get("actor_id")) or not isinstance(photo, web.FileField):
+            return web.json_response({"success": False, "error": "Invalid assets data"}, status=400)
+        image = photo.file.read()
+        if not image:
+            return web.json_response({"success": False, "error": "Empty photo"}, status=400)
+        if not await actors.find_one({"_id": ObjectId(data["actor_id"])}, {"_id": 1}):
+            return web.json_response({"success": False, "error": "Profile not found"}, status=404)
+        with io.BytesIO(image) as img_buffer:
             img_buffer.name = f"avatar_{data.get('actor_id')}_{int(time.time())}.jpg"
             msg = await temp.BOT.send_photo(chat_id=MEDIA_STORAGE_CHANNEL, photo=img_buffer)
 
@@ -858,7 +841,8 @@ async def api_actor_update_avatar(req):
         if not result.matched_count:
             return web.json_response({"success": False, "error": "Profile not found"}, status=404, dumps=fast_json)
         return web.json_response({"success": True, "photo_updated_at": updated_at, "photo_revision": revision}, dumps=fast_json)
-    except Exception as e: return web.json_response({"success": False, "error": str(e)}, dumps=fast_json)
+    except Exception:
+        return web.json_response({"success": False, "error": "Avatar update failed"}, status=500)
 
 @actor_routes.post('/api/actor/gallery_upload')
 async def api_actor_gallery_upload(req):
@@ -877,9 +861,11 @@ async def api_actor_gallery_upload(req):
                 if image_bytes:
                     image_bytes_list.append(image_bytes)
 
-        if not actor_id or not image_bytes_list:
+        if not ObjectId.is_valid(actor_id) or not image_bytes_list:
             return web.HTTPFound('/actors?err=Assets reading packet failure')
 
+        if not await actors.find_one({"_id": ObjectId(actor_id)}, {"_id": 1}):
+            return web.HTTPFound('/actors?err=Profile+not+found')
         tg_photo_ids = []
         for image_number, image_bytes in enumerate(image_bytes_list, start=1):
             with io.BytesIO(image_bytes) as img_buffer:
@@ -889,14 +875,17 @@ async def api_actor_gallery_upload(req):
             if not msg or not msg.photo:
                 return web.HTTPFound(f'/actor/{actor_id}?err=Telegram Node Gallery Upload Failed ({image_number}/{len(image_bytes_list)})')
             tg_photo_id = msg.photo.sizes[-1].file_id if hasattr(msg.photo, "sizes") and msg.photo.sizes else msg.photo.file_id
-            tg_photo_ids.append(f"TG_ID:{tg_photo_id}")
-
-        await actors.update_one(
-            {"_id": ObjectId(actor_id)},
-            {"$push": {"gallery": {"$each": tg_photo_ids}}, "$set": {"is_gallery_permanent": True, "gallery_updated_at": int(time.time()), "gallery_revision": uuid.uuid4().hex}}
-        )
+            value = f"TG_ID:{tg_photo_id}"
+            result = await actors.update_one(
+                {"_id": ObjectId(actor_id)},
+                {"$push": {"gallery": value}, "$set": {"is_gallery_permanent": True,
+                 "gallery_updated_at": int(time.time()), "gallery_revision": uuid.uuid4().hex}})
+            if not result.matched_count:
+                return web.HTTPFound('/actors?err=Profile+not+found')
+            tg_photo_ids.append(value)
         return web.HTTPFound(f'/actor/{actor_id}?msg={len(tg_photo_ids)} portrait(s) uploaded successfully to star gallery!')
-    except Exception as e: return web.HTTPFound(f'/actors?err=System core crash: {str(e)}')
+    except Exception:
+        return web.HTTPFound('/actors?err=Gallery+upload+interrupted')
 
 @actor_routes.post('/api/actor/gallery_delete')
 async def api_actor_gallery_delete(req):

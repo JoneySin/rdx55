@@ -21,6 +21,26 @@ from utils import temp
 from web import login_routes, post_routes, profile_routes
 
 
+class LoginStatsTests(unittest.IsolatedAsyncioTestCase):
+    async def test_login_day_uses_local_midnight_not_session_lifetime(self):
+        from datetime import datetime, timedelta, timezone
+        from database.users_chats_db import Database
+
+        now = datetime(2026, 1, 2, 1, tzinfo=timezone(timedelta(hours=5, minutes=30)))
+        midnight = now.replace(hour=0)
+        store = AsyncMongoMockClient().test
+        await store.web_users.insert_many([
+            {"tg_id": 1, "last_login": midnight - timedelta(seconds=1)},
+            {"tg_id": 2, "last_login": midnight},
+            {"tg_id": 3, "last_login": now},
+            {"tg_id": 4},
+        ])
+        with patch("database.users_chats_db.get_local_now", return_value=now), patch.dict(
+            temp.USER_SESSIONS, {"old": {"tg_id": 1, "expiry": time.time() + 3600}}, clear=True
+        ):
+            self.assertEqual(await Database.get_today_logged_in_users_count(SimpleNamespace(db=store)), 2)
+
+
 class WebEscapingTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         app = web.Application()
@@ -370,7 +390,7 @@ class IndexQueueTests(unittest.IsolatedAsyncioTestCase):
         q3 = SimpleNamespace(data='index#start#chan3#300#0#archive', from_user=SimpleNamespace(id=1), answer=AsyncMock(), message=msg3)
 
         bot = SimpleNamespace(
-            get_chat=AsyncMock(return_value=SimpleNamespace(type=enums.ChatType.CHANNEL, title='Next Chan')),
+            get_chat=AsyncMock(return_value=SimpleNamespace(type=enums.ChatType.CHANNEL, id=-1001234567890, title='Next Chan')),
             send_message=AsyncMock(),
         )
 
@@ -439,7 +459,7 @@ class IndexQueueTests(unittest.IsolatedAsyncioTestCase):
     async def test_collection_buttons_ack_and_show_cancel_before_telegram_wait(self):
         for collection in ('primary', 'cloud', 'archive'):
             entered, release = asyncio.Event(), asyncio.Event()
-            async def iterate(*_args):
+            async def iterate(*_args, entered=entered, release=release):
                 entered.set()
                 await release.wait()  # Simulate a Telegram GetMessages FloodWait.
                 yield SimpleNamespace(empty=True, media=None)
@@ -804,6 +824,20 @@ class IndexQueueTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ran, ['one'])
         self.assertIn('Removed from Indexing Queue', m2.edit.await_args.args[0])
 
+    async def test_long_channel_name_uses_short_numeric_callbacks(self):
+        from plugins import index
+        from pyrogram import enums
+        channel = SimpleNamespace(id=-1001234567890, type=enums.ChatType.CHANNEL, title="Channel")
+        bot = SimpleNamespace(get_chat=AsyncMock(return_value=channel), send_message=AsyncMock())
+        pm = SimpleNamespace(text="https://t.me/" + "x" * 32 + "/2147483647", forward_from_chat=None,
+                             chat=SimpleNamespace(id=99), reply=AsyncMock())
+        await index.auto_index(bot, pm)
+        markup = bot.send_message.await_args.kwargs["reply_markup"]
+        self.assertIn(str(channel.id), markup.inline_keyboard[0][0].callback_data)
+        for row in index.collection_picker_markup(channel.id, 2147483647, 2147483646).inline_keyboard:
+            for button in row:
+                self.assertLessEqual(len(button.callback_data.encode()), 64)
+
     async def test_failed_first_job_still_runs_queued_next_job_and_parses_query_link(self):
         from pyrogram import enums
 
@@ -823,7 +857,7 @@ class IndexQueueTests(unittest.IsolatedAsyncioTestCase):
         q1 = SimpleNamespace(data='index#start#chan1#50#0#primary', from_user=SimpleNamespace(id=1), answer=AsyncMock(), message=msg1)
         q2 = SimpleNamespace(data='index#start#chan2#60#0#cloud', from_user=SimpleNamespace(id=1), answer=AsyncMock(), message=msg2)
         bot = SimpleNamespace(
-            get_chat=AsyncMock(return_value=SimpleNamespace(type=enums.ChatType.CHANNEL, title='C2')),
+            get_chat=AsyncMock(return_value=SimpleNamespace(type=enums.ChatType.CHANNEL, id=-1001234567890, title='C2')),
             send_message=AsyncMock(return_value=SimpleNamespace(id=12, chat=SimpleNamespace(id=99), edit=AsyncMock())),
         )
 
@@ -883,10 +917,11 @@ class PasswordStorageTests(unittest.IsolatedAsyncioTestCase):
         self.mongo.close()
 
     async def test_new_passwords_are_salted_and_authenticate(self):
-        self.assertEqual(await self.db.create_user(7, 'a@example.com', 'password1'), (True, 'Account Created Successfully!'))
+        self.assertEqual(await self.db.create_user(7, ' A@Example.com ', 'password1'), (True, 'Account Created Successfully!'))
         self.assertEqual(await self.db.create_user(8, 'b@example.com', 'password1'), (True, 'Account Created Successfully!'))
         one = await self.db.col.find_one({'tg_id': 7})
         two = await self.db.col.find_one({'tg_id': 8})
+        self.assertEqual(one['email'], 'a@example.com')
         self.assertTrue(one['password'].startswith('pbkdf2_sha256$600000$'))
         self.assertNotEqual(one['password'], two['password'])
         self.assertIsNotNone(await self.db.verify_login('a@example.com', 'password1'))

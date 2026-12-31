@@ -1,7 +1,4 @@
-import gc
 import html
-import os
-import sys
 
 from pyrogram import Client, filters, enums
 from pyrogram.types import LinkPreviewOptions
@@ -16,8 +13,8 @@ async def restart_bot(c, m):
     with open('restart.txt', 'w') as f:
         f.write(f"{m.chat.id} {msg.id}")
 
-    gc.collect()
-    os.execl(sys.executable, sys.executable, "bot.py")
+    c.restart_requested = True
+    c.shutdown_requested.set()
 
 
 def get_media_file_id(msg):

@@ -83,17 +83,14 @@ document.querySelectorAll('.cdd-menu').forEach(function(m){
 """.replace("__DEFAULT_MEDIA_MODE__", DEFAULT_MEDIA_MODE)) + GROUP_ENGINE_JS + ("""
 function searchFailure(message,offset){
     var grid=document.getElementById('results');
+    resetMediaPage(grid);
     var panel=document.createElement('div');panel.className='empty';panel.setAttribute('role','alert');
     var copy=document.createElement('p');copy.textContent=message;
     var retry=document.createElement('button');retry.type='button';retry.className='pg-btn';
     retry.textContent='Try again';retry.style.marginTop='14px';
     retry.onclick=function(){retry.disabled=true;doSearch(offset,true);};
     panel.append(copy,retry);grid.replaceChildren(panel);
-    var pages=document.getElementById('pageBox');
-    pages.style.display=curPage>1?'flex':'none';
-    document.getElementById('pBtn').disabled=curPage<=1;
-    document.getElementById('nBtn').disabled=true;
-    document.getElementById('pgInfo').textContent='Page '+curPage;
+    showMediaPager('pageBox',curPage,'',false);
     nextOff='';
 }
 async function doSearch(o,allowEmpty,fresh,fromEnter){
@@ -109,7 +106,7 @@ async function doSearch(o,allowEmpty,fresh,fromEnter){
     if(fromEnter&&lastSearchResult?.url===url&&performance.now()-lastSearchResult.at<1500)return;
     lastSearchResult=null;
     curOff=o;if(o===0){curPage=1;offHist=[];pageGroups={};}
-    if(q){sessionStorage.setItem('ff_dash_q',q);}else{sessionStorage.removeItem('ff_dash_q');}
+    if(q){searchSession.setItem('ff_dash_q',q);}else{searchSession.removeItem('ff_dash_q');}
 
     var myReq=++searchReqId;
     document.getElementById("results").inert=true;
@@ -147,10 +144,12 @@ async function doSearch(o,allowEmpty,fresh,fromEnter){
             return;
         }
         // Selection stores its own file objects across pages. Discard old render data.
-        FILE_DATA=Object.create(null);GROUP_DATA=Object.create(null);
+        resetMediaPage(resDiv);
         isAdminView=!!d.is_admin;
-        if(!d.results||!d.results.length){
-            nextOff=d.next_offset;pageGroups[o]=[];
+        const rows=mediaPageRows(d.results,offHist,pageGroups,o);
+        nextOff=d.next_offset;
+        showMediaPager('pageBox',curPage,nextOff,rows.length);
+        if(!rows.length){
             resDiv.innerHTML = q
                 ? '<div class="empty"><div class="empty-icon">&#9888;</div><p>No results for "'+esc(q)+'" on this page.</p>'+(nextOff?'<p>More results may be on the next page.</p>':'')+'</div>'
                 : '<div class="empty"><div class="empty-icon">&#8981;</div><p>No files found on this page.</p>'+(nextOff?'<p>More results may be on the next page.</p>':'')+'</div>';
@@ -160,9 +159,6 @@ async function doSearch(o,allowEmpty,fresh,fromEnter){
             document.getElementById('pgInfo').textContent='Page '+curPage;
             renderSelBar();lastSearchResult={url:url,at:performance.now()};return;
         }
-        var earlier={};
-        offHist.forEach(function(oo){(pageGroups[oo]||[]).forEach(function(k){earlier[k]=1;});});
-        var rows=d.results.filter(function(f){return !(f.group&&earlier[f.key]);});
         // Search relevance can change after renaming. Keep surviving cards in place
         // for this edit refresh without retaining stale data or removed results.
         if(fresh&&resDiv.dataset.page===String(o)){
@@ -178,15 +174,8 @@ async function doSearch(o,allowEmpty,fresh,fromEnter){
             rows.sort(function(a,b){return rank(a)-rank(b);});
         }
         resDiv.dataset.page=String(o);
-        pageGroups[o]=rows.filter(function(f){return f.group;}).map(function(f){return f.key;});
         paintMediaRows(resDiv,rows);
         lastSearchResult={url:url,at:performance.now()};
-
-        nextOff=d.next_offset;
-        document.getElementById('pageBox').style.display='flex';
-        document.getElementById('pBtn').disabled=(o===0);
-        document.getElementById('nBtn').disabled=!nextOff;
-        document.getElementById('pgInfo').textContent='Page '+curPage;
 
         if(nextOff) {
             var nextUrl='/api/search?q='+encodeURIComponent(q)+'&offset='+encodeURIComponent(nextOff)+'&col='+curCol+'&mode=tg&group=1&gf='+curGF;
@@ -215,12 +204,16 @@ function prepareNextPage(){
     pref.request.catch(function(){});
 }
 // On touch screens wait for an actual downward scroll close to pagination.
-let previousY=window.scrollY;
+let previousY=window.scrollY, scrollFrame=0;
 window.addEventListener('scroll',function(){
     const y=window.scrollY, down=y>previousY;
     previousY=y;
     if(!down||!nextPagePrefetch||nextPagePrefetch.request||activeSearch)return;
-    if(document.documentElement.scrollHeight-y-window.innerHeight<320)prepareNextPage();
+    if(scrollFrame)return;
+    scrollFrame=requestAnimationFrame(function(){
+        scrollFrame=0;
+        if(document.documentElement.scrollHeight-window.scrollY-window.innerHeight<320)prepareNextPage();
+    });
 },{passive:true});
 document.getElementById('nBtn').addEventListener('pointerenter',prepareNextPage);
 document.getElementById('nBtn').addEventListener('focus',prepareNextPage);
@@ -266,8 +259,8 @@ document.addEventListener('DOMContentLoaded',function(){
         syncDashboardMode();
         repaintMediaRows('results');
     });
-    var savedQ=sessionStorage.getItem('ff_dash_q');
-    if(savedQ && q){q.value=savedQ;syncQClear();doSearch(0);}else{syncQClear();doSearch(0,true);}
+    q.value=searchSession.getItem("ff_dash_q")||q.value;syncQClear();
+    doSearch(0,true);
 });
 """)
 

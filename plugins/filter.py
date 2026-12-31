@@ -25,7 +25,7 @@ SPELL_SUGGESTIONS = LRU(300)
 ACTIVE_DELETE_TASKS = {}
 
 async def is_valid_search(message):
-    if not message.text or message.text.startswith("/"): return False
+    if not message.from_user or not message.text or message.text.startswith("/"): return False
     if getattr(message, "forward_origin", None) or message.photo or message.video or message.document: return False
     if message.entities and any(e.type in [enums.MessageEntityType.URL, enums.MessageEntityType.TEXT_LINK] for e in message.entities): return False
     if not any(c.isalnum() for c in message.text): return False
@@ -34,11 +34,11 @@ async def is_valid_search(message):
 async def start_auto_delete_timer(client, chat_id, message_id, delay=300):
     task_key = f"{chat_id}_{message_id}"
 
-    if task_key in ACTIVE_DELETE_TASKS:
-        try:
-            ACTIVE_DELETE_TASKS[task_key].cancel()
-        except:
-            pass
+    previous = ACTIVE_DELETE_TASKS.pop(task_key, None)
+    if previous:
+        previous.cancel()
+    if delay is None:
+        return
 
     async def _delete_task():
         try:
@@ -104,42 +104,50 @@ def get_settings_markup(settings):
     ]
     return ui_keyboard(buttons)
 
+async def _settings_admin(client, event):
+    actor = event.from_user
+    if not actor:
+        return False
+    message = getattr(event, "message", None) or event
+    return await is_check_admin(client, message.chat.id, actor.id)
+
+
 @Client.on_message(filters.command("settings") & filters.group)
 async def group_settings_panel(client, message):
-    if not await is_check_admin(client, message.chat.id, message.from_user.id): return
+    if not await _settings_admin(client, message): return
     settings = await get_settings(message.chat.id)
     await message.reply(
-        f"⚙️ <b>Welcome to Inline Control Center!</b>\n\nConfigure settings for <b>{message.chat.title}</b> 👇",
+        f"⚙️ <b>Welcome to Inline Control Center!</b>\n\nConfigure settings for <b>{html.escape(message.chat.title or '')}</b> 👇",
         reply_markup=get_settings_markup(settings)
     )
 
 @Client.on_callback_query(filters.regex(r"^set_toggle_"))
 async def toggle_settings_callback(client, query):
     try:
-        if not await is_check_admin(client, query.message.chat.id, query.from_user.id):
+        if not await _settings_admin(client, query):
             return await query.answer("❌ Only Group Admins can tweak settings!", show_alert=True)
         await query.answer()
 
-        key = query.data.replace("set_toggle_", "")
-        settings = await get_settings(query.message.chat.id)
-
-        settings[key] = not settings.get(key, True)
-        await save_group_settings(query.message.chat.id, key, settings[key])
+        key = query.data.removeprefix("set_toggle_")
+        settings = await save_group_settings(query.message.chat.id, key)
         await query.message.edit_reply_markup(reply_markup=get_settings_markup(settings))
     except Exception as e:
         logger.error(f"Settings Toggle Error: {e}")
 
 @Client.on_callback_query(filters.regex(r"^close_admin_panel"))
 async def close_admin_panel(client, query):
+    if not await _settings_admin(client, query):
+        return await query.answer("Only group admins can close this panel.", show_alert=True)
     await query.answer()
     try: await query.message.delete()
     except: pass
 
 @Client.on_message(filters.command("search") & filters.group)
 async def search_toggle(client, message):
-    if not await is_check_admin(client, message.chat.id, message.from_user.id): return
-    if len(message.command) < 2: return await message.reply("Usage: `/search on` or `/search off`")
-    state = True if message.command[1].lower() == "on" else False
+    if not await _settings_admin(client, message): return
+    if len(message.command) != 2 or message.command[1].lower() not in ("on", "off"):
+        return await message.reply("Usage: `/search on` or `/search off`")
+    state = message.command[1].lower() == "on"
     await save_group_settings(message.chat.id, "search_enabled", state)
     await message.reply(f"✅ Search is now **{'ENABLED' if state else 'DISABLED'}**")
 
@@ -203,26 +211,26 @@ async def auto_filter(client, msg, collection_type="all", settings=None):
                 try:
                     await m.edit_text(cap, reply_markup=ui_keyboard(btn))
                     if auto_delete:
-                        asyncio.create_task(start_auto_delete_timer(client, m.chat.id, m.id, delay=300))
+                        await start_auto_delete_timer(client, m.chat.id, m.id, delay=300)
                 except: pass
                 return
 
         try:
             m = await msg.reply(script.NOT_FILE_TXT.format(msg.from_user.mention, html.escape(search, quote=False)))
             if auto_delete:
-                asyncio.create_task(start_auto_delete_timer(client, m.chat.id, m.id, delay=15))
+                await start_auto_delete_timer(client, m.chat.id, m.id, delay=15)
         except: pass
         return
 
     key = f"{msg.chat.id}-{msg.id}"
-    BUTTONS[key] = {"query": search, "counts": {collection_type: counts_out}}
+    BUTTONS[key] = {"query": search, "counts": {act_src.lower(): counts_out}}
 
     cap, markup = get_filter_ui(search, files, total, act_src, 0, msg.chat.id, msg.from_user.id, key, next_offset, delay=300 if auto_delete else 0)
 
     try:
         res = await msg.reply(cap, reply_markup=markup, link_preview_options=LinkPreviewOptions(is_disabled=True))
         if auto_delete:
-            asyncio.create_task(start_auto_delete_timer(client, res.chat.id, res.id, delay=300))
+            await start_auto_delete_timer(client, res.chat.id, res.id, delay=300)
     except Exception as e:
         logger.error(f"Auto filter response error: {e}")
 
@@ -237,10 +245,7 @@ async def close_callback(client, query):
         chat_id = query.message.chat.id
         current_msg_id = query.message.id
 
-        task_key = f"{chat_id}_{current_msg_id}"
-        task = ACTIVE_DELETE_TASKS.pop(task_key, None)
-        if task:
-            task.cancel()
+        await start_auto_delete_timer(client, chat_id, current_msg_id, delay=None)
 
         search_key = f"{chat_id}-{current_msg_id}"
         BUTTONS.pop(search_key, None)
@@ -271,6 +276,16 @@ async def close_callback(client, query):
         try: await query.message.delete()
         except: pass
 
+async def _edit_results(client, query, search, files, total, source, offset, key, next_offset, settings):
+    message = query.message
+    delay = 300 if settings.get("auto_delete", True) else None
+    caption, markup = get_filter_ui(search, files, total, source, offset, message.chat.id,
+                                    query.from_user.id, key, next_offset, delay=delay)
+    await message.edit_text(caption, reply_markup=markup, link_preview_options=LinkPreviewOptions(is_disabled=True))
+    # Turning off auto-delete must also cancel a timer set by the previous page.
+    await start_auto_delete_timer(client, message.chat.id, message.id, delay=delay)
+
+
 @Client.on_callback_query(filters.regex(r"^spellchk_"))
 async def spell_check_handler(client, query):
     answered = False
@@ -296,15 +311,12 @@ async def spell_check_handler(client, query):
             return await query.message.edit_text("❌ This file is no longer available. Please search again.")
 
         key = f"{query.message.chat.id}-{query.message.id}"
-        BUTTONS[key] = {"query": suggestion, "counts": {temp.SEARCH_MODE: counts_out}}
+        BUTTONS[key] = {"query": suggestion, "counts": {act_src.lower(): counts_out}}
 
         settings = await get_settings(query.message.chat.id)
 
-        cap, markup = get_filter_ui(suggestion, files, total, act_src, 0, query.message.chat.id, query.from_user.id, key, next_offset, delay=300 if settings.get("auto_delete", True) else 0)
-        await query.message.edit_text(cap, reply_markup=markup, link_preview_options=LinkPreviewOptions(is_disabled=True))
-
-        if settings.get("auto_delete", True):
-            asyncio.create_task(start_auto_delete_timer(client, query.message.chat.id, query.message.id, delay=300))
+        await _edit_results(client, query, suggestion, files, total, act_src, 0,
+                            key, next_offset, settings)
 
     except Exception as e:
         logger.error(f"Spellcheck Callback Error: {e}")
@@ -353,12 +365,8 @@ async def pagination_handler(client, query):
         if counts:
             entry["counts"][coll_type] = counts
         settings = await get_settings(query.message.chat.id)
-        auto_delete = settings.get("auto_delete", True)
-        cap, markup = get_filter_ui(search, files, total, act_src, offset, query.message.chat.id,
-                                    req, key, next_off, delay=300 if auto_delete else 0)
-        await query.message.edit_text(cap, reply_markup=markup, link_preview_options=LinkPreviewOptions(is_disabled=True))
-        if auto_delete:
-            await start_auto_delete_timer(client, query.message.chat.id, query.message.id, delay=300)
+        await _edit_results(client, query, search, files, total, act_src, offset,
+                            key, next_off, settings)
     except Exception:
         logger.exception("Pagination delivery failed")
     finally:

@@ -1,5 +1,6 @@
 import logging
 import asyncio
+import sys
 import signal
 import os
 import time
@@ -30,7 +31,7 @@ logger = logging.getLogger(__name__)
 from aiohttp import web
 from media_queue import MediaQueue
 from pyrogram.raw.functions.messages import SendMedia, SendMultiMedia
-from pyrogram import Client, types, filters, StopPropagation, idle
+from pyrogram import Client, types, filters, StopPropagation
 from pyrogram.errors import (
     FloodWait, BadMsgNotification, InternalServerError, ServiceUnavailable,
     AuthKeyUnregistered, AuthKeyInvalid, AuthKeyDuplicated, SessionRevoked, SessionExpired,
@@ -410,7 +411,10 @@ class Bot(Client):
                 await self.send_message(admin_id, startup_msg)
             except FloodWait as e:
                 await asyncio.sleep(e.value)
-                await self.send_message(admin_id, startup_msg)
+                try:
+                    await self.send_message(admin_id, startup_msg)
+                except Exception:
+                    logger.warning("Startup DM retry failed", exc_info=True)
             except Exception:
                 pass
 
@@ -425,6 +429,12 @@ class Bot(Client):
         logger.info(f"@{me.username} is Smoothly Operational!")
 
     async def stop(self, *args):
+        if not hasattr(self, "_stop_lock"):
+            self._stop_lock = asyncio.Lock()
+        async with self._stop_lock:
+            await self._shutdown()
+
+    async def _shutdown(self):
         if getattr(self, "_stopped", False):
             return
         self._stopped = True
@@ -436,6 +446,10 @@ class Bot(Client):
             self._runner = None
             logger.info("✅ Web App Runner Cleaned Up")
 
+        if getattr(self, "_master_sync_task", None):
+            self._master_sync_task.cancel()
+            await asyncio.gather(self._master_sync_task, return_exceptions=True)
+            self._master_sync_task = None
         await stop_group_scan()
 
         if getattr(self, '_command_menu_task', None):
@@ -491,23 +505,27 @@ class Bot(Client):
 
 async def main():
     bot = Bot()
+    bot.shutdown_requested = asyncio.Event()
+    bot.restart_requested = False
 
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
         try:
-            loop.add_signal_handler(sig, lambda: asyncio.create_task(bot.stop()))
+            loop.add_signal_handler(sig, bot.shutdown_requested.set)
         except NotImplementedError:
             pass
 
     try:
         await bot.start()
-        await idle()
+        await bot.shutdown_requested.wait()
     finally:
         try:
             await bot.stop()
         finally:
             # Both pools are shared for the process lifetime, including bot restarts.
             await asyncio.gather(media_client.close(), db.client.close())
+    if bot.restart_requested:
+        os.execl(sys.executable, sys.executable, os.path.abspath(__file__))
 
 if __name__ == "__main__":
     try:

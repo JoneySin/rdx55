@@ -73,18 +73,30 @@ class EditorPlayerTests(unittest.IsolatedAsyncioTestCase):
         await self.client.close()
         self.mongo.close()
 
-    async def test_manual_quality_and_thumbnail_resolve_failed_copies_without_claiming_a_probe(self):
+    async def test_file_editor_distinguishes_legacy_poster_from_new_index_preview(self):
+        for fid, fields, expected in (
+                ('legacy', {}, 'legacy'),
+                ('new', {db.RESOLUTION_POLICY_FIELD: 1}, 'pending')):
+            await self.cols['primary'].insert_one({'_id': fid, 'file_type': 'video',
+                                                   'thumb_url': 'TG_ID:poster', **fields})
+            res = await self.client.get('/api/file/editor?collection=primary&file_id=' + fid)
+            self.assertEqual((await res.json())['resolution_status'], expected)
+
+    async def test_manual_quality_alone_resolves_failed_copies_without_claiming_a_probe(self):
         marker = db.RESOLUTION_FAILURE_FIELD
         for col in self.cols.values():
             await col.insert_one({'_id': 'failed', 'file_name': 'Old', 'caption': 'Old tag',
-                                  'file_ref': 'ref', marker: True})
+                                  db.RESOLUTION_POLICY_FIELD: 1, 'file_ref': 'ref', marker: True})
         # A copy not yet flagged must also be protected from a later retry.
         await self.cols['cloud'].update_one({'_id': 'failed'}, {'$unset': {marker: ''}})
         payload = {'file_id': 'failed', 'collection': 'primary', 'target_collection': 'primary',
                    'new_name': 'New name', 'add_caption': 'New caption', 'quality_override': '4K'}
         response = await self.client.post('/api/edit_name', json=payload)
         self.assertEqual(response.status, 200, await response.text())
-        self.assertTrue((await self.cols['primary'].find_one({'_id': 'failed'}))[marker])
+        for col in self.cols.values():
+            edited = await col.find_one({'_id': 'failed'})
+            self.assertNotIn(marker, edited)
+            self.assertEqual(db.resolution_status(edited), 'admin')
         form = FormData()
         form.add_field('file_id', 'failed')
         form.add_field('collection', 'primary')
@@ -97,14 +109,15 @@ class EditorPlayerTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((doc['file_name'], doc['caption'], doc['quality_override']), ('New name', 'New caption', '4K'))
             self.assertEqual(doc['thumb_url'], 'TG_ID:same-photo')
             self.assertNotIn(marker, doc)
-            self.assertIs(doc[db.RESOLUTION_MANUAL_FIELD], True)
+            self.assertEqual(db.resolution_status(doc), 'admin')
             self.assertNotIn('resolution_probe_v', doc.get('meta', {}))
         payload['quality_override'] = ''
         response = await self.client.post('/api/edit_name', json=payload)
         self.assertEqual(response.status, 200, await response.text())
         for col in self.cols.values():
             doc = await col.find_one({'_id': 'failed'})
-            self.assertTrue(doc[marker])
+            self.assertNotIn(marker, doc)
+            self.assertEqual(db.resolution_status(doc), 'pending')
             self.assertNotIn(db.RESOLUTION_MANUAL_FIELD, doc)
 
     async def test_manual_thumbnail_first_requires_quality_and_unrelated_edits_do_not_resolve(self):
@@ -126,14 +139,16 @@ class EditorPlayerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status, 200, await response.text())
         doc = await self.cols['primary'].find_one({'_id': 'failed'})
         self.assertNotIn(marker, doc)
-        self.assertTrue(doc[db.RESOLUTION_MANUAL_FIELD])
+        self.assertEqual(db.resolution_status(doc), 'admin')
 
-    async def test_only_admin_artwork_completes_and_verified_quality_clear_does_not_fail(self):
+    async def test_admin_quality_works_with_auto_artwork_and_clear_preserves_repair(self):
         marker = db.RESOLUTION_FAILURE_FIELD
         await self.cols['primary'].insert_one({'_id': 'automatic', marker: True, 'quality_override': '4K',
                                                'thumb_url': 'TG_ID:auto'})
         await db.reconcile_manual_resolution('automatic')
-        self.assertTrue((await self.cols['primary'].find_one({'_id': 'automatic'}))[marker])
+        edited = await self.cols['primary'].find_one({'_id': 'automatic'})
+        self.assertNotIn(marker, edited)
+        self.assertEqual(db.resolution_status(edited), 'admin')
         await self.cols['primary'].insert_one({'_id': 'verified', db.RESOLUTION_MANUAL_FIELD: True,
                                                marker: True, 'quality_override': '720p',
                                                'thumb_url': 'TG_ID:admin', 'thumb_admin_set': True,
@@ -148,6 +163,7 @@ class EditorPlayerTests(unittest.IsolatedAsyncioTestCase):
         verified = await self.cols['primary'].find_one({'_id': 'verified'})
         self.assertNotIn(marker, verified)
         self.assertNotIn(db.RESOLUTION_MANUAL_FIELD, verified)
+        self.assertEqual(db.resolution_status(verified), 'repair')
 
     async def test_post_group_import_orders_series_and_preserves_custom_labels(self):
         await self.groups.insert_one({'_id': '23', 'name': 'Example Series', 'group_type': 'series',
@@ -880,7 +896,9 @@ class EditorPlayerTests(unittest.IsolatedAsyncioTestCase):
             finally:
                 release.set()
                 await asyncio.gather(*list(api._THUMB_BACKFILL_TASKS))
-        self.assertEqual((await self.cols['primary'].find_one({'_id': 'slow'}))['thumb_url'], 'TG_ID:same-photo')
+        saved = await self.cols['primary'].find_one({'_id': 'slow'})
+        self.assertEqual(saved['thumb_url'], 'TG_ID:same-photo')
+        self.assertIs(saved.get('is_thumb_permanent'), True)
 
     async def test_background_metadata_preserves_concurrent_updates(self):
         col = self.cols['primary']
@@ -907,10 +925,16 @@ class EditorPlayerTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.wait_for(task, 2)
             saved = await col.find_one({'_id': 'race-meta'})
             self.assertEqual((saved['meta']['w'], saved['duration']), (1920, 999))
+            await self.cols['cloud'].insert_one({'_id': 'ordinary', 'meta': {
+                'resolution_probe_v': db.RESOLUTION_PROBE_VERSION, 'w': 1920, 'h': 1080}})
             existing = await col.find_one({'_id': 'ordinary'})
             await api._run_thumb_backfill(col, 'ordinary', existing, object())
             saved = await col.find_one({'_id': 'ordinary'})
             self.assertEqual((saved['meta']['w'], saved['duration']), (1280, 125))
+            self.assertEqual(db.resolution_status(saved), 'pending')
+            checked = await self.cols['cloud'].find_one({'_id': 'ordinary'})
+            self.assertEqual(checked['meta']['h'], 1080)
+            self.assertEqual(db.resolution_status(checked), 'repair')
 
     async def test_duration_backfill_does_not_overwrite_a_concurrent_value(self):
         col = self.cols['primary']
@@ -1086,7 +1110,7 @@ class EditorPlayerTests(unittest.IsolatedAsyncioTestCase):
         await self.groups.insert_one({'_id': '7', 'num': 7, 'file_ids': ['f1', 'f2'], 'name': 'Group'})
         response = await self.client.get('/api/file/editor?file_id=f1&collection=primary')
         self.assertEqual(response.status, 200)
-        self.assertEqual(await response.json(), {'group_id': '7', 'quality_override': '', 'detected_quality': '1280×720'})
+        self.assertEqual(await response.json(), {'group_id': '7', 'quality_override': '', 'resolution_status': 'pending', 'detected_quality': '1280×720'})
         payload = {'file_id': 'f1', 'collection': 'primary', 'target_collection': 'cloud',
                    'new_name': 'New 480p.mkv', 'add_caption': 'tags', 'quality_override': '1080p'}
         r = await self.client.post('/api/edit_name', json=payload)
@@ -1345,6 +1369,76 @@ class EditorPlayerTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(bad, body)
         self.assertIn('value="&quot; onerror=&quot;bad"', body)
 
+    async def test_delete_post_requires_real_id_and_admin(self):
+        pid = ObjectId()
+        await self.posts.insert_one({"_id": pid})
+        for data, status in [({}, 400), ({"post_id": "bad"}, 400),
+                             ({"post_id": str(pid)}, 200), ({"post_id": str(pid)}, 404)]:
+            response = await self.client.post("/api/post/delete", json=data)
+            self.assertEqual(response.status, status)
+        post.get_auth.return_value = ("user", 1)
+        self.assertEqual((await self.client.post("/api/post/delete", json={})).status, 403)
+
+    async def test_upload_checks_before_telegram_and_partial_gallery(self):
+        aid = ObjectId()
+        for path, fields in [
+            ("post/update", [("post_id", str(aid)), ("cover_file", b"jpeg")]),
+            ("actor/update_avatar", [("actor_id", str(aid)), ("photo", b"jpeg")]),
+            ("actor/gallery_upload", [("actor_id", str(aid)), ("gallery_img", b"jpeg")]),
+            ("group/upload_thumb", [("group_id", "missing"), ("episode", "E01"), ("image", b"jpeg")]),
+        ]:
+            form = FormData()
+            for key, value in fields:
+                form.add_field(key, value, filename="x.jpg" if isinstance(value, bytes) else None)
+            response = await self.client.post("/api/" + path, data=form,
+                                              headers={"Accept": "application/json"}, allow_redirects=False)
+            self.assertEqual(response.status, 302 if path.endswith("gallery_upload") else 404)
+        self.bot.send_photo.assert_not_awaited()
+        await self.actors.insert_one({"_id": aid})
+        self.bot.send_photo.side_effect = [self.bot.send_photo.return_value, RuntimeError("offline")]
+        form = FormData()
+        form.add_field("actor_id", str(aid))
+        for _ in range(2):
+            form.add_field("gallery_img", b"jpeg", filename="x.jpg")
+        await self.client.post("/api/actor/gallery_upload", data=form, allow_redirects=False)
+        self.assertEqual((await self.actors.find_one({"_id": aid}))["gallery"], ["TG_ID:same-photo"])
+
+    async def test_conflicting_master_delete_keeps_sources_visible_and_removes_only_new_bin_entry(self):
+        master = SimpleNamespace(find_one=AsyncMock(return_value={"_id": "a"}),
+                                 delete_one=AsyncMock(return_value=SimpleNamespace(deleted_count=0)))
+        recycle = self.mongo.editor_test.RecycleBin
+        await recycle.insert_one({"_id": "older", "file_id": "a", "source_col": "primary"})
+        await self.cols["primary"].insert_one({"_id": "a"})
+        with patch.object(db, "_master_col", return_value=master), patch.object(db, "recycle_bin", recycle):
+            self.assertFalse(await db.hide_from_master("a"))
+        self.assertEqual(await recycle.count_documents({}), 1)
+        self.assertIsNotNone(await recycle.find_one({"_id": "older"}))
+        self.assertNotIn("master_hidden", await self.cols["primary"].find_one({"_id": "a"}))
+
+    async def test_tag_query_retries_after_database_error(self):
+        db.invalidate_group_tag_cache()
+        with patch.object(db, "groups", SimpleNamespace(find_one=AsyncMock(side_effect=RuntimeError("offline")))):
+            self.assertEqual(await db.group_tag_gids("#987654"), [])
+        await self.groups.insert_one({"_id": "987654"})
+        self.assertEqual(await db.group_tag_gids("#987654"), ["987654"])
+        db.invalidate_group_tag_cache()
+
+    async def test_merge_labels_and_switches(self):
+        for gid, ids, labels in [("1", ["a", "b"], [("a", "Keep")]),
+                                 ("2", ["a", "c"], [("a", "Old"), ("c", "HD"), ("c", "Dup"), ("x", "Gone")])]:
+            await self.groups.insert_one({"_id": gid, "file_ids": ids,
+                "quality_labels": [{"id": i, "label": label} for i, label in labels]})
+        response = await self.client.post("/api/group/merge", json={"source": "2", "target": "1"})
+        self.assertEqual(response.status, 200, await response.text())
+        self.assertEqual(api._quality_labels(await self.groups.find_one({"_id": "1"})), {"a": "Keep", "c": "HD"})
+        docs = [{"_id": i, "file_name": "Show.S01E01." + i} for i in "abc"]
+        with patch.object(api, "get_files_by_ids", AsyncMock(return_value=docs)):
+            for kind in ("quality", "series"):
+                await self.groups.update_one({"_id": "1"}, {"$set": {"group_type": kind}})
+                switches = await api._switches_for("a")
+                items = switches["items"] if kind == "quality" else switches["episodes"][0]["items"]
+                self.assertEqual(next(i["label"] for i in items if i["file_id"] == "a"), "Keep")
+
     async def test_post_upload_failure_returns_json_without_changing_existing_post(self):
         pid = ObjectId()
         await self.posts.insert_one({'_id': pid, 'title': 'Original', 'description': 'Original description',
@@ -1433,12 +1527,13 @@ class EditorPlayerTests(unittest.IsolatedAsyncioTestCase):
         user = build_page('Home', '', active_tab='dash', role='user').text
         for href, label in (('/dashboard', 'Home'), ('/posts', 'Posts'),
                                   ('/playlists', 'Playlists'), ('/actors', 'Actors'),
-                                  ('/stats', 'Database Stats'), ('/admin/recycle', 'Recycle Bin'),
+                                  ('/stats', 'Database Stats'), ('/admin/failed-files', 'Failed Files'), ('/admin/recycle', 'Recycle Bin'),
                                   ('/profile', 'Profile Settings')):
             self.assertIn(f'<a href="{href}" class="sb-link', admin)
             self.assertIn(f'</svg><span class="sb-label">{label}</span>', admin)
         self.assertIn('class="sb-logout"><svg class="sb-icon"', admin)
         self.assertNotIn('href="/playlists"', user)
+        self.assertNotIn('href="/admin/failed-files"', user)
         self.assertNotIn('href="/admin/recycle"', user)
         self.assertNotIn('href="/stats"', user)
         self.assertNotIn('id="sidebar"', user)
@@ -1451,6 +1546,22 @@ class EditorPlayerTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('&lt;script&gt;bad&lt;/script&gt;', admin)
         self.assertIn('id="inlinePlayer"', admin)
         self.assertNotIn('id="inlinePlayer"', guest)
+
+
+class MediaProbeRegressionTests(unittest.TestCase):
+    def test_empty_element_and_scale_after_duration(self):
+        import struct
+        from media_probe import parse_mkv
+        header = bytes.fromhex("1a45dfa380 18538067ff ec80 1549a966ff 448984")
+        duration = struct.pack(">f", 1500)
+        self.assertEqual(parse_mkv(header + duration)[2], 1.5)
+        self.assertEqual(parse_mkv(header + duration + bytes.fromhex("2ad7b1831e8480"))[2], 3)
+
+    def test_mp4_tail_skips_incomplete_first_marker(self):
+        import media_probe
+        tail = b"moov" + bytes.fromhex("00000040") + b"moov" + bytes.fromhex("00000038") + b"mvhd" + bytes(48)
+        with patch.object(media_probe, "_parse_moov_payload", return_value=(800, 600, 12)):
+            self.assertEqual(media_probe.parse_mp4_tail(tail), (800, 600, 12))
 
 
 if __name__ == '__main__':

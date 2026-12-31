@@ -4,6 +4,7 @@ import math
 import os
 import time
 from collections import deque
+from lru import LRU
 
 from pyrogram import Client, utils, raw
 import pyrogram.errors as _herr
@@ -57,6 +58,10 @@ def offset_fix(offset, chunksize):
 
 class TGCustomYield:
     _session_locks = {}
+    # At most eight 1 MiB blocks. FileId identity scopes reuse to the exact
+    # metadata object returned by the authenticated media lookup.
+    _recent_chunks = LRU(8)
+    _chunk_reads = {}
 
     def __init__(self):
         self.main_bot = temp.BOT
@@ -66,17 +71,23 @@ class TGCustomYield:
         return FileId.decode(getattr(msg, msg.media.value).file_id)
 
     async def generate_media_session(self, c: Client, d: FileId):
-        ms = c.media_sessions.get(d.dc_id)
-        if ms:
-            return ms
-
+        # Kurigram publishes the session before startup and authorization
+        # finish. Even cache hits must wait for an in-progress warmup.
         lock = TGCustomYield._session_locks.setdefault(d.dc_id, asyncio.Lock())
         async with lock:
             ms = c.media_sessions.get(d.dc_id)
             if ms:
                 return ms
-            ms = await c.get_session(d.dc_id, is_media=True)
-        return ms
+            try:
+                return await c.get_session(d.dc_id, is_media=True)
+            except (Exception, asyncio.CancelledError):
+                failed = c.media_sessions.pop(d.dc_id, None)
+                if failed is not None:
+                    try:
+                        await failed.stop()
+                    except Exception:
+                        logger.debug("Media session cleanup failed", exc_info=True)
+                raise
 
     @classmethod
     def warm_media_session(cls, file_id_obj: FileId):
@@ -164,6 +175,35 @@ class TGCustomYield:
                 await asyncio.sleep(0.4 * (attempt + 1))
         return b""
 
+    async def _read_chunk(self, props, ms, loc, offset, limit):
+        key = (props, offset, limit)
+        cached = self._recent_chunks.get(key)
+        if cached and cached[0] > time.monotonic():
+            return cached[1]
+
+        # Overlapping browser range requests share a Telegram fetch. Cancel
+        # speculative work as soon as the last reader drops it.
+        task = self._chunk_reads.get(key)
+        if task is None:
+            task = asyncio.create_task(self._get_chunk(ms, loc, offset, limit))
+            task.readers = 0
+            self._chunk_reads[key] = task
+        task.readers += 1
+        try:
+            data = await asyncio.shield(task)
+            if len(data) == limit:
+                self._recent_chunks[key] = (time.monotonic() + 15, data)
+            return data
+        finally:
+            task.readers -= 1
+            if not task.readers:
+                self._chunk_reads.pop(key, None)
+                if not task.done():
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+                elif not task.cancelled():
+                    task.exception()
+
     async def yield_file(
         self, msg,
         offset: int, first_cut: int, last_cut: int,
@@ -180,7 +220,7 @@ class TGCustomYield:
             nonlocal sched_i, sched_off
             while sched_i < parts and len(pending) < PREFETCH:
                 pending.append(asyncio.ensure_future(
-                    self._get_chunk(ms, loc, sched_off, chunk_size)
+                    self._read_chunk(file_props, ms, loc, sched_off, chunk_size)
                 ))
                 sched_i += 1
                 sched_off += chunk_size
@@ -189,9 +229,10 @@ class TGCustomYield:
             _schedule()
             for i in range(1, parts + 1):
                 chunk = await pending.popleft()
-                _schedule()
                 if not chunk:
                     break
+                if len(chunk) == chunk_size:
+                    _schedule()
 
                 if parts == 1:
                     yield chunk[first_cut:last_cut]
