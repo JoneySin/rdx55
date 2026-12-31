@@ -8,7 +8,9 @@ from pathlib import Path
 async def close_pools():
     from database.ia_filterdb import client
     from database.users_chats_db import db
-    await asyncio.gather(client.close(), db.client.close())
+    await client.close()
+    if db.client is not client:
+        await db.client.close()
 
 
 if __name__ == "__main__":

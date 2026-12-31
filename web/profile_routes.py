@@ -1,8 +1,14 @@
+import sys
+from services.admin import profile
+
 import html
 
 from aiohttp import web
 from web.web_assets import build_page, get_auth
 from database.users_chats_db import web_db, hash_password, _password_work
+
+# Preserve the existing module API for application startup and injected drivers.
+_context = sys.modules[__name__]
 
 profile_routes = web.RouteTableDef()
 
@@ -93,24 +99,4 @@ async def profile_page(req):
 
 @profile_routes.post('/api/update_profile')
 async def api_update_profile(req):
-    role, tg_id = await get_auth(req)
-    if not role: return web.HTTPFound('/login')
-
-    d = await req.post()
-    new_email = d.get('new_email', '').strip()
-    new_pass = d.get('new_pass') or ''
-
-    if not new_email: return web.HTTPFound('/profile?err=Email cannot be empty!')
-    if new_pass and len(new_pass) < 6:
-        return web.HTTPFound('/profile?err=Password must be at least 6 characters!')
-    if await web_db.col.find_one({"email": new_email, "tg_id": {"$ne": tg_id}}, {"_id": 1}):
-        return web.HTTPFound('/profile?err=This email is already in use by another account!')
-
-    update_data = {"email": new_email}
-    if new_pass: update_data["password"] = await _password_work(hash_password, new_pass)
-
-    try:
-        await web_db.col.update_one({"tg_id": tg_id}, {"$set": update_data})
-        return web.HTTPFound('/profile?msg=Profile updated successfully!')
-    except Exception as e:
-        return web.HTTPFound(f'/profile?err=Update failed: {str(e)}')
+    return await profile.api_update_profile(_context, req)

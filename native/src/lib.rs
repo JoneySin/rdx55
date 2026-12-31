@@ -2,6 +2,7 @@ use pyo3::prelude::*;
 use std::collections::HashMap;
 mod containers;
 mod mp4;
+mod stream;
 
 // Preserve encounter order independently of hash order. An episode repeated
 // at multiple resolutions counts as one identity for series admission.
@@ -86,6 +87,9 @@ fn stream_plan(header: &str, size: u64) -> Option<(u64, u64, u64, bool, u64, u64
 
 #[pymodule]
 fn rdx_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_class::<stream::Stream>()?;
+    m.add_class::<stream::ReadPool>()?;
+    m.add_class::<stream::FetchPolicy>()?;
     m.add_function(wrap_pyfunction!(buckets, m)?)?;
     m.add_function(wrap_pyfunction!(stream_plan, m)?)?;
     m.add_function(wrap_pyfunction!(mp4::movie, m)?)?;

@@ -18,9 +18,15 @@ Docker requires the extension by default. Set RDX_ENGINE=python and restart for 
 
 ## Runtime responsibilities
 
-* Rust parses MP4/MOV, AVI and Matroska/WebM headers, computes byte ranges and Telegram chunk boundaries, and partitions normalized keys for series and quality groups.
-* Python handles Telegram sessions, prefetch and retries, aiohttp, bot commands, MongoDB, Unicode filename rules, rendering and permissions. Large scan planning runs off the event loop. FFmpeg remains responsible for thumbnail decoding.
+* Rust parses MP4/MOV, AVI and Matroska/WebM headers, manages stream windows, byte ranges, chunk leases, cache eviction, retry limits and flood deadlines, and partitions normalized keys for series and quality groups.
+* Python handles Kurigram sessions and GetFile I/O, asyncio task execution, aiohttp, bot commands, MongoDB, Unicode filename rules, rendering and permissions. Large scan planning runs off the event loop. FFmpeg remains responsible for thumbnail decoding.
 * The original UI and database schema are shared by both runtimes. The native extension is not a standalone server.
+
+## Backend structure
+
+* The database connection module owns one application pool. Search plans project only the requested fields. Counted pages use concurrent source intersections and uncounted pages read one extra row. Recycle, recovery, metadata, indexing, catalog, suggestions and timeline code live in separate modules.
+* Pyrogram decorators stay in plugins. The service functions under services/bot receive the plugin context to access the active bot, queues, settings and database adapters. The route modules use the same pattern for services/admin and services/catalog. Telegram and web status views share the metrics reader.
+* Native streaming uses the existing authorization and session boundary. The Rust producer retains at most 32 pending chunks per request and caches up to eight complete blocks across requests. Default prefetch is two. Seek cancellation only stops an upstream read after its last consumer leaves.
 
 ## Performance validation
 

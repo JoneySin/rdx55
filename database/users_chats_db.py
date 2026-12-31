@@ -10,8 +10,8 @@ import weakref
 from datetime import datetime, timedelta, timezone
 from pymongo import ReturnDocument
 from zoneinfo import ZoneInfo
-from pymongo import AsyncMongoClient
-from info import (DATABASE_URL, DATABASE_NAME, FILE_CAPTION,
+from database.connection import database
+from info import (FILE_CAPTION,
                   SPELL_CHECK, PROTECT_CONTENT, AUTO_DELETE, TIME_ZONE)
 
 logger = logging.getLogger(__name__)
@@ -186,17 +186,9 @@ class WebAuthDB:
 
 
 class Database:
-    def __init__(self):
-        self.client = AsyncMongoClient(
-            DATABASE_URL,
-            minPoolSize=2,
-            maxPoolSize=15,
-            maxIdleTimeMS=300000,
-            waitQueueTimeoutMS=10000,
-            serverSelectionTimeoutMS=5000
-        )
-        self.db = self.client[DATABASE_NAME]
-
+    def __init__(self, storage=database):
+        self.db = storage
+        self.client = storage.client
         self.users, self.groups = self.db.Users, self.db.Groups
         self.settings = self.db.Settings
         self.delete_queue = self.db.AutoDeleteQueue

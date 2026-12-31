@@ -3,8 +3,9 @@ import logging
 import math
 import os
 import time
-from collections import deque
-from lru import LRU
+from hybrid import core
+from web.utils import stream_window
+
 
 from pyrogram import Client, utils, raw
 import pyrogram.errors as _herr
@@ -19,7 +20,8 @@ PREFETCH = max(1, int(os.environ.get("STREAM_PREFETCH", "2")))
 FETCH_CONCURRENCY = max(1, int(os.environ.get("STREAM_FETCH_CONCURRENCY", "2")))
 
 _fetch_sem = None
-_fetch_cooldown_until = 0.0
+_engine = core or stream_window
+_policy = _engine.FetchPolicy()
 
 
 def _sem() -> asyncio.Semaphore:
@@ -32,25 +34,28 @@ def _sem() -> asyncio.Semaphore:
 async def _wait_for_fetch_cooldown():
     # Another in-flight request can extend the shared deadline while we sleep.
     while True:
-        remaining = _fetch_cooldown_until - time.monotonic()
+        remaining = _policy.remaining(time.monotonic())
         if remaining <= 0:
             return
         await asyncio.sleep(remaining)
 
 
 _RETRY_ERRORS = tuple(
-    err for err in (
+    err
+    for err in (
         asyncio.TimeoutError,
         OSError,
         getattr(_herr, "InternalServerError", None),
         getattr(_herr, "ServiceUnavailable", None),
         getattr(_herr, "BadMsgNotification", None),
-    ) if err is not None
+    )
+    if err is not None
 )
 
 
 def chunk_size(length):
     return 2 ** max(min(math.ceil(math.log2(length / 1024)), 10), 2) * 1024
+
 
 def offset_fix(offset, chunksize):
     return offset - (offset % chunksize)
@@ -60,8 +65,8 @@ class TGCustomYield:
     _session_locks = {}
     # At most eight 1 MiB blocks. FileId identity scopes reuse to the exact
     # metadata object returned by the authenticated media lookup.
-    _recent_chunks = LRU(8)
-    _chunk_reads = {}
+    _chunk_reads = _engine.ReadPool()
+    _recent_chunks = _chunk_reads
 
     def __init__(self):
         self.main_bot = temp.BOT
@@ -120,138 +125,92 @@ class TGCustomYield:
                 peer = raw.types.InputPeerChat(chat_id=-f.chat_id)
             else:
                 peer = raw.types.InputPeerChannel(
-                    channel_id=utils.get_channel_id(f.chat_id),
-                    access_hash=f.chat_access_hash
+                    channel_id=utils.get_channel_id(f.chat_id), access_hash=f.chat_access_hash
                 )
             return raw.types.InputPeerPhotoFileLocation(
                 peer=peer,
                 photo_id=f.media_id,
-                big=f.thumbnail_source in (
+                big=f.thumbnail_source
+                in (
                     ThumbnailSource.CHAT_PHOTO_BIG,
                     getattr(ThumbnailSource, "CHAT_PHOTO_BIG_LEGACY", ThumbnailSource.CHAT_PHOTO_BIG),
                 ),
             )
         if f.file_type == FileType.PHOTO:
             return raw.types.InputPhotoFileLocation(
-                id=f.media_id, access_hash=f.access_hash,
-                file_reference=f.file_reference, thumb_size=f.thumbnail_size
+                id=f.media_id,
+                access_hash=f.access_hash,
+                file_reference=f.file_reference,
+                thumb_size=f.thumbnail_size,
             )
         return raw.types.InputDocumentFileLocation(
-            id=f.media_id, access_hash=f.access_hash,
-            file_reference=f.file_reference, thumb_size=f.thumbnail_size
+            id=f.media_id,
+            access_hash=f.access_hash,
+            file_reference=f.file_reference,
+            thumb_size=f.thumbnail_size,
         )
 
     async def _get_chunk(self, ms, loc, offset, limit) -> bytes:
-        global _fetch_cooldown_until
         query = raw.functions.upload.GetFile(location=loc, offset=offset, limit=limit)
-        use_invoke = hasattr(ms, "invoke")
-        attempts = 2 if use_invoke else 4
-        for attempt in range(attempts):
+        invoke = hasattr(ms, "invoke")
+        attempt = 0
+        while True:
+            attempt += 1
             try:
                 async with _sem():
                     await _wait_for_fetch_cooldown()
-                    try:
-                        if use_invoke:
-                            r = await ms.invoke(query, retries=2, sleep_threshold=0)
-                        else:
-                            r = await ms.send(query)
-                    except FloodWait as e:
-                        wait = int(getattr(e, "value", None) or getattr(e, "seconds", 0) or 0)
-                        _fetch_cooldown_until = max(_fetch_cooldown_until, time.monotonic() + wait + 0.5)
-                        raise
-                if isinstance(r, raw.types.upload.File):
-                    return r.bytes
-                logger.warning(f"GetFile unexpected response {type(r).__name__} @ {offset}")
-                return b""
-            except FloodWait as e:
-                wait = int(getattr(e, "value", None) or getattr(e, "seconds", 0) or 0)
-                if attempt == attempts - 1 or wait > 20:
+                    response = (await ms.invoke(query, retries=2, sleep_threshold=0)
+                                if invoke else await ms.send(query))
+                if not isinstance(response, raw.types.upload.File):
+                    raise RuntimeError(f"Unexpected GetFile response {type(response).__name__}")
+                return response.bytes
+            except FloodWait as exc:
+                seconds = int(getattr(exc, "value", None) or getattr(exc, "seconds", 0) or 0)
+                if _policy.retry(time.monotonic(), attempt, invoke, max(0, seconds)) is None:
                     raise
-                logger.warning(f"GetFile FloodWait {wait}s @ {offset}; cooling down concurrent requests")
-            except _RETRY_ERRORS as e:
-                if attempt == attempts - 1:
+                logger.warning("Telegram requested a %ss pause at offset %s", seconds, offset)
+            except _RETRY_ERRORS as exc:
+                delay = _policy.retry(time.monotonic(), attempt, invoke, None)
+                if delay is None:
                     raise
-                logger.warning(f"GetFile retry {attempt + 1} @ {offset}: {e!r}")
-                await asyncio.sleep(0.4 * (attempt + 1))
-        return b""
+                logger.warning("GetFile retry %s at offset %s: %r", attempt, offset, exc)
+                await asyncio.sleep(delay)
 
     async def _read_chunk(self, props, ms, loc, offset, limit):
-        key = (props, offset, limit)
-        cached = self._recent_chunks.get(key)
-        if cached and cached[0] > time.monotonic():
-            return cached[1]
+        def submit():
+            return asyncio.create_task(self._get_chunk(ms, loc, offset, limit))
 
-        # Overlapping browser range requests share a Telegram fetch. Cancel
-        # speculative work as soon as the last reader drops it.
-        task = self._chunk_reads.get(key)
+        data, task = self._chunk_reads.acquire(props, offset, limit, submit)
         if task is None:
-            task = asyncio.create_task(self._get_chunk(ms, loc, offset, limit))
-            task.readers = 0
-            self._chunk_reads[key] = task
-        task.readers += 1
+            return data
         try:
             data = await asyncio.shield(task)
-            if len(data) == limit:
-                self._recent_chunks[key] = (time.monotonic() + 15, data)
             return data
         finally:
-            task.readers -= 1
-            if not task.readers:
-                self._chunk_reads.pop(key, None)
+            if self._chunk_reads.release(props, offset, limit, data):
                 if not task.done():
                     task.cancel()
                     await asyncio.gather(task, return_exceptions=True)
                 elif not task.cancelled():
                     task.exception()
 
-    async def yield_file(
-        self, msg,
-        offset: int, first_cut: int, last_cut: int,
-        parts: int, chunk_size: int
-    ):
+    async def yield_file(self, msg, offset: int, first_cut: int, last_cut: int, parts: int, chunk_size: int):
         file_props = msg if isinstance(msg, FileId) else await self.generate_file_properties(msg)
         ms = await self.generate_media_session(self.main_bot, file_props)
         loc = await self.get_location(file_props)
 
-        pending = deque()
-        sched_i, sched_off = 0, offset
+        stream = _engine.Stream(offset, first_cut, last_cut, parts, chunk_size, PREFETCH)
 
-        def _schedule():
-            nonlocal sched_i, sched_off
-            while sched_i < parts and len(pending) < PREFETCH:
-                pending.append(asyncio.ensure_future(
-                    self._read_chunk(file_props, ms, loc, sched_off, chunk_size)
-                ))
-                sched_i += 1
-                sched_off += chunk_size
+        def submit(position, size):
+            return asyncio.create_task(self._read_chunk(file_props, ms, loc, position, size))
 
         try:
-            _schedule()
-            for i in range(1, parts + 1):
-                chunk = await pending.popleft()
-                if not chunk:
-                    break
-                if len(chunk) == chunk_size:
-                    _schedule()
-
-                if parts == 1:
-                    yield chunk[first_cut:last_cut]
-                elif i == 1:
-                    yield chunk[first_cut:]
-                elif i == parts:
-                    yield chunk[:last_cut]
-                else:
-                    yield chunk
-
-                if len(chunk) < chunk_size:
-                    break
-        except asyncio.CancelledError:
-            raise
-        except Exception as e:
-            logger.error(f"Streaming error near offset {offset}: {e!r}")
-            raise
+            stream.fill(submit)
+            while (task := stream.take()) is not None:
+                chunk = stream.accept(await task)
+                stream.fill(submit)
+                yield chunk
         finally:
-            for t in pending:
-                t.cancel()
+            pending = stream.close()
             if pending:
                 await asyncio.gather(*pending, return_exceptions=True)

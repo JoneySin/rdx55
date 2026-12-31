@@ -20,3 +20,6 @@
 !native/Cargo.lock
 !native/src/
 !native/src/*.rs
+
+!services/
+!services/**/*.py

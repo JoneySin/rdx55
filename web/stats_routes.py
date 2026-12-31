@@ -1,3 +1,5 @@
+import sys
+from services.admin.metrics import metric, overview
 import asyncio
 from aiohttp import web
 from web.web_assets import build_page, get_auth
@@ -224,27 +226,15 @@ async def stats(req):
     if role != 'admin':
         return web.HTTPFound('/dashboard')
 
-    default_s = {'total': 0, 'primary': 0, 'cloud': 0, 'archive': 0, 'master': 0,
-                 'primary_thumb': 0, 'cloud_thumb': 0, 'archive_thumb': 0, 'master_thumb': 0, 'total_thumb': 0}
-
-    async def _safe(coro, default):
-        try:
-            return await coro
-        except Exception:
-            return default
-
-    (s, users, total_plays, logged_in_today,
-     (tot_dir, act_dir, app_dir, web_dir), post_stats, group_stats, deleted) = await asyncio.gather(
-        _safe(db_count_documents(), default_s),
-        _safe(user_db.total_users_count(), 0),
-        _safe(_get_total_plays(), 0),
-        _safe(user_db.get_today_logged_in_users_count(), 0),
-        _safe(get_directory_counts(), (0, 0, 0, 0)), _safe(get_post_category_counts(), (0, 0, 0, 0, 0)),
-        _safe(get_saved_group_counts(), None),
-        _safe(recycle_file_count(), None),
+    summary, total_plays, logged_in_today, group_stats = await asyncio.gather(
+        overview(sys.modules[__name__], user_db),
+        metric(_get_total_plays, 0),
+        metric(user_db.get_today_logged_in_users_count, 0),
+        metric(get_saved_group_counts, None),
     )
-    if not isinstance(s, dict):
-        s = default_s
+    s, users, deleted = summary.files, summary.users, summary.deleted
+    tot_dir, act_dir, app_dir, web_dir = summary.directories
+    post_stats = summary.posts
     post_total, post_movies, post_webseries, post_appvid, post_porn = post_stats
     post_other = post_total - post_movies - post_webseries - post_appvid - post_porn
     p_tot, c_tot, a_tot = s.get('primary', 0), s.get('cloud', 0), s.get('archive', 0)

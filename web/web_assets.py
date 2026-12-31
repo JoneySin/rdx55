@@ -1297,8 +1297,17 @@ def render_category_picker(options, selected_value="", field_class="profile-fiel
         '</div></div>'
     )
 
+_REQUEST_SESSION = web.AppKey("rdxtv.session", tuple)
+
+
 async def get_auth(req):
-    return await _session_auth(req.cookies.get('user_session'))
+    # Share only cookie authentication on this request. Media-only credentials
+    # never enter this cache and cannot grant administrative access.
+    if not isinstance(req, web.Request):
+        return await _session_auth(req.cookies.get("user_session"))
+    if _REQUEST_SESSION not in req:
+        req[_REQUEST_SESSION] = await _session_auth(req.cookies.get("user_session"))
+    return req[_REQUEST_SESSION]
 
 
 async def get_media_auth(req):

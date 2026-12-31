@@ -522,8 +522,9 @@ async def main():
         try:
             await bot.stop()
         finally:
-            # Both pools are shared for the process lifetime, including bot restarts.
-            await asyncio.gather(media_client.close(), db.client.close())
+            # An injected user database may use an independent pool.
+            pools = (media_client,) if db.client is media_client else (media_client, db.client)
+            await asyncio.gather(*(pool.close() for pool in pools))
     if bot.restart_requested:
         os.execl(sys.executable, sys.executable, os.path.abspath(__file__))
 
