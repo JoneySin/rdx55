@@ -39,6 +39,7 @@ from pyrogram.errors import (
 from pyrogram.handlers import MessageHandler, CallbackQueryHandler
 from pyrogram.storage import SQLiteStorage
 from web import web_app
+from web.gateway import Gateway
 from web.search_api import start_group_scan, stop_group_scan
 from web.stream_routes import is_message_streaming, STREAM_IDLE_GRACE
 from info import (
@@ -222,7 +223,8 @@ class Bot(Client):
         temp.START_TIME = time.time()
         self._runner = web.AppRunner(web_app, access_log=None)
         await self._runner.setup()
-        await web.TCPSite(self._runner, "0.0.0.0", PORT).start()
+        self._gateway = Gateway(self._runner, PORT)
+        await self._gateway.start(PROXY)
         logger.info(f"🌐 Web Server & Mini App Stream Live on Port {PORT}")
 
     async def _start_telegram(self):
@@ -442,6 +444,9 @@ class Bot(Client):
         temp.BOT_READY = False
 
         if getattr(self, '_runner', None):
+            if getattr(self, "_gateway", None):
+                await self._gateway.close()
+                self._gateway = None
             await self._runner.cleanup()
             self._runner = None
             logger.info("✅ Web App Runner Cleaned Up")

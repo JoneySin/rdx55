@@ -1,4 +1,5 @@
 from hybrid import core
+from web.gateway import native_plan, hold_lease
 import os, secrets, mimetypes, logging, gc, ctypes, asyncio, time
 from urllib.parse import quote, urlencode
 from aiohttp import web
@@ -243,6 +244,9 @@ async def media_download(request, message_id: int):
     agen = None
     sent_bytes = 0
     try:
+        plan = native_plan(request, info, fb, ub)
+        if plan:
+            return await hold_lease(request, resp, plan)
         await resp.prepare(request)
         agen = TGCustomYield().yield_file(
             info.file_id_obj, offset, first_cut, last_cut, parts, ncs

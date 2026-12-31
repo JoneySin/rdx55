@@ -23,3 +23,9 @@
 
 !services/
 !services/**/*.py
+
+!gateway/
+!gateway/Cargo.lock
+!gateway/Cargo.toml
+!gateway/src/
+!gateway/src/*.rs
