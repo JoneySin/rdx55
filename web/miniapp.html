@@ -339,11 +339,16 @@ async function loadMiniThumb(img,url){
     let u=new URL(url,window.location.href);
     if(u.origin!==window.location.origin || u.pathname!=='/api/thumb')throw Error('Invalid thumbnail URL');
     let blob=miniThumbCache.get(u.href);
-    if(!blob){
+    if(blob){
+      miniThumbCache.delete(u.href);miniThumbCache.set(u.href,blob);
+    }else{
       let response=await fetch(u.href,{headers:H,signal:controller.signal});
     if(!response.ok)throw Error('Thumbnail unavailable');
       blob=await response.blob();if(!img.isConnected||img._thumbSeq!==seq)return;
-      if(blob.size<=256*1024&&miniThumbCache.size<24)miniThumbCache.set(u.href,blob);
+      if(blob.size<=256*1024){
+        if(miniThumbCache.size>=96)miniThumbCache.delete(miniThumbCache.keys().next().value);
+        miniThumbCache.set(u.href,blob);
+      }
     }
     releaseMiniBlob(img);
     img.dataset.blobUrl=URL.createObjectURL(blob);img.src=img.dataset.blobUrl;
@@ -409,7 +414,7 @@ async function doSearch(off,allowEmpty){
       showMediaPager('pgBox',curPage,nextOff,false);
       return;
     }
-    miniThumbCache.clear();miniPage=d;paintMini(d);
+    miniPage=d;paintMini(d);
     nextOff=d.next_offset;
     showMediaPager('pgBox',curPage,nextOff,true);
     if(window.scrollY)window.scrollTo({top:0,behavior:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});

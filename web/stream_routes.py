@@ -122,18 +122,22 @@ def is_message_streaming(message_id: int) -> bool:
 
 
 _trim_task = None
+_last_trim_at = 0.0
+_MIN_TRIM_INTERVAL = 30.0
 
 def _trim_now():
+    global _last_trim_at
+    _last_trim_at = time.monotonic()
     gc.collect()
     try:
         ctypes.CDLL("libc.so.6").malloc_trim(0)
     except Exception:
         pass
 
-async def _trim_later(delay=8):
+async def _trim_later(delay=20):
     try:
         await asyncio.sleep(delay)
-        if _ACTIVE_STREAMS == 0:
+        if _ACTIVE_STREAMS == 0 and (time.monotonic() - _last_trim_at) >= _MIN_TRIM_INTERVAL:
             _trim_now()
     except asyncio.CancelledError:
         pass
@@ -219,6 +223,7 @@ async def media_download(request, message_id: int):
 
     if request.method == "HEAD":
         _touch_stream(message_id)
+        TGCustomYield.warm_media_session(getattr(info, "file_id_obj", None))
         await resp.prepare(request)
         await resp.write_eof()
         return resp

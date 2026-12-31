@@ -4,6 +4,8 @@ import math
 import os
 import time
 from collections import deque
+from contextvars import ContextVar
+import weakref
 from lru import LRU
 
 from pyrogram import Client, utils, raw
@@ -15,10 +17,17 @@ from utils import temp
 
 logger = logging.getLogger(__name__)
 
-PREFETCH = max(1, int(os.environ.get("STREAM_PREFETCH", "2")))
-FETCH_CONCURRENCY = max(1, int(os.environ.get("STREAM_FETCH_CONCURRENCY", "2")))
+PREFETCH = max(1, int(os.environ.get("STREAM_PREFETCH", "4")))
+FETCH_CONCURRENCY = max(1, int(os.environ.get("STREAM_FETCH_CONCURRENCY", "4")))
+MAX_FETCH_CONCURRENCY = max(
+    FETCH_CONCURRENCY,
+    int(os.environ.get("STREAM_MAX_FETCH_CONCURRENCY", str(FETCH_CONCURRENCY * 2))),
+)
+CHUNK_CACHE_SIZE = max(1, int(os.environ.get("STREAM_CHUNK_CACHE", "16")))
 
 _fetch_sem = None
+_loop_sems = weakref.WeakKeyDictionary()
+_current_dc_id = ContextVar("stream_current_dc_id", default=None)
 _fetch_cooldown_until = 0.0
 
 
@@ -27,6 +36,22 @@ def _sem() -> asyncio.Semaphore:
     if _fetch_sem is None:
         _fetch_sem = asyncio.Semaphore(FETCH_CONCURRENCY)
     return _fetch_sem
+
+
+def _fetch_gates(dc_id):
+    loop = asyncio.get_running_loop()
+    state = _loop_sems.get(loop)
+    if state is None:
+        state = (asyncio.Semaphore(MAX_FETCH_CONCURRENCY), {})
+        _loop_sems[loop] = state
+    global_sem, by_dc = state
+    if dc_id is None:
+        return global_sem, None
+    dc_sem = by_dc.get(dc_id)
+    if dc_sem is None:
+        dc_sem = asyncio.Semaphore(FETCH_CONCURRENCY)
+        by_dc[dc_id] = dc_sem
+    return global_sem, dc_sem
 
 
 async def _wait_for_fetch_cooldown():
@@ -58,9 +83,9 @@ def offset_fix(offset, chunksize):
 
 class TGCustomYield:
     _session_locks = {}
-    # At most eight 1 MiB blocks. FileId identity scopes reuse to the exact
-    # metadata object returned by the authenticated media lookup.
-    _recent_chunks = LRU(8)
+    # Configurable 1 MiB block cache (default 16 MiB). FileId identity scopes
+    # reuse to the exact metadata object returned by the authenticated lookup.
+    _recent_chunks = LRU(CHUNK_CACHE_SIZE)
     _chunk_reads = {}
 
     def __init__(self):
@@ -146,19 +171,26 @@ class TGCustomYield:
         query = raw.functions.upload.GetFile(location=loc, offset=offset, limit=limit)
         use_invoke = hasattr(ms, "invoke")
         attempts = 2 if use_invoke else 4
+        global_sem, dc_sem = _fetch_gates(_current_dc_id.get())
         for attempt in range(attempts):
             try:
-                async with _sem():
+                async def _do_fetch():
                     await _wait_for_fetch_cooldown()
                     try:
                         if use_invoke:
-                            r = await ms.invoke(query, retries=2, sleep_threshold=0)
-                        else:
-                            r = await ms.send(query)
+                            return await ms.invoke(query, retries=2, sleep_threshold=0)
+                        return await ms.send(query)
                     except FloodWait as e:
                         wait = int(getattr(e, "value", None) or getattr(e, "seconds", 0) or 0)
                         _fetch_cooldown_until = max(_fetch_cooldown_until, time.monotonic() + wait + 0.5)
                         raise
+
+                if dc_sem is not None:
+                    async with dc_sem, global_sem:
+                        r = await _do_fetch()
+                else:
+                    async with global_sem:
+                        r = await _do_fetch()
                 if isinstance(r, raw.types.upload.File):
                     return r.bytes
                 logger.warning(f"GetFile unexpected response {type(r).__name__} @ {offset}")
@@ -185,7 +217,11 @@ class TGCustomYield:
         # speculative work as soon as the last reader drops it.
         task = self._chunk_reads.get(key)
         if task is None:
-            task = asyncio.create_task(self._get_chunk(ms, loc, offset, limit))
+            token = _current_dc_id.set(getattr(props, "dc_id", None))
+            try:
+                task = asyncio.create_task(self._get_chunk(ms, loc, offset, limit))
+            finally:
+                _current_dc_id.reset(token)
             task.readers = 0
             self._chunk_reads[key] = task
         task.readers += 1
@@ -235,11 +271,14 @@ class TGCustomYield:
                     _schedule()
 
                 if parts == 1:
-                    yield chunk[first_cut:last_cut]
+                    if first_cut == 0 and last_cut >= len(chunk):
+                        yield chunk
+                    else:
+                        yield memoryview(chunk)[first_cut:last_cut]
                 elif i == 1:
-                    yield chunk[first_cut:]
+                    yield chunk if first_cut == 0 else memoryview(chunk)[first_cut:]
                 elif i == parts:
-                    yield chunk[:last_cut]
+                    yield chunk if last_cut >= len(chunk) else memoryview(chunk)[:last_cut]
                 else:
                     yield chunk
 

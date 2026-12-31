@@ -246,7 +246,8 @@ async def _get_or_fetch_thumb(fid, col_name="primary", is_retry=False, version="
                     async with thumb_semaphore:
                         file_data = await temp.BOT.download_media(saved_thumb_id, in_memory=True)
                     if file_data:
-                        img_bytes = file_data.getvalue()
+                        with file_data:
+                            img_bytes = file_data.getvalue()
                         thumb_cache[cache_key] = img_bytes
                         if indexed_preview:
                             _schedule_preview_repair(target_collection, fid, existing, None, img_bytes, cache_key)
@@ -2086,6 +2087,39 @@ def _thumb_rate_limited(req) -> bool:
     return False
 
 
+_THUMB_CACHE_MAX_AGE = max(0, int(os.environ.get("THUMB_CACHE_MAX_AGE", "3600")))
+
+
+def _etag_matches(header_value: str, etag: str) -> bool:
+    if not header_value:
+        return False
+    for raw in header_value.split(","):
+        token = raw.strip()
+        if token == "*":
+            return True
+        if token.startswith("W/"):
+            token = token[2:].strip()
+        if token == etag:
+            return True
+    return False
+
+
+def _thumb_response(req, body: bytes, *, versioned: bool = False):
+    headers = {
+        "Content-Disposition": 'inline; filename="poster.jpg"',
+        "Vary": "Cookie, X-Telegram-Init-Data",
+    }
+    if versioned and _THUMB_CACHE_MAX_AGE > 0:
+        etag = f'"{hashlib.blake2b(body, digest_size=12).hexdigest()}"'
+        headers["Cache-Control"] = f"private, max-age={_THUMB_CACHE_MAX_AGE}"
+        headers["ETag"] = etag
+        if _etag_matches(req.headers.get("If-None-Match", ""), etag):
+            return web.Response(status=304, headers=headers)
+    else:
+        headers["Cache-Control"] = "private, no-store"
+    return web.Response(body=body, content_type="image/jpeg", headers=headers)
+
+
 @search_routes.get("/api/thumb")
 async def get_telegram_thumb(req):
     role, _ = await get_user_role(req)
@@ -2103,16 +2137,12 @@ async def get_telegram_thumb(req):
         if await _wait_for_telegram(2.0) is None:
             return web.Response(status=503, headers={"Retry-After": "5", "Cache-Control": "no-store"})
 
-    headers = {
-        "Content-Disposition": 'inline; filename="poster.jpg"',
-        "Cache-Control": "private, no-store"
-    }
-
-    res = await _get_or_fetch_thumb(fid, col_name=col_name, is_retry=is_retry, version=req.query.get("v", ""))
+    res = await _get_or_fetch_thumb(fid, col_name=col_name, is_retry=is_retry, version=version)
     if res is None:
         return web.Response(status=404)
 
-    return web.Response(body=res, content_type="image/jpeg", headers=headers)
+    versioned = bool(version and version != "0" and not is_retry)
+    return _thumb_response(req, res, versioned=versioned)
 
 
 SWITCH_ITEM_LIMIT = 300
@@ -3734,8 +3764,8 @@ async def api_group_thumb(req):
     img = await _get_or_fetch_group_thumb(gid, ck, episode)
     if not img:
         return web.Response(status=404)
-    return web.Response(body=img, content_type="image/jpeg",
-                        headers={"Content-Disposition": 'inline; filename="poster.jpg"', "Cache-Control": "private, no-store"})
+    versioned = bool(revision and revision != "0")
+    return _thumb_response(req, img, versioned=versioned)
 
 
 async def _get_or_fetch_group_thumb(gid, cache_key, episode=""):
@@ -3746,22 +3776,27 @@ async def _get_or_fetch_group_thumb(gid, cache_key, episode=""):
         img = thumb_cache.get(cache_key)
         if img is not None:
             return img
+        # Keep MongoDB lookup outside thumb_semaphore so DB latency doesn't consume Telegram download slots.
+        g = await groups.find_one({"_id": gid}, {"episode_meta" if episode else "thumb_url": 1})
+        if episode:
+            g = _episode_meta(g or {}, episode)
+        tu = (g or {}).get("thumb_url", "")
+        if not tu.startswith("TG_ID:"):
+            return None
         async with thumb_semaphore:
-            g = await groups.find_one({"_id": gid}, {"episode_meta" if episode else "thumb_url": 1})
-            if episode:
-                g = _episode_meta(g or {}, episode)
-            tu = (g or {}).get("thumb_url", "")
-            if not tu.startswith("TG_ID:"):
-                return None
             try:
                 fd = await temp.BOT.download_media(tu.removeprefix("TG_ID:"), in_memory=True)
-                img = fd.getvalue() if fd else None
+                if fd:
+                    with fd:
+                        img = fd.getvalue()
+                else:
+                    img = None
             except Exception as e:
                 logger.warning(f"group thumb fetch failed: {e}")
                 return None
-            if img:
-                thumb_cache[cache_key] = img
-            return img
+        if img:
+            thumb_cache[cache_key] = img
+        return img
 
 
 @search_routes.post("/api/upload_thumb")

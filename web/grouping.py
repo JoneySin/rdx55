@@ -140,6 +140,7 @@ def duration_seconds(value):
     return total
 
 
+@lru_cache(maxsize=2048)
 def _normalized_title(text):
     text = unicodedata.normalize("NFKC", strip_release_segments(text)[0]).casefold()
     text = _AUDIO_LAYOUT.sub(" ", text)
@@ -251,11 +252,13 @@ def episode_number(name):
     return None, episode, f"E{episode:02d}"
 
 
+@lru_cache(maxsize=2048)
 def episode_identity(name):
     detected = episode_number(name)
     return detected[2] if detected else ""
 
 
+@lru_cache(maxsize=2048)
 def quality_title_key(name):
     text = str(name or "")
     found = _episode_match(text)

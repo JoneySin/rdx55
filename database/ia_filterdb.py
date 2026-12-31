@@ -1,7 +1,6 @@
 import logging
 import os
-from copy import deepcopy
-from functools import wraps
+from functools import lru_cache, wraps
 from lru import LRU
 from heapq import merge
 from itertools import islice
@@ -14,6 +13,10 @@ import uuid
 import unicodedata
 import weakref
 from difflib import SequenceMatcher
+try:
+    from rapidfuzz.fuzz import ratio as _rf_ratio
+except ImportError:
+    _rf_ratio = None
 from struct import pack
 from bson.objectid import ObjectId
 from bson import BSON
@@ -528,6 +531,7 @@ def invalidate_recent():
     _recent_generation += 1
     _recent_pages.clear()
     _recent_positions.clear()
+    _SPELL_SUGGEST_CACHE.clear()
 
 
 def _changes_library(operation):
@@ -824,17 +828,30 @@ async def propagate_file_edit(file_id, *, name=None, caption=None,
 
 ALLOWED_SHORT = {"hd", "4k", "3d", "8k", "5.1", "7.1", "kg", "rr", "uhd", "hevc", "x265", "x264"}
 
+@lru_cache(maxsize=512)
+def _compile_search_regex(normalized_query: str):
+    if not normalized_query:
+        return None
+    q_lower = normalized_query.lower()
+    if len(normalized_query) < 2 or (len(normalized_query) == 2 and q_lower not in ALLOWED_SHORT):
+        return None
+    if ' ' not in normalized_query:
+        raw = r'(\b|[\.\+\-_])' + re.escape(normalized_query) + r'(\b|[\.\+\-_])'
+    else:
+        raw = re.escape(normalized_query).replace(r'\ ', r'.*[\s\.\+\-_]')
+    try:
+        return re.compile(raw, flags=re.IGNORECASE)
+    except Exception:
+        return re.compile(re.escape(normalized_query), flags=re.IGNORECASE)
+
+
 def _build_regex(query: str):
-    query = " ".join(query.split())
-    if not query: return None
-    q_lower = query.lower()
+    return _compile_search_regex(" ".join(str(query or "").split()))
 
-    if len(query) < 2 or (len(query) == 2 and q_lower not in ALLOWED_SHORT): return None
-    if ' ' not in query: raw = r'(\b|[\.\+\-_])' + re.escape(query) + r'(\b|[\.\+\-_])'
-    else: raw = re.escape(query).replace(r'\ ', r'.*[\s\.\+\-_]')
 
-    try: return re.compile(raw, flags=re.IGNORECASE)
-    except Exception: return re.compile(re.escape(query), flags=re.IGNORECASE)
+@lru_cache(maxsize=128)
+def _compile_lang_regex(lang: str):
+    return re.compile(lang, re.IGNORECASE)
 
 FILE_PROJECTION = {"_id": 1, "file_name": 1, "file_size": 1, "file_type": 1,
                    "file_ref": 1, "caption": 1, "thumb_url": 1, "thumb_revision": 1, "duration": 1,
@@ -882,14 +899,14 @@ def build_query_filter(raw_query: str, regex, lang=None):
     if strict_query:
         flt = {"$text": {"$search": strict_query}}
         if lang:
-            flt = {"$and": [flt, {"file_name": re.compile(lang, re.IGNORECASE)}]}
+            flt = {"$and": [flt, {"file_name": _compile_lang_regex(lang)}]}
         return flt, True
 
     if regex:
         flt = ({"$or": [{"file_name": regex}, {"caption": regex}]}
                if USE_CAPTION_FILTER else {"file_name": regex})
         if lang:
-            flt = {"$and": [flt, {"file_name": re.compile(lang, re.IGNORECASE)}]}
+            flt = {"$and": [flt, {"file_name": _compile_lang_regex(lang)}]}
         return flt, False
 
     return None, False
@@ -950,7 +967,15 @@ async def _search(col, raw_query: str, regex, offset: int, limit: int, lang=None
 
     if not docs:
         return [], 0
-    count = 0 if bypass_count else (cached_total if cached_total is not None else await col.count_documents(flt))
+    if bypass_count:
+        count = 0
+    elif cached_total is not None:
+        count = cached_total
+    elif offset == 0 and len(docs) < limit:
+        # Complete first page: avoid a redundant MongoDB count_documents round-trip.
+        count = len(docs)
+    else:
+        count = await col.count_documents(flt)
     return _tag_docs(docs, col_name), count
 
 
@@ -1070,6 +1095,8 @@ async def get_search_results(query, max_results, offset=0, lang=None, collection
 _SPELL_CANDIDATES_PER_COLLECTION = 50
 _SPELL_MAX_VERIFICATIONS = 12
 _SPELL_MAX_TIME_MS = 1200
+_SPELL_SUGGEST_TTL = 60.0
+_SPELL_SUGGEST_CACHE = LRU(128)
 _SPELL_LOOKUP_GATES = weakref.WeakKeyDictionary()
 
 
@@ -1084,12 +1111,33 @@ def _spell_score(words, title):
     if not title_words:
         return 0.0
     scores = []
-    for word in words:
-        best = max(SequenceMatcher(None, word, token, autojunk=False).ratio()
-                   for token in title_words)
-        if best < 0.65:
-            return 0.0
-        scores.append(best)
+    if _rf_ratio is not None:
+        for word in words:
+            best = max((_rf_ratio(word, token, score_cutoff=65.0) * 0.01 for token in title_words), default=0.0)
+            if best < 0.65:
+                return 0.0
+            scores.append(best)
+    else:
+        for word in words:
+            wlen = len(word)
+            best = 0.0
+            sm = SequenceMatcher(None, "", word, autojunk=False)
+            for token in title_words:
+                tlen = len(token)
+                total_len = wlen + tlen
+                min_len = wlen if wlen < tlen else tlen
+                cutoff = max(0.65, best)
+                if 2 * min_len < (cutoff - 1e-12) * total_len:
+                    continue
+                sm.set_seq1(token)
+                if sm.real_quick_ratio() < cutoff - 1e-12 or sm.quick_ratio() < cutoff - 1e-12:
+                    continue
+                ratio = sm.ratio()
+                if ratio > best:
+                    best = ratio
+            if best < 0.65:
+                return 0.0
+            scores.append(best)
     score = sum(scores) / len(scores)
     return score if score >= 0.72 else 0.0
 
@@ -1128,6 +1176,12 @@ async def _find_db_spell_suggestions(query, limit, collection_type):
         return []
     limit = min(limit, 5)
     cols = [primary, cloud, archive] if collection_type == "all" else [COLLECTIONS.get(collection_type, primary)]
+    generation = _recent_generation
+    cache_key = (collection_type, tuple(id(c) for c in cols), generation, q.casefold(), limit)
+    now = time.monotonic()
+    cached = _SPELL_SUGGEST_CACHE.get(cache_key)
+    if cached and cached[0] > now:
+        return list(cached[1])
     text_query = " ".join(words)
     fragments = _spell_fragments(words)
 
@@ -1186,7 +1240,10 @@ async def _find_db_spell_suggestions(query, limit, collection_type):
         verified.extend(title for title, ok in zip(batch, checks) if ok)
         if len(verified) >= limit:
             break
-    return verified[:limit]
+    result = verified[:limit]
+    if generation == _recent_generation:
+        _SPELL_SUGGEST_CACHE[cache_key] = (time.monotonic() + _SPELL_SUGGEST_TTL, tuple(result))
+    return result
 
 
 def _after_recent(position):
@@ -1196,6 +1253,20 @@ def _after_recent(position):
     return {"$or": [{"added_on": {"$lt": when}},
                     {"added_on": when, "_id": {"$lt": fid}},
                     {"added_on": None}]}
+
+
+def _clone_recent_snapshot(page, nxt):
+    cloned = []
+    for doc in page:
+        item = doc.copy()
+        meta = item.get("meta")
+        if isinstance(meta, dict):
+            item["meta"] = meta.copy()
+        copies = item.get("copies")
+        if isinstance(copies, list):
+            item["copies"] = copies.copy()
+        cloned.append(item)
+    return cloned, nxt
 
 
 async def get_recent_files(max_results, offset=0, collection_type="all", *,
@@ -1219,7 +1290,7 @@ async def get_recent_files(max_results, offset=0, collection_type="all", *,
     if cache_first and not offset and key in _recent_pages:
         expiry, snapshot = _recent_pages[key]
         if expiry > now:
-            return deepcopy(snapshot)
+            return _clone_recent_snapshot(*snapshot)
     positions = {}
     skip = offset
     if offset and (key, offset) in _recent_positions:
@@ -1280,7 +1351,7 @@ async def get_recent_files(max_results, offset=0, collection_type="all", *,
     nxt = offset + max_results if len(docs) > max_results else ""
     if generation == _recent_generation:
         if cache_first and not offset:
-            _recent_pages[key] = (now + 3, deepcopy((page, nxt)))
+            _recent_pages[key] = (now + 3, _clone_recent_snapshot(page, nxt))
         if nxt and (not skip or not timeline) and all(
                 isinstance(d.get("added_on"), (float, int)) for d in page):
             if not timeline:
