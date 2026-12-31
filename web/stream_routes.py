@@ -1,4 +1,4 @@
-import math, os, secrets, mimetypes, logging, gc, ctypes, asyncio, time
+import os, secrets, mimetypes, logging, gc, ctypes, asyncio, time
 from urllib.parse import quote, urlencode
 from aiohttp import web
 from web.utils.custom_dl import TGCustomYield, chunk_size, offset_fix
@@ -66,8 +66,13 @@ def parse_range(header, file_size):
     partial = bool(header)
     try:
         if header:
-            spec = header.replace("bytes=", "").split(",")[0].strip()
+            unit, _, ranges = header.partition("=")
+            if unit.strip().lower() != "bytes":
+                return 0, file_size - 1, file_size, False
+            spec = ranges.split(",", 1)[0].strip()
             a, b = spec.split("-", 1)
+            if not (a or b) or not (a + b).isascii() or not (a + b).isdigit():
+                return None
             if a == "":
                 first, last = max(file_size - int(b), 0), file_size - 1
             else:
@@ -75,8 +80,8 @@ def parse_range(header, file_size):
                 last = int(b) if b else file_size - 1
         else:
             first, last = 0, file_size - 1
-    except Exception:
-        first, last, partial = 0, file_size - 1, False
+    except ValueError:
+        return None
 
     last = min(last, file_size - 1)
     if first < 0 or last < first:
@@ -190,7 +195,7 @@ async def media_download(request, message_id: int):
 
         first_cut = fb - offset
         last_cut  = (ub % ncs) + 1
-        parts     = math.ceil((req_len + first_cut) / ncs)
+        parts     = (req_len + first_cut + ncs - 1) // ncs
 
         enc_fn = quote(file_name)
         disposition = "inline" if request.query.get("inline") == "1" and mime_type.startswith(("video/", "audio/")) else "attachment"
@@ -236,13 +241,21 @@ async def media_download(request, message_id: int):
             info.file_id_obj, offset, first_cut, last_cut, parts, ncs
         )
         async for chunk in agen:
+            if not chunk or sent_bytes + len(chunk) > req_len:
+                raise RuntimeError("Invalid stream chunk length")
+            try:
+                await resp.write(chunk)
+            except ConnectionError:
+                # The player has closed this range, usually after a seek.
+                return resp
             sent_bytes += len(chunk)
-            await resp.write(chunk)
-        if sent_bytes < req_len:
+        if sent_bytes != req_len:
             raise RuntimeError(f"Incomplete stream for {message_id}: sent {sent_bytes} of {req_len} bytes")
         await resp.write_eof()
     except ConnectionError:
-        pass
+        if request.transport is not None and not request.transport.is_closing():
+            # An upstream connection failure must not finish a truncated 206.
+            raise
     except Exception as e:
         logger.error(f"Stream Error (mid-body): {e!r}")
         raise

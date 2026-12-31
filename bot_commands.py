@@ -28,7 +28,7 @@ BOT_COMMANDS = (
     ("search", "Turn group search on or off (group admins)"),
     ("check_db", "Inspect or copy a database in private chat"),
     ("cancel", "Cancel a pending database operation in private chat"),
-    ("repair_library", "Run the library repair tool"),
+    ("repair_library", "Repair new files or retry previous failures"),
     ("restart", "Restart the bot"),
 )
 

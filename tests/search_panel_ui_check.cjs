@@ -88,6 +88,8 @@ const assert=require('node:assert/strict');
  await page.waitForTimeout(200);
  assert.equal(modeCalls-callsBeforeTyping,1,'Enter immediately after live results reuses the displayed search');
  await page.locator('.theme-btn:not(.sel-fab)').click();
+ await page.waitForFunction(()=>document.documentElement.classList.contains("light"));
+ await page.waitForTimeout(650);
  await panel.evaluate(el=>Promise.all(el.getAnimations().map(animation=>animation.finished)));
  const light=await appearance();assert.notEqual(await surface(),darkSurface);
  await page.goto(base+'/posts');

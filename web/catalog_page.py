@@ -3,6 +3,7 @@ from html import escape
 
 from aiohttp import web
 
+from web.library_components import SEARCH_PANEL_CSS, search_panel
 from web.catalog_cards import render_catalog_card
 from web.catalog_search import CATALOG_PAGE_SIZE, catalog_page
 from web.web_assets import DEFAULT_CATALOG_MODE, DIRECTORY_CSS, build_page, fast_json, section_title
@@ -64,16 +65,11 @@ async def render_catalog(kind, collection, role):
         cards = card_list(rows, kind, mode)
         templates.append(f'<template id="{prefix}_initial_{mode}">{cards}</template>')
     hint = 'Search names or tags' if profiles else 'Search movies, series, posts…'
-    body = f'''{DIRECTORY_CSS}
+    panel = search_panel(prefix + '_q', 'Search ' + title, hint, ''.join(filters if profiles else reversed(filters)))
+    body = f'''{DIRECTORY_CSS}{SEARCH_PANEL_CSS}
     <main class="main catalog">
       {section_title(title.lower(), actions)}
-      <div class="search-box">
-        <div class="s-row-1" id="{prefix}SearchRow">
-          <input type="search" id="{prefix}_q" class="s-input" aria-label="Search {title}" placeholder="{hint}">
-          <span class="s-spinner" id="{prefix}Spinner"></span>
-        </div>
-        <div class="s-row-2">{''.join(filters if profiles else reversed(filters))}</div>
-      </div>
+      {panel}
       <div id="{prefix}_grid_container" class="dir-grid" aria-live="polite"></div>
       {''.join(templates)}
       <div class="pg-bar" id="{prefix}_pg_box" style="display:none">

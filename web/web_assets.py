@@ -100,8 +100,7 @@ DIRECTORY_FILTER_CSS = """<style>
 DIRECTORY_CSS = """
 
     <style>
-        .dir-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
-        @media(min-width: 768px) { .dir-grid { grid-template-columns: repeat(5, 1fr); gap: 20px; } }
+        .dir-grid { display:grid; }
 
         .s-row-1 { display: flex; gap: 10px; margin-bottom: 12px; position: relative; }
         .s-input { flex: 1; background:var(--bg3); border:1px solid var(--border); padding:12px 16px; color:var(--text); border-radius:8px; outline:none; font-family:inherit; font-weight:600; font-size:14px; transition:0.2s; }
@@ -438,6 +437,10 @@ document.addEventListener('keydown',function(event){
 document.addEventListener('DOMContentLoaded',function(){
     const drawer=document.getElementById('sidebar');
     if(!drawer)return;
+    const desktop=window.matchMedia?.('(min-width:960px)');
+    desktop?.addEventListener?.('change',function(){
+        if(desktop.matches){finish(true);closeSidebar();}
+    });
     const shade=drawer.nextElementSibling;
     let pan=null;
     function finish(cancel){
@@ -455,11 +458,11 @@ document.addEventListener('DOMContentLoaded',function(){
     }
     document.addEventListener('touchstart',function(e){
         if(pan)finish(true);
-        if(e.touches.length!==1||e.defaultPrevented)return;
+        if(desktop?.matches||e.touches.length!==1||e.defaultPrevented)return;
         const t=e.touches[0],open=drawer.classList.contains('open');
         if(!open){
             if(document.body.style.overflow==='hidden'||(innerWidth>768&&t.clientX>260))return;
-            if(e.target.closest('input,textarea,select,video,button:not(#navEdge,.grp-title,.group-poster-trigger,.file-poster-trigger,.text-file-trigger),[contenteditable],dialog,[role=dialog],.inline-player-backdrop,.cdd-menu,.cropper-container'))return;
+            if(e.target.closest('input,textarea,select,video,button:not(#navEdge,.grp-title,.fc-name,.group-poster-trigger,.file-poster-trigger,.text-file-trigger),[contenteditable],dialog,[role=dialog],.inline-player-backdrop,.cdd-menu,.cropper-container'))return;
             for(let el=e.target;el&&el!==document.body;el=el.parentElement){
                 if(el.scrollWidth>el.clientWidth&&/auto|scroll/.test(getComputedStyle(el).overflowX))return;
             }
@@ -521,38 +524,39 @@ function targetPreviewHtml(g){
 var activeFid = '', activeCol = '', cropperInstance = null, fileSaveInProgress = false, fileImageReading = false;
 var fileEditorSeq=0,fileEditorLoaded=false,fileGroupReady=false,fileEditorGroup='',fileEditorTarget=null,fileGroupSeq=0,fileGroupAbort=null;
 
-var _thumbRetries = {};
-function handleThumbError(fileId) {
-    var img = document.getElementById('img-poster-' + fileId);
-    var tries = _thumbRetries[fileId] || 0;
-    
-    
-    
-    if (img && tries < 8) {
-        _thumbRetries[fileId] = tries + 1;
-        var oldErr = document.getElementById('thumb-err-' + fileId);
-        if (oldErr) oldErr.remove();
-        img.style.opacity = '0';
-        var col = 'primary';
-        try { col = new URL(img.src, window.location.origin).searchParams.get('col') || 'primary'; } catch (e) {}
-        setTimeout(function () {
-            var current = document.getElementById('img-poster-' + fileId);
-            if (current) current.src = freshThumbUrl(fileId, col);
-        }, Math.min(15000, 2000 + tries * 2000));
+// A preview and the main grid can display the same file at once.
+function handleThumbError(img) {
+    var card=img.closest('.file-card'), box=img.closest('.poster-box');
+    if(!card||!box||img._retryPending)return;
+    var tries=img._thumbRetries||0;
+    img.style.opacity='0';
+    if(tries>=8){
+        if(!box.querySelector('.thumb-error')){
+            var error=document.createElement('div');
+            error.className='thumb-error';
+            error.style.cssText='position:absolute;inset:0;display:grid;place-items:center;background:#1f1f1f;font-size:11px;color:var(--muted)';
+            error.textContent='Thumbnail failed to load';
+            box.appendChild(error);
+        }
         return;
     }
-    if (img) { img.style.opacity = '0'; }
-    var errBox = document.getElementById('thumb-err-' + fileId);
-    if (!errBox) {
-        var box = document.getElementById('poster-box-' + fileId);
-        if (box) {
-            var div = document.createElement('div');
-            div.id = 'thumb-err-' + fileId;
-            div.className = 'thumb-error';
-            div.innerHTML = '<div style=\"position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; background:#1f1f1f; padding:10px;\"><span style=\"font-size:11px; color:var(--muted); text-align:center;\">Thumbnail failed to load</span></div>';
-            box.appendChild(div);
-        }
-    }
+    var col='primary';
+    try{col=new URL(img.src,location.origin).searchParams.get('col')||col;}catch(_){}
+    img._thumbRetries=tries+1;
+    img._retryPending=true;
+    img.onload=function(){
+        img.style.opacity='1';
+        img._thumbRetries=0;
+        img._retryPending=false;
+        img.onload=null;
+        var error=box.querySelector('.thumb-error');
+        if(error)error.remove();
+    };
+    setTimeout(function(){
+        if(!img.isConnected||!img._retryPending)return;
+        img._retryPending=false;
+        img.src=freshThumbUrl(card.dataset.fid,col);
+    },Math.min(15000,2000+tries*2000));
 }
 
 function freshThumbUrl(fileId, col) {
@@ -620,7 +624,7 @@ function sgBuildGroup(d){
     if(d.episodes&&d.episodes.length){
         d.episodes.forEach(function(ep,ei){
             var key=String(ep.key||'').replace(/^episode:/,'');
-            if(!/^(?:S[0-9]{2})?E[0-9]{2,3}$/.test(key))key='preview-'+ei;
+            if(!key||mediaEpisodeCode(key)!==key)key='preview-'+ei;
             (ep.items||[]).forEach(function(it){
                 raws.push({it:it,epKey:key,epLabel:ep.custom||ep.label||('E'+(ei+1)),pos:ei+1});
             });
@@ -895,7 +899,9 @@ async function loadFileEditorDetails(){
         if(seq!==fileEditorSeq)return;
         fileEditorGroup=String(d.group_id||'');document.getElementById('emCurrentGroup').textContent=fileEditorGroup?'Current group: #'+fileEditorGroup:'Current group: None';
         document.getElementById('emQuality').value=d.quality_override||'';
-        document.getElementById('emQualityHelp').textContent='Leave blank to use detected quality'+(d.detected_quality?' ('+d.detected_quality+')':'')+'.';
+        var resolutionLabel={admin:'Verified by admin',repair:'Verified by library repair',legacy:'Verified from existing thumbnail',failed:'Repair failed · See Failed Files',pending:'Resolution verification pending'};
+        document.getElementById('emQualityHelp').textContent=(resolutionLabel[d.resolution_status]||'Quality')+
+            (d.detected_quality?' · Detected '+d.detected_quality:'')+'. Save a quality to confirm it manually.';
         fileEditorLoaded=true;fileGroupReady=true;document.getElementById('emSaveBtn').disabled=false;document.getElementById('emGroupCheck').disabled=false;
         fileEditorStatus('',false);
     }catch(e){if(seq!==fileEditorSeq)return;fileEditorStatus(e.message||'Could not load file details.',true);document.getElementById('emEditorRetry').hidden=false;}
@@ -932,6 +938,7 @@ async function moveFileFromEditor(){
     try{
         var r=await fetch('/api/group/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({group_id:target.id,items:[{id:activeFid}],expected_target:target.signature})});
         var d=await r.json().catch(function(){return {};});if(!r.ok||!d.success)throw new Error(d.code==='target_changed'?'Destination changed. Check the group again.':(d.error||'Move failed.'));
+        if(typeof reconcileMovedFiles==='function')reconcileMovedFiles([activeFid],target.id);
         fileEditorGroup=String(d.group_id||target.id);document.getElementById('emCurrentGroup').textContent='Current group: #'+fileEditorGroup;
         document.getElementById('emGroupId').value='';fileGroupChanged();fileGroupStatus('Moved to group #'+fileEditorGroup+'. Other edits still need to be saved.',false);refreshGridAfterEdit();
     }catch(e){
@@ -1033,7 +1040,12 @@ async function saveAllChanges(){
     try{
         // A move collision must be rejected before an optional thumbnail upload
         // can update other copies. After a successful move, retries use its new source.
-        if(moveCol!==col){await saveMetadata();moved=true;col=moveCol;activeCol=moveCol;}
+        if(moveCol!==col){
+            await saveMetadata();
+            const previous=col;
+            moved=true;col=moveCol;activeCol=moveCol;
+            if(typeof reconcileMovedFiles==='function')reconcileMovedFiles([fid],null,previous);
+        }
         if(fileInput.files&&fileInput.files[0]){
             var blob=fileInput.files[0];
             if(cropperInstance){
@@ -1124,6 +1136,10 @@ function beginCatalogZoom(card,url){
     try{sessionStorage.setItem('catalogZoom',JSON.stringify({path:url,time:Date.now()}));}catch(_){}
 }
 function finishCatalogZoom(transition){
+    // Skipped cross-document animations reject ready, even on normal navigation.
+    if(transition)transition.ready.catch(function(error){
+        if(error.name!=='AbortError')console.warn('Catalog transition unavailable',error);
+    });
     var start;
     try{
         start=JSON.parse(sessionStorage.getItem('catalogZoom'));
@@ -1319,12 +1335,14 @@ NAV_MENU = (
     ("playlists", "/playlists", "M3 5h18M3 10h11M3 15h7m5-2 7 4-7 4Z", "Playlists"),
     ("actors", "/actors", "M15 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM3 21v-1a6 5 0 0 1 6-5h4a6 5 0 0 1 6 5v1M18 5a4 4 0 0 1 0 7m2 4q2 1 2 4", "Actors"),
     ("stats", "/stats", "M4 20V10m8 10V4m8 16v-7", "Database Stats"),
+    ("failed", "/admin/failed-files", "M10 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h6M10 3l5 5h-5V3m7 9a5 5 0 1 0 0 10 5 5 0 1 0 0-10Zm0 3v2m0 2h.01", "Failed Files"),
     ("recycle", "/admin/recycle", "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15m-9 4v7m4-7v7", "Recycle Bin"),
     ("profile", "/profile", "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM6 18.5q6-7 12 0", "Profile Settings"),
 )
 
 CSS += EDITOR_CSS + STUDIO_CSS
 JS += CATALOG_JS
+
 
 _HEAD_PRE = '<!DOCTYPE html><html><head>'
 _HEAD_POST = (
@@ -1423,10 +1441,11 @@ def section_title(key, actions=""):
 _THEME_CONTROL = ('<div class="topbar-right"><button class="theme-btn" onclick="toggleThemeFixed()">'
                   + _nav_icon('M21 12a9 9 0 1 1-9-9 9 9 0 0 0 9 9Z') + ' Theme</button></div>')
 
+SIGN_OUT_LINK = '<a href="/logout" class="sb-logout">' + _nav_icon("M10 4H4v16h6m-1-8h12m-5-5 5 5-5 5") + " Sign Out</a>"
 _NAV_SHELL = ('<div class="sidebar" id="sidebar" tabindex="-1" aria-hidden="true" inert>'
     '<div class="sb-brand" aria-hidden="true">' + BRAND_MARKUP + '</div>'
     '<nav class="sb-nav" aria-label="Main navigation">{links}</nav>'
-    '<div class="sb-footer"><a href="/logout" class="sb-logout">' + _nav_icon('M10 4H4v16h6m-1-8h12m-5-5 5 5-5 5') + ' Sign Out</a></div></div>'
+    '<div class="sb-footer">' + SIGN_OUT_LINK + '</div></div>'
     '<div class="nav-shade" aria-hidden="true" onclick="closeSidebar()"></div>'
     '<button class="nav-edge" id="navEdge" type="button" aria-label="Open navigation menu" aria-controls="sidebar" aria-expanded="false" onclick="toggleSidebar()"></button>'
     '<div class="topbar">'
@@ -1448,7 +1467,7 @@ def build_page(title, body, cls="", active_tab="", role=None, *, preload_image="
         )
         quick = "".join(
             f'<a href="{href}" aria-current="{"page" if tab == active_tab else "false"}">{_nav_icon(icon)}{label}</a>'
-            for tab, href, icon, label in NAV_MENU if tab != "profile"
+            for tab, href, icon, label in NAV_MENU if tab not in ("profile", "failed")
         )
         nav = _NAV_SHELL.format(links=links, quick=quick)
     else:
@@ -1477,3 +1496,9 @@ def form_wrapper(title, content, err="", msg=""):
     e = f'<div class="err-box">{html.escape(str(err))}</div>' if err else ""
     m = f'<div class="success-box">{html.escape(str(msg))}</div>' if msg else ""
     return f'<div class="login-wrap"><div class="login-card"><h2>{html.escape(str(title))}</h2>{e}{m}{content}</div></div>'
+def flash_message(req):
+    message = req.query.get("err") or req.query.get("msg")
+    if not message:
+        return ""
+    role = "alert" if req.query.get("err") else "status"
+    return f'<div class="scard" role="{role}">{html.escape(message)}</div>'

@@ -94,7 +94,8 @@ if not DATABASE_URL:
 TIME_ZONE = environ.get("TIME_ZONE", "Asia/Kolkata")
 
 MAX_BOT_RESULTS = int(environ.get("MAX_BOT_RESULTS", 12))
-MAX_WEB_RESULTS = int(environ.get("MAX_WEB_RESULTS", 21))
+# One page size for the web catalog, regardless of viewport or card mode.
+MAX_WEB_RESULTS = 24
 
 PM_FILE_DELETE_TIME = int(environ.get("PM_FILE_DELETE_TIME", 1800))
 

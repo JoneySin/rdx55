@@ -1,12 +1,58 @@
 MEDIA_CARD_JS = r'''
 
+// Private WebViews can deny storage access, even when reading the property.
+var searchSession = {
+    getItem(key){try{return sessionStorage.getItem(key);}catch(_){return null;}},
+    setItem(key,value){try{sessionStorage.setItem(key,value);}catch(_){}},
+    removeItem(key){try{sessionStorage.removeItem(key);}catch(_){}}
+};
+
+// All live searches invalidate the old response immediately. Wait for the
+// keyboard to commit composed characters before issuing a new request.
+function bindLiveSearch(field, clearButton, invalidate, run){
+    let timer;
+    const cancel=()=>clearTimeout(timer);
+    function sync(){if(clearButton)clearButton.hidden=!field.value.length;}
+    function change(event){
+        cancel();sync();invalidate();
+        if(event?.isComposing)return;
+        if(!field.value.trim())run();
+        else timer=setTimeout(run,150);
+    }
+    field.addEventListener('input',change);
+    field.addEventListener('compositionend',change);
+    field.addEventListener('keydown',event=>{
+        if(event.key==='Enter'&&!event.isComposing){cancel();run(true);}
+    });
+    clearButton?.addEventListener('click',()=>{
+        field.value='';field.focus();change();
+    });
+    sync();
+    return cancel;
+}
+
+function mediaPageRows(results,history,pages,offset){
+    const seen=new Set();
+    for(const previous of history)for(const key of pages[previous]||[])seen.add(key);
+    const rows=results.filter(row=>!row.group||!seen.has(row.key));
+    pages[offset]=rows.filter(row=>row.group).map(row=>row.key);
+    return rows;
+}
+
+function showMediaPager(boxId,page,next,hasRows,prefix=''){
+    document.getElementById(boxId).style.display=hasRows||next||page>1?'flex':'none';
+    document.getElementById(prefix+'pBtn').disabled=page<=1;
+    document.getElementById(prefix+'nBtn').disabled=!next;
+    document.getElementById(prefix+'pgInfo').textContent='Page '+page;
+}
+
 function staggerCards(container,onReveal,libraryCards){
     var repeat=!!libraryCards;
     var cards=libraryCards||container.querySelectorAll('.card-enter');
     if(!cards.length) return null;
     function showImmediately(){
         cards.forEach(function(c){
-            c.classList.remove('card-enter','card-visible','entry-top','entry-bottom');c.style.animationDelay='';
+            resetCardEntry(c);
             if(typeof onReveal==='function')onReveal(c);
         });
     }
@@ -16,12 +62,6 @@ function staggerCards(container,onReveal,libraryCards){
     }
 
     var visible=new WeakSet(),initialBatch=true;
-    function resetCard(c){
-        clearTimeout(c._entryTimer);
-        delete c._entryTimer;
-        c.classList.remove('card-enter','card-visible','entry-top','entry-bottom');
-        c.style.animationDelay='';
-    }
     var obs;
     try{
         obs=new window.IntersectionObserver(function(entries){
@@ -30,13 +70,14 @@ function staggerCards(container,onReveal,libraryCards){
             entries.forEach(function(entry){
                 var c=entry.target;
                 if(!entry.isIntersecting){
-                    if(repeat && visible.delete(c))resetCard(c);
+                    if(repeat && visible.delete(c))resetCardEntry(c);
                     return;
                 }
                 // Re-arm only after a full exit, not on every threshold crossing.
                 if(visible.has(c))return;
                 visible.add(c);
-                if(initialBatch && c._skipFirstEntry){resetCard(c);return;}
+                if(initialBatch && c._skipFirstEntry){resetCardEntry(c);return;}
+                if(repeat && c.matches(':focus-within')){resetCardEntry(c);return;}
                 c.classList.add('card-enter');
                 var delay=repeat ? (initialBatch ? Math.min(seen,4)*0.025 : 0) : Math.min(seen,10)*0.08;
                 if(repeat&&!initialBatch){
@@ -48,9 +89,10 @@ function staggerCards(container,onReveal,libraryCards){
                 c.style.animationDelay=delay+'s';
                 c.classList.add('card-visible');
                 if(typeof onReveal==='function')onReveal(c);
-                var totalDur=((repeat ? (initialBatch ? 0.54 : 0.48) : 0.6)+delay)*1000;
-                c._entryTimer=setTimeout(function(){resetCard(c);},totalDur);
-                if(!repeat)obs.unobserve(c);
+                if(!repeat){
+                    obs.unobserve(c);
+                    setTimeout(()=>resetCardEntry(c),(0.6+delay)*1000);
+                }
             });
             initialBatch=false;
         },{threshold:0.01});
@@ -61,8 +103,18 @@ function staggerCards(container,onReveal,libraryCards){
         showImmediately();return null;
     }
 }
+function resetCardEntry(card){
+    card.classList.remove('card-enter','card-visible','entry-top','entry-bottom');
+    card.style.animationDelay='';
+}
+// One listener per grid. Let CSS own the timing even when frames are delayed.
+function finishLibraryEntry(event){
+    if(event.animationName==='libraryEnter' && event.target.parentElement===event.currentTarget)
+        resetCardEntry(event.target);
+}
 function stopLibraryAnimation(container){
     if(container._entryObserver)container._entryObserver.disconnect();
+    container.removeEventListener('animationend',finishLibraryEntry);
     container._entryObserver=null;
 }
 function animateLibrary(container,seenKeys,switching=false){
@@ -70,11 +122,11 @@ function animateLibrary(container,seenKeys,switching=false){
     container.classList.add('scroll-entries');
     var cards=container.querySelectorAll(':scope > :is(.grp-card,.file-card,.fc,.act-card,.act-text-card,.rb-card,.pl-entry:not(.active))');
     cards.forEach(function(card){
-        clearTimeout(card._entryTimer);
         card.classList.remove('card-visible','entry-top','entry-bottom');
         card._skipFirstEntry=switching||!!seenKeys&&seenKeys.has(card._playlistEntranceKey);
         card.classList.toggle('card-enter',!card._skipFirstEntry);
     });
+    container.addEventListener('animationend',finishLibraryEntry);
     container._entryObserver=staggerCards(container,seenKeys?function(card){
         seenKeys.add(card._playlistEntranceKey);
     }:null,cards);
@@ -129,6 +181,14 @@ function toggleMiniPlaylistMenu(trigger, event) {
     document.querySelectorAll('.mini-playlist-active').forEach(function(item){item.classList.remove('mini-playlist-active');var b=item.querySelector('.mini-playlist-trigger');if(b)b.setAttribute('aria-expanded','false');});
     if(card && open){card.classList.add('mini-playlist-active');trigger.setAttribute('aria-expanded','true');}
 }
+function mediaEpisodeCode(value){
+    var label=String(value||'').trim();
+    if(label.toUpperCase()==='BTS')return 'BTS';
+    var m=label.match(/^(?:(?:s(?:eason)?[ ._-]*([0-9]{1,2})[ ._-]*)?(?:episode|ep|e|part|pt|chapter|ch|bts)[ ._-]*)?([0-9]{1,3})$/i);
+    if(!m||!Number(m[2]))return '';
+    return (m[1]?'S'+String(Number(m[1])).padStart(2,'0'):'')+'E'+String(Number(m[2])).padStart(2,'0');
+}
+
 function renderMediaFile(f, mode, opts) {
     opts = opts || {};
     var mini = !!opts.mini, text = mode === 'none';
@@ -164,8 +224,8 @@ function renderMediaFile(f, mode, opts) {
     }
     if(playlist) actions += '<div class="admin-row">'+playlist+'</div>';
     var visual = text ? '<div class="fc-text-info">'+badges+showGroupBtn+'</div>'+(opts.admin?'<div class="text-admin-row">'+actions+'</div>':'') :
-        '<div class="poster-box" id="poster-box-'+fid+'"><img src="'+mediaEscape(f.tg_thumb || '')+'" id="img-poster-'+fid+'" class="fc-poster" onerror="handleThumbError(this.closest(\'.file-card\').dataset.fid)" loading="lazy" decoding="async"><div class="poster-top">'+badges+'</div>'+trigger+showGroupBtn+((opts.admin||playlist)?'<div class="poster-admin">'+actions+'</div>':'')+'</div>';
+        '<div class="poster-box"><img src="'+mediaEscape(f.tg_thumb || '')+'" class="fc-poster" onerror="handleThumbError(this)" loading="lazy" decoding="async"><div class="poster-top">'+badges+'</div>'+trigger+showGroupBtn+((opts.admin||playlist)?'<div class="poster-admin">'+actions+'</div>':'')+'</div>';
     var control = opts.admin && text ? ' role="button" tabindex="0" aria-label="Show file editing options" aria-expanded="false" onclick="textFileClick(this,event)" onkeydown="textFileKey(this,event)"' : '';
-    return '<div class="file-card'+(opts.selected?' sel':'')+(control?' text-file-trigger':'')+'" data-fid="'+fid+'"'+control+'>'+visual+'<div class="fc-body"><button type="button" class="fc-name" id="name-title-'+fid+'" onclick="'+opts.play+'">'+name+'</button></div></div>';
+    return '<div class="file-card'+(opts.selected?' sel':'')+(control?' text-file-trigger':'')+'" data-fid="'+fid+'"'+control+'>'+visual+'<div class="fc-body"><button type="button" class="fc-name" onclick="'+opts.play+'">'+name+'</button></div></div>';
 }
 '''

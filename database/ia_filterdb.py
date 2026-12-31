@@ -18,11 +18,15 @@ from struct import pack
 from bson.objectid import ObjectId
 from bson import BSON
 from pymongo import AsyncMongoClient, DeleteOne, InsertOne, ReturnDocument
-from pymongo.errors import DuplicateKeyError, BulkWriteError
+from pymongo.errors import DuplicateKeyError, BulkWriteError, OperationFailure
 from pyrogram.file_id import FileId
 from pyrogram.errors import FloodWait
 from info import DATABASE_URL, DATABASE_NAME, USE_CAPTION_FILTER, DELETE_CHANNEL
 from utils import temp
+from library_maintenance import (
+    ERROR_FIELD, FAILED_QUERY, PROBE_ERROR_FIELD, RESOLUTION_FAILURE_FIELD,
+    RETRY_FIELD, has_repair_failure,
+)
 from media_probe import should_probe_media, probe_telegram_file
 
 logger = logging.getLogger(__name__)
@@ -191,6 +195,8 @@ async def ensure_indexes():
         await ensure(col, "file_name", f"{name}_filename_idx")
         await ensure(col, RECENT_ORDER, f"{name}_recent_idx")
         await ensure(col, "group_id", f"{name}_group_idx", sparse=True)
+        for marker in (RESOLUTION_FAILURE_FIELD, RETRY_FIELD):
+            await ensure(col, marker, f"{name}{marker}_idx", sparse=True)
 
     await ensure(db["Playlists"], [("updated_at", -1), ("_id", -1)], "playlist_recent_idx")
     for catalog in (actors, posts):
@@ -202,6 +208,9 @@ async def ensure_indexes():
         except Exception:
             pass
     await ensure(groups, "file_ids", "qg_file_ids_idx")
+    await ensure(groups, "num", "qg_num_idx")
+    await ensure(groups, "actors", "qg_actors_idx")
+    await ensure(groups, "episode_meta.actors", "qg_episode_actors_idx")
     await ensure(groups, "auto_keys", "qg_autokeys_idx")
     await ensure(groups, "name", "qg_name_idx")
     await ensure(groups, [("name", "text"), ("files.name", "text")], "qg_text_idx", default_language="none")
@@ -226,7 +235,7 @@ async def db_count_documents():
         c_task = cloud.estimated_document_count()
         a_task = archive.estimated_document_count()
 
-        thumb_query = {"thumb_url": {"$exists": True, "$type": "string", "$ne": "NO_THUMB"}}
+        thumb_query = {"thumb_url": SAVED_THUMBNAIL}
         pt_task = primary.count_documents(thumb_query)
         ct_task = cloud.count_documents(thumb_query)
         at_task = archive.count_documents(thumb_query)
@@ -336,57 +345,79 @@ def media_true_type(media):
             return real
     return obj_type
 
-RESOLUTION_FAILURE_FIELD = "_resolution_probe_failure"
-RESOLUTION_PROBE_VERSION = 1
-# This is an admin decision, not evidence that dimensions were probed.
+# v1 was also written by indexing. Only a successful library repair writes v2.
+RESOLUTION_PROBE_VERSION = 2
 RESOLUTION_MANUAL_FIELD = "_resolution_manual_complete"
+# quality_override is only written by the admin file editor. It also covers
+# existing admin edits made before a poster was required to clear a failure.
+ADMIN_QUALITY = re.compile(r"\S")
+NO_ADMIN_QUALITY = {"quality_override": {"$not": ADMIN_QUALITY}}
+# The former _resolution_policy is present on some existing files. Only
+# first inserts after this rollout carry the new marker, including mirrors.
+RESOLUTION_POLICY_FIELD = "_library_repair_v"
+SAVED_THUMBNAIL = re.compile(r"^(?:TG_ID:(?!NO_THUMB$)|https?://)\S+$", re.I)
+LEGACY_POSTER = {RESOLUTION_POLICY_FIELD: {"$exists": False}, "thumb_url": SAVED_THUMBNAIL}
+# A saved poster never waives a failed or interrupted repair.
+ACCEPTED_LEGACY_FILE = {**LEGACY_POSTER, "$nor": FAILED_QUERY["$or"]}
+UNVERIFIED_RESOLUTION = {
+    **NO_ADMIN_QUALITY, "meta.resolution_probe_v": {"$ne": RESOLUTION_PROBE_VERSION},
+    "$nor": [ACCEPTED_LEGACY_FILE],
+}
+
+
+def has_legacy_poster(doc):
+    thumb = doc.get("thumb_url")
+    return RESOLUTION_POLICY_FIELD not in doc and isinstance(thumb, str) and bool(SAVED_THUMBNAIL.match(thumb))
+
+
+def resolution_status(doc):
+    quality = doc.get("quality_override")
+    if isinstance(quality, str) and quality.strip():
+        return "admin"
+    meta = doc.get("meta")
+    if isinstance(meta, dict) and meta.get("resolution_probe_v") == RESOLUTION_PROBE_VERSION:
+        return "repair"
+    if has_repair_failure(doc):
+        return "failed"
+    return "legacy" if has_legacy_poster(doc) else "pending"
+
+
+async def editor_verification_status(doc, source):
+    """A stored poster on one mirror must not conceal a failed source."""
+    if has_repair_failure(doc):
+        return "failed"
+    status = resolution_status(doc)
+    if status == "legacy":
+        projection = {"thumb_url": 1, RETRY_FIELD: 1, RESOLUTION_FAILURE_FIELD: 1, ERROR_FIELD: 1}
+        mirrors = await asyncio.gather(*(
+            col.find_one({"_id": doc["_id"]}, projection)
+            for name, col in FILE_COLLECTIONS.items() if name != source))
+        if any(has_repair_failure(copy) for copy in mirrors if copy):
+            return "failed"
+        if any(not SAVED_THUMBNAIL.match(str(copy.get("thumb_url") or "")) for copy in mirrors if copy):
+            return "pending"
+    return status
 
 
 async def reconcile_manual_resolution(file_id, *, clear_quality=False):
-    """Resolve failed copies only when both admin quality and artwork exist."""
-    collections = list(FILE_COLLECTIONS.values())
-    if not clear_quality:
-        # Other copies may not yet carry the failure flag. Once one copy has
-        # failed, protect every unverified copy that has both manual fields.
-        pending = False
-        for col in collections:
-            if await col.find_one({"_id": file_id, "$or": [
-                    {RESOLUTION_FAILURE_FIELD: True}, {RESOLUTION_MANUAL_FIELD: True}]}, {"_id": 1}):
-                pending = True
-                break
-        if not pending:
-            return
-    for col in collections:
+    """A saved admin quality is independent of the file's thumbnail."""
+    for col in FILE_COLLECTIONS.values():
         if clear_quality:
-            # If an actual probe has since succeeded, removing the manual label
-            # must not create a new probe failure.
-            await col.update_one(
-                {"_id": file_id, RESOLUTION_MANUAL_FIELD: True,
-                 "quality_override": {"$not": re.compile(r"\S")},
-                 "meta.resolution_probe_v": {"$ne": RESOLUTION_PROBE_VERSION}},
-                {"$set": {RESOLUTION_FAILURE_FIELD: True}, "$unset": {RESOLUTION_MANUAL_FIELD: ""}},
-            )
-            await col.update_one(
-                {"_id": file_id, RESOLUTION_MANUAL_FIELD: True,
-                 "quality_override": {"$not": re.compile(r"\S")}},
-                {"$unset": {RESOLUTION_MANUAL_FIELD: ""}},
-            )
-        else:
-            manual_fields = {"_id": file_id,
-                             "quality_override": {"$type": "string", "$regex": r"\S"},
-                             "thumb_url": {"$type": "string", "$regex": r"^(?!NO_THUMB$)\S"},
-                             "$or": [{"thumb_admin_set": True}, {"thumb_source": "web"}]}
-            await col.update_one(
-                {**manual_fields, "meta.resolution_probe_v": {"$ne": RESOLUTION_PROBE_VERSION}},
-                {"$set": {RESOLUTION_MANUAL_FIELD: True}, "$unset": {RESOLUTION_FAILURE_FIELD: ""}},
-            )
-            # A verified copy can still contain an old inconsistent failure
-            # flag. Clear it without replacing verified status with manual.
-            await col.update_one(
-                {**manual_fields, "meta.resolution_probe_v": RESOLUTION_PROBE_VERSION,
-                 RESOLUTION_FAILURE_FIELD: True},
-                {"$unset": {RESOLUTION_FAILURE_FIELD: "", RESOLUTION_MANUAL_FIELD: ""}},
-            )
+            # Removing an override exposes the last repair result, if any.
+            # An unverified file returns to pending without inventing a failure.
+            await col.update_one({"_id": file_id, **NO_ADMIN_QUALITY},
+                                 {"$unset": {RESOLUTION_MANUAL_FIELD: ""}})
+            continue
+        manual = {"_id": file_id, "quality_override": ADMIN_QUALITY}
+        # Preserve unrelated failures and live claims. Older repairs sometimes
+        # left a retry token solely for a resolution failure.
+        await col.update_one(
+            {**manual, RESOLUTION_FAILURE_FIELD: True, ERROR_FIELD: {"$exists": False},
+             RETRY_FIELD: {"$exists": True, "$not": re.compile("^running:")}},
+            {"$unset": {RETRY_FIELD: ""}})
+        await col.update_one(
+            manual, {"$unset": {RESOLUTION_FAILURE_FIELD: "", PROBE_ERROR_FIELD: "",
+                                RESOLUTION_MANUAL_FIELD: ""}})
 
 
 def build_meta_migration_query():
@@ -430,8 +461,13 @@ async def apply_media_meta_update(col, file_id, media, current_type=None, probed
 
     unset_fields = ["meta.err"]
     if clear_resolution_failure:
-        unset_fields.extend([RESOLUTION_FAILURE_FIELD, RESOLUTION_MANUAL_FIELD])
-    guard = {RESOLUTION_MANUAL_FIELD: {"$ne": True}} if repair and clear_resolution_failure else {}
+        unset_fields.extend([RESOLUTION_FAILURE_FIELD, PROBE_ERROR_FIELD, RESOLUTION_MANUAL_FIELD])
+    if repair and not clear_resolution_failure:
+        # A metadata-only refresh must not replace already checked dimensions
+        # with Telegram attributes on this record or its mirrors.
+        set_payload.pop("meta.w", None)
+        set_payload.pop("meta.h", None)
+    guard = NO_ADMIN_QUALITY if repair and clear_resolution_failure else {}
     result = await col.update_one(
         {"_id": file_id, **guard},
         {"$set": set_payload, "$unset": {key: "" for key in unset_fields}},
@@ -461,12 +497,13 @@ def _prepare_file_fields(media, probed=None, *, file_id=None):
     duration = probed_dur if probed_dur > 0 else int(getattr(media, "duration", 0) or 0)
     meta = build_media_meta(media, probed)
 
-    if probed and probed.get("w") and probed.get("h"):
-        meta["resolution_probe_v"] = RESOLUTION_PROBE_VERSION
-    elif should_probe_media(media, getattr(media, "file_name", "") or ""):
+    # Indexing provides display hints only. Verification belongs to repair.
+    if not (probed and probed.get("w") and probed.get("h")) and should_probe_media(
+            media, getattr(media, "file_name", "") or ""):
         meta["v"] = 1
 
     fields = {
+        RESOLUTION_POLICY_FIELD: 1,
         "file_ref": media.file_id,
         "file_name": f_name,
         "file_size": getattr(media, "file_size", None) or 0,
@@ -501,6 +538,16 @@ def _changes_library(operation):
         finally:
             invalidate_recent()
     return wrapped
+
+
+def stored_thumbnail_fields(message):
+    """Only storage-channel photos qualify as permanent, not index previews."""
+    photo = getattr(message, "photo", None)
+    sizes = getattr(photo, "sizes", None)
+    photo_id = getattr(photo, "file_id", None) or (getattr(sizes[-1], "file_id", None) if sizes else None)
+    if photo_id:
+        return {"thumb_url": f"TG_ID:{photo_id}", "is_thumb_permanent": True}
+    return None
 
 
 def best_thumbnail_id(media):
@@ -569,17 +616,23 @@ async def save_files_batch(medias, collection_type="primary", *, client=None):
     async def read_source():
         return {d["_id"]: d async for d in col.find({"_id": {"$in": list(unique)}})}
 
-    async def hidden_ids(other):
-        query = {"_id": {"$in": list(unique)}, "master_hidden": True}
-        return {d["_id"] async for d in other.find(query, {"_id": 1})}
+    async def other_copies(other):
+        # A file indexed into another source keeps its original eligibility.
+        # Fetch only policy and visibility, in the same batched lookup.
+        query = {"_id": {"$in": list(unique)}}
+        projection = {"_id": 1, "master_hidden": 1, RESOLUTION_POLICY_FIELD: 1, "thumb_url": 1,
+                      RETRY_FIELD: 1, RESOLUTION_FAILURE_FIELD: 1, ERROR_FIELD: 1}
+        return [doc async for doc in other.find(query, projection)]
 
     try:
-        others = [other for other in source_file_collections().values()
-                  if collection_type != "master" and other is not col]
-        existing, *hidden_sets = await asyncio.gather(
+        others = [other for other in FILE_COLLECTIONS.values() if other is not col]
+        existing, *copies = await asyncio.gather(
             _index_retry(read_source),
-            *(_index_retry(lambda other=other: hidden_ids(other)) for other in others))
-        hidden = set().union(*hidden_sets)
+            *(_index_retry(lambda other=other: other_copies(other)) for other in others))
+        hidden = {d["_id"] for batch in copies for d in batch if d.get("master_hidden")}
+        legacy = {d["_id"] for batch in copies for d in batch
+                  if has_legacy_poster(d) and not has_repair_failure(d)}
+        legacy.difference_update(d["_id"] for batch in copies for d in batch if has_repair_failure(d))
     except Exception:
         logger.exception("Index lookup failed")
         return 0, duplicate, errors + len(unique)
@@ -591,9 +644,14 @@ async def save_files_batch(medias, collection_type="primary", *, client=None):
 
     async def prepare(fid, media):
         try:
-            async with slots:
-                probe = await _index_probe(client, media) if time.monotonic() < deadline else None
+            probe = None
+            if fid not in legacy:
+                async with slots:
+                    if time.monotonic() < deadline:
+                        probe = await _index_probe(client, media)
             _, fields, caption = _prepare_file_fields(media, probe, file_id=fid)
+            if fid in legacy:
+                fields.pop(RESOLUTION_POLICY_FIELD)
             doc = {"_id": fid, **fields, "added_on": now}
             if caption:
                 doc["caption"] = caption
@@ -767,7 +825,7 @@ async def propagate_file_edit(file_id, *, name=None, caption=None,
 ALLOWED_SHORT = {"hd", "4k", "3d", "8k", "5.1", "7.1", "kg", "rr", "uhd", "hevc", "x265", "x264"}
 
 def _build_regex(query: str):
-    query = query.strip()
+    query = " ".join(query.split())
     if not query: return None
     q_lower = query.lower()
 
@@ -859,28 +917,42 @@ async def _search(col, raw_query: str, regex, offset: int, limit: int, lang=None
 
     col_name = col.name.lower()
 
-    if is_text:
-        cursor = col.find(flt, FILE_PROJECTION_SCORED).sort([("score", {"$meta": "textScore"}), ("_id", -1)])
-        cursor.skip(offset).limit(limit)
-        docs = await cursor.to_list(length=limit)
-        if docs:
-            _tag_docs(docs, col_name)
-            count = 0 if bypass_count else (cached_total if cached_total is not None else await col.count_documents(flt))
-            return docs, count
-        if offset and await col.find(flt, {"_id": 1}).limit(1).to_list(length=1):
+    async def read(query, scored):
+        fields = FILE_PROJECTION_SCORED if scored else FILE_PROJECTION
+        order = [("score", {"$meta": "textScore"}), ("_id", -1)] if scored else [("_id", -1)]
+        cursor = col.find(query, fields).sort(order).skip(offset).limit(limit)
+        return await cursor.to_list(length=limit)
+
+    try:
+        docs = await read(flt, is_text)
+        # An empty later text page must not restart the search in another order.
+        if is_text and offset and not docs and await col.find(flt, {"_id": 1}).limit(1).to_list(length=1):
             return [], 0
-        flt, is_text = build_query_filter("", regex, lang)
+        fallback = is_text and not docs
+    except OperationFailure as exc:
+        # A missing text index should not break Mini App or bot searches during
+        # an index rebuild. Preserve other database errors for the caller.
+        if exc.code not in (27, 291) or not _strict_text_query(raw_query) or is_group_id_query(raw_query):
+            raise
+        fallback = True
+        cached_total = None
+    if fallback:
+        flt, _ = build_query_filter("", regex, lang)
+        if not is_text:
+            # Mixed text/tag queries still need their independent tag matches.
+            clause = await group_tag_or_clause(raw_query, regex)
+            if clause:
+                flt = {"$or": [flt, clause]} if flt else clause
         if not flt:
             return [], 0
         flt = _apply_group_filter(flt, exclude_grouped, grouped_only)
+        docs = await read(flt, False)
 
-    cursor = col.find(flt, FILE_PROJECTION).sort('_id', -1)
-    cursor.skip(offset).limit(limit)
-    docs = await cursor.to_list(length=limit)
-    _tag_docs(docs, col_name)
+    if not docs:
+        return [], 0
+    count = 0 if bypass_count else (cached_total if cached_total is not None else await col.count_documents(flt))
+    return _tag_docs(docs, col_name), count
 
-    count = 0 if bypass_count else ((cached_total if cached_total is not None else await col.count_documents(flt)) if docs else 0)
-    return docs, count
 
 async def get_search_results(query, max_results, offset=0, lang=None, collection_type="primary", bypass_count=False, cached_counts=None, counts_out=None, exclude_grouped=False, grouped_only=False):
     if collection_type == "all" and _master_col() is not None:
@@ -1246,7 +1318,7 @@ async def _send_permanent_delete_backup(doc):
 
 
 async def _move_to_recycle(source_col, docs, deleted_by=None, group_snapshot=None,
-                           group_snapshots=None):
+                           group_snapshots=None, entry_ids=None):
     """Save new bin entries without ever overwriting an earlier deleted version."""
     if not docs:
         return []
@@ -1268,6 +1340,8 @@ async def _move_to_recycle(source_col, docs, deleted_by=None, group_snapshot=Non
         })
     if not payloads:
         return []
+    if entry_ids is not None:
+        entry_ids.extend(p["_id"] for p in payloads)
     try:
         await recycle_bin.insert_many(payloads, ordered=False)
         return [p["original"]["_id"] for p in payloads]
@@ -1465,16 +1539,18 @@ async def hide_from_master(file_id, deleted_by=None, *, expected_doc=None):
         if not original:
             return False
         group_snapshot = await groups.find_one({"file_ids": file_id})
-        saved = await _move_to_recycle("master", [original], deleted_by,
+        entry_ids = []
+        saved = await _move_to_recycle("master", [original], deleted_by, entry_ids=entry_ids,
                                        group_snapshot=group_snapshot)
         if not saved:
             return False
-        await propagate_file_fields(file_id, set_fields={"master_hidden": True},
-                                    skip_collections=["master"], strict=True)
         if mcol is not None and master_doc is not None:
             result = await mcol.delete_one({"_id": file_id, "$expr": {"$eq": ["$$ROOT", {"$literal": master_doc}]}})
             if not result.deleted_count:
+                await recycle_bin.delete_one({"_id": entry_ids[0]})
                 return False
+        await propagate_file_fields(file_id, set_fields={"master_hidden": True},
+                                    skip_collections=["master"], strict=True)
         return True
     except Exception as e:
         logger.error(f"hide_from_master error: {e}")
@@ -2034,9 +2110,12 @@ _GROUP_ID_QUERY = re.compile(r"^(?:\s*#\d+\s*[,;]?\s*)+$")
 
 _GROUP_TAG_CACHE = {}
 _GROUP_TAG_CACHE_TTL = 300
+_group_tag_generation = 0
 
 
 def invalidate_group_tag_cache():
+    global _group_tag_generation
+    _group_tag_generation += 1
     _GROUP_TAG_CACHE.clear()
 
 
@@ -2044,13 +2123,16 @@ async def group_tag_gids(raw_query, regex=None, limit=400):
     raw = str(raw_query or "").strip()
     if not raw:
         return []
-    cache_key = raw.lower()
-    now = time.time()
+    generation = _group_tag_generation
+    cache_key = (raw.lower(), limit)
+    now = time.monotonic()
     hit = _GROUP_TAG_CACHE.get(cache_key)
     if hit and hit[0] > now:
         return list(hit[1])
 
     def _done(out):
+        if generation != _group_tag_generation:
+            return list(out)
         if len(_GROUP_TAG_CACHE) > 500:
             _GROUP_TAG_CACHE.clear()
         _GROUP_TAG_CACHE[cache_key] = (now + _GROUP_TAG_CACHE_TTL, out)
@@ -2058,18 +2140,28 @@ async def group_tag_gids(raw_query, regex=None, limit=400):
 
     try:
         if _GROUP_ID_QUERY.match(raw):
-            out, seen = [], set()
-            for num_s in re.findall(r"#(\d+)", raw):
+            # Resolve the entire list in one indexed read. Prefer the displayed
+            # number over legacy string IDs, preserving the order the user typed.
+            numbers = {}
+            for token in re.findall(r"#(\d+)", raw):
                 try:
-                    n = int(num_s)
+                    number = int(token)
                 except ValueError:
                     continue
-                d = await groups.find_one({"$or": [{"num": n}, {"_id": str(n)}]}, {"_id": 1})
-                gid = str((d or {}).get("_id") or "")
-                if gid and gid not in seen:
-                    seen.add(gid)
-                    out.append(gid)
-            return _done(out)
+                if number <= 2**63 - 1:
+                    numbers[number] = str(number)
+            if not numbers:
+                return _done([])
+            query = {"$or": [{"num": {"$in": list(numbers)}},
+                             {"_id": {"$in": list(numbers.values())}}]}
+            by_num, by_id = {}, set()
+            async for row in groups.find(query, {"num": 1}):
+                gid = str(row["_id"])
+                by_id.add(gid)
+                if row.get("num") in numbers:
+                    by_num[row["num"]] = gid
+            matches = (by_num.get(n, gid if gid in by_id else None) for n, gid in numbers.items())
+            return _done(list(dict.fromkeys(gid for gid in matches if gid)))
         if regex is None:
             regex = _build_regex(raw)
         if not regex:
@@ -2084,15 +2176,15 @@ async def group_tag_gids(raw_query, regex=None, limit=400):
 
         async def direct_tags():
             cur = groups.find({"$or": [{"caption": regex}, {"actors": regex}, {"episode_meta.caption": regex}, {"episode_meta.actors": regex}]}, {"_id": 1})
-            return await cur.to_list(length=limit)
+            return await cur.limit(limit).to_list(length=limit)
 
         async def actor_tags():
             try:
                 acur = actors.find({"$or": [{"name": regex}, {"tags": regex}]}, {"name": 1})
-                names = [a.get("name") for a in await acur.to_list(length=200) if a.get("name")]
+                names = [a.get("name") for a in await acur.limit(200).to_list(length=200) if a.get("name")]
                 if names:
                     ecur = groups.find({"$or": [{"actors": {"$in": names}}, {"episode_meta.actors": {"$in": names}}]}, {"_id": 1})
-                    return await ecur.to_list(length=limit)
+                    return await ecur.limit(limit).to_list(length=limit)
             except Exception as exc:
                 logger.debug(f"group_tag_gids actor expansion failed: {exc}")
             return []
@@ -2109,7 +2201,7 @@ async def group_tag_gids(raw_query, regex=None, limit=400):
         return _done(out)
     except Exception as e:
         logger.warning(f"group_tag_gids failed: {e}")
-        return _done([])
+        return []
 
 
 async def group_tag_or_clause(raw_query, regex=None):
@@ -2208,23 +2300,40 @@ async def get_group_for_file(file_id, group_id=None):
         return None
 
 
-async def get_files_by_ids(ids):
-    remaining = {i for i in ids if i}
-    out = []
-    mcol = _master_col()
-    cols = ([mcol] if mcol is not None else []) + [primary, cloud, archive]
-    for col in cols:
+async def lookup_file_documents(ids, sources, projection=FILE_PROJECTION, *, tolerate_errors=False):
+    """Read only outstanding IDs, using the caller's collection order and visibility."""
+    remaining = {fid for fid in ids if fid}
+    found = {}
+    for name, collection in sources.items():
         if not remaining:
             break
-        try:
-            docs = await col.find({"_id": {"$in": list(remaining)}}, FILE_PROJECTION).to_list(length=len(remaining))
-        except Exception as e:
-            logger.error(f"get_files_by_ids error ({col.name}): {e}")
-            continue
-        _tag_docs(docs, col.name.lower())
-        for d in docs:
-            remaining.discard(d["_id"])
-        out.extend(docs)
+        wanted = list(remaining)
+        for start in range(0, len(wanted), 1000):
+            batch = wanted[start:start + 1000]
+            try:
+                cursor = collection.find({"_id": {"$in": batch}}, projection)
+                docs = await cursor.to_list(length=len(batch))
+            except Exception:
+                if not tolerate_errors:
+                    raise
+                logger.warning("File lookup failed in %s", name, exc_info=True)
+                break
+            for doc in docs:
+                fid = doc["_id"]
+                doc["source_col"] = name
+                found[fid] = doc
+                remaining.discard(fid)
+    return found
+
+
+async def get_files_by_ids(ids):
+    master = _master_col()
+    sources = {"master": master} if master is not None else {}
+    sources.update(primary=primary, cloud=cloud, archive=archive)
+    docs = await lookup_file_documents(ids, sources, tolerate_errors=True)
+    out = list(docs.values())
+    for doc in out:
+        doc["file_id"] = doc["_id"]
     if out:
         presence = {}
         wanted = [d["_id"] for d in out]
@@ -2247,7 +2356,8 @@ async def get_files_by_ids(ids):
                 presence.setdefault(fid, set()).add(name)
         for d in out:
             copies = set(presence.get(d["_id"], ()))
-            copies.add(d.get("source_col") or "primary")
+            if d.get("source_col") != "master":
+                copies.add(d.get("source_col") or "primary")
             d["copies"] = sorted(copies)
     return out
 

@@ -10,7 +10,7 @@ const {JSDOM}=require('jsdom');
  w.fetch=async(url,options)=>{requests.push({url,options});return {ok:true,blob:async()=>new w.Blob(['cover'])};};
  const mini=fs.readFileSync(path.join(__dirname,'../web/miniapp.html'),'utf8');
  const helpers=mini.slice(mini.indexOf('function thumbErr('),mini.indexOf('async function doSearch('));
- w.eval("const H={'X-Telegram-Init-Data':'admin-init'};function Q(s,p=document){return p.querySelectorAll(s)};function Q1(s,p=document){return p.querySelector(s)};"+helpers+";window.miniTest={loadMiniThumb,loadMiniThumbnails,resetMiniThumbnails,miniThumbLoaded,retryThumb};");
+ w.eval("const miniThumbCache=new Map();const H={'X-Telegram-Init-Data':'admin-init'};function Q(s,p=document){return p.querySelectorAll(s)};function Q1(s,p=document){return p.querySelector(s)};"+helpers+";window.miniTest={loadMiniThumb,loadMiniThumbnails,resetMiniThumbnails,miniThumbLoaded,retryThumb};");
  const cards=fs.readFileSync(path.join(__dirname,'../web/media_cards.py'),'utf8');
  w.eval(cards.slice(cards.indexOf("r'''")+4,cards.lastIndexOf("'''")));
  const root=d.querySelector('#results');
@@ -26,8 +26,30 @@ const {JSDOM}=require('jsdom');
  assert.equal(requests.length,2);assert.ok(requests[1].url.includes('retry=true'));
  assert.equal(root.querySelector('.te'),null);w.miniTest.resetMiniThumbnails();assert.ok(revoked.includes('blob:cover-2'));
  let observer;w.IntersectionObserver=class {constructor(cb){this.cb=cb;observer=this;}observe(el){this.target=el;}unobserve(){}disconnect(){this.disconnected=true;}};
+ img.dataset.thumbUrl='/api/thumb?file_id=b';
  w.miniTest.loadMiniThumbnails(root);assert.equal(requests.length,2);observer.cb([{isIntersecting:true,target:img}]);
  await new Promise(resolve=>setTimeout(resolve,0));assert.equal(requests.length,3);
  w.miniTest.resetMiniThumbnails();assert.equal(observer.disconnected,true);
  dom.window.close();console.log('Mini app private thumbnail integration passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});
+
+// Dashboard poster retries must restore the original card after a successful load.
+{
+ const card='<div class="file-card" data-fid="a"><div class="poster-box"><img src="/api/thumb?file_id=a&col=cloud"></div></div>';
+ const dom=new JSDOM(card+card,{url:'https://app.example/',runScripts:'outside-only'});
+ const w=dom.window,[other,img]=w.document.querySelectorAll('img');
+ const assets=fs.readFileSync(path.join(__dirname,'../web/web_assets.py'),'utf8');
+ w.setTimeout=fn=>fn();
+ w.eval(assets.slice(assets.indexOf('function handleThumbError'),assets.indexOf('function openSavedResult')));
+ w.handleThumbError(img);
+ assert.equal(other.style.opacity,'');
+ assert.equal(new w.URL(img.src).searchParams.get('col'),'cloud');
+ assert.equal(img.style.opacity,'0');
+ img.dispatchEvent(new w.Event('load'));
+ assert.equal(img.style.opacity,'1');
+ assert.equal(img._thumbRetries,0);
+ for(let i=0;i<9;i++)w.handleThumbError(img);
+ assert.equal(img.parentElement.querySelectorAll('.thumb-error').length,1);
+ assert.equal(other.parentElement.querySelector('.thumb-error'),null);
+ w.close();
+}

@@ -1,23 +1,33 @@
 """Shared library controls, card layout and group editor for home and profiles."""
 
+from html import escape
+
+
+def search_panel(field, label, hint, filters):
+    return f'''<div class="search-box home-search-panel discovery">
+        <div class="search-wrap" id="{field}Wrap">
+            <input class="search-input" id="{field}" aria-label="{escape(label)}" placeholder="{escape(hint)}">
+            <button type="button" class="search-clear" id="{field}Clear" aria-label="Clear search" hidden>&times;</button>
+            <span class="search-spinner" id="{field}Spinner"></span>
+        </div>{filters}
+    </div>'''
+
+
 SEARCH_PANEL_CSS = """
 <style>
 
-.search-zone{padding:16px 20px 0;max-width:1400px;margin:0 auto}
+.search-zone,.search-zone+.main{padding-inline:var(--page-gutter);max-width:none}
 .search-row1{display:flex;align-items:center;gap:10px;margin-bottom:10px}
 .search-row2{display:flex;align-items:center;justify-content:center;gap:10px}
 .home-search-panel{margin-bottom:0}
 .actor-search-panel{margin-bottom:16px}
 @media(min-width:768px){
-  .search-zone{padding:24px 24px 10px}
-  
-  .home-search-panel,.actor-search-panel{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-areas:'search search search' 'group collection mode';gap:10px}
-  .home-search-panel .search-row1,.home-search-panel .search-row2,
+  .actor-search-panel{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-areas:'search search search' 'group collection mode';gap:10px}
   .actor-search-panel .search-row1,.actor-search-panel .search-row2{display:contents}
-  .home-search-panel #qWrap,.actor-search-panel #actMovieWrap{grid-area:search}
-  .home-search-panel #cddGfWrap,.actor-search-panel #cddGfWrapActor{grid-area:group}
-  .home-search-panel #cddColWrap,.actor-search-panel #cddColWrapActor{grid-area:collection}
-  .home-search-panel #cddModeWrap,.actor-search-panel #cddModeWrapActor{grid-area:mode}
+  .actor-search-panel #actMovieWrap{grid-area:search}
+  .actor-search-panel #cddGfWrapActor{grid-area:group}
+  .actor-search-panel #cddColWrapActor{grid-area:collection}
+  .actor-search-panel #cddModeWrapActor{grid-area:mode}
 }
 @media(max-width:767px){.search-row2 .cdd-wrap{flex:1 1 0;min-width:0}.search-row1 .gf-wrap{flex:0 0 100px}}
 
@@ -323,7 +333,7 @@ function subgroupHtml(parent,row){
     var series=parent.group_type==='series';
     var items=row.items;
     if(series)items.sort(function(a,b){return (b.quality_height||0)-(a.quality_height||0);});
-    if(series&&!items[0].episode_detected_label)return cardHtml(items[0],true,!!parent.read_only_group);
+    if(items.length===1)return cardHtml(items[0],true,!!parent.read_only_group);
     var counts=new Map();
     if(series)items.forEach(function(v){
         var label=qlabel(v);
@@ -337,7 +347,7 @@ function subgroupHtml(parent,row){
     var name=unesc(parent.title);
     var defaultTitle=(series?name+' '+key:row.label+' '+name).trim();
     var codeOnly=/^(?:S[0-9]{1,2})?E?[0-9]{1,3}$/i.test(row.label);
-    var title=row.custom&&(!codeOnly||gmEpisodeCode(row.label)!==key)?row.label:defaultTitle;
+    var title=row.custom&&(!codeOnly||mediaEpisodeCode(row.label)!==key)?row.label:defaultTitle;
     // Subgroups are views of the parent, never separately saved group IDs.
     return groupHtml({
         key:parent.key+(series?'-ep-':'-quality-')+encodeURIComponent(key),
@@ -357,6 +367,48 @@ function groupContents(g,rows){
     return g.variants.map(function(v){return cardHtml(v,true,!!g.read_only_group);}).join('');
 }
 // Keep only this page. The search response includes thumbnail URLs even in text view.
+function resetMediaPage(grid){
+    if(typeof closeGroupPreview==='function')closeGroupPreview(false);
+    if(typeof stopLibraryAnimation==='function')stopLibraryAnimation(grid);
+    grid._modeRows=null;
+    FILE_DATA=Object.create(null);
+    GROUP_DATA=Object.create(null);
+}
+function reconcileMovedFiles(ids,destination,sourceCollection){
+    const grid=document.getElementById('results')||document.getElementById('actor_video_results');
+    if(!grid?._modeRows)return;
+    if(sourceCollection){
+        const filter=grid.id==='results'?curCol:actCol;
+        if(filter!==sourceCollection)return; // All still contains the file.
+    }
+    const moved=new Set(ids);
+    const retained=[];
+    for(const row of grid._modeRows){
+        if(row.group){
+            if(String(row.gid)!==String(destination)||sourceCollection){
+                const left=row.variants.filter(v=>!moved.has(v.file_id));
+                if(left.length!==row.variants.length){
+                    if(!left.length)continue;
+                    row.variants=left;
+                    row.count=left.length;
+                }
+            }
+        }else if(moved.has(row.file_id))continue;
+        retained.push(row);
+    }
+    grid._modeRows=retained;
+    for(const card of grid.querySelectorAll('.file-card[data-fid]')){
+        if(!moved.has(card.dataset.fid))continue;
+        const parent=card.closest('.grp-card');
+        if(parent&&!sourceCollection&&String(GROUP_DATA[parent.dataset.gk]?.gid)===String(destination))continue;
+        card.remove();
+    }
+    for(const card of grid.querySelectorAll('.grp-card[data-gk]')){
+        const group=GROUP_DATA[card.dataset.gk];
+        if(group&&group.variants.every(v=>moved.has(v.file_id)) &&
+           (sourceCollection||String(group.gid)!==String(destination)))card.remove();
+    }
+}
 function paintMediaRows(grid,rows,switching=false){
     grid._modeRows=rows;
     grid.className='res-grid mode-'+pMode+(selMode?' sel-mode':'');
@@ -568,12 +620,21 @@ function renderSelBar(){
         if(fab)fab.style.display=selMode?'none':'inline-flex';
     }
     if(!selMode){if(bar)bar.remove();return;}
-    if(!bar){bar=document.createElement('div');bar.id='selBar';bar.className='sel-bar';document.body.appendChild(bar);}
+    if(!bar){
+        bar=document.createElement('div');bar.id='selBar';bar.className='sel-bar';
+        bar.innerHTML='<span aria-live="polite"></span>'+
+            '<button onclick="openSelectedGroup()">&#128279; Group</button>'+
+            '<button class="sel-scan" type="button" aria-label="Scan all and build groups" title="Scan all and build groups" onclick="scanAllGroups(event)">&#9881; Scan</button>'+
+            '<button class="alt" onclick="toggleSelMode()">Cancel</button>';
+        document.body.appendChild(bar);
+    }
+    updateSelectedCount(bar);
+}
+function updateSelectedCount(bar){
+    if(!bar)return;
     var n=selCount();
-    bar.innerHTML='<span>'+n+' selected</span>'+
-        '<button onclick="openSelectedGroup()"'+(n?'':' disabled style="opacity:.5"')+'>&#128279; Group</button>'+
-        '<button class="sel-scan" type="button" aria-label="Scan all and build groups" title="Scan all and build groups" onclick="scanAllGroups(event)">&#9881; Scan</button>'+
-        '<button class="alt" onclick="toggleSelMode()">Cancel</button>';
+    bar.firstElementChild.textContent=n+' selected';
+    bar.querySelector('button').disabled=!n;
 }
 function toggleSelMode(on){
     selMode=(typeof on==='boolean')?on:!selMode;
@@ -586,11 +647,11 @@ function toggleSel(card){
     var fid=card.getAttribute('data-fid');if(!fid)return;
     if(SEL[fid]){delete SEL[fid];card.classList.remove('sel');}
     else{SEL[fid]=FILE_DATA[fid]||{file_id:fid};card.classList.add('sel');}
-    renderSelBar();
+    updateSelectedCount(document.getElementById('selBar'));
 }
 function quickGroup(fid){
     toggleSelMode(true);
-    var c=document.querySelector('.file-card[data-fid="'+fid+'"]');
+    var c=document.querySelector('.file-card[data-fid="'+CSS.escape(fid)+'"]');
     if(c&&!SEL[fid])toggleSel(c);
 }
 document.addEventListener('click',function(e){
@@ -833,6 +894,7 @@ async function submitMerge(){
         var d=source.kind==='group'&&source.manual?
             await grpPost('/api/group/merge',{source:source.gid,target:target.id,expected_target:target.signature}):
             await grpPost('/api/group/save',payload);
+        reconcileMovedFiles(source.items.map(item=>item.id),target.id);
         state.saving=false;closeMergeModal(true);
         showToast('Moved to group #'+(d.num||target.id)+' · '+(d.group_name||target.name));refreshGridAfterEdit();
     }catch(e){
@@ -979,11 +1041,6 @@ function gmLocalPreview(input){
     reader.onerror=function(){if(input.isConnected&&input.files&&input.files[0]===selected){gmImageReading=false;input.value='';GM.thumbMode='auto';gmRenderThumbs();showToast('Could not read the selected image.','error');}};
     reader.readAsDataURL(selected);
 }
-function gmEpisodeCode(value){
-    var m=String(value||'').trim().match(/^(?:(?:s(?:eason)?[ ._-]*([0-9]{1,2})[ ._-]*)?(?:episode|ep|e|part|pt|chapter|ch|bts)[ ._-]*)?([0-9]{1,3})$/i);
-    if(!m||!Number(m[2]))return '';
-    return (m[1]?'S'+String(Number(m[1])).padStart(2,'0'):'')+'E'+String(Number(m[2])).padStart(2,'0');
-}
 function gmUpdateCount(){
     var count=document.getElementById('gmFileCount');
     if(!count)return;
@@ -992,8 +1049,8 @@ function gmUpdateCount(){
         var keys=new Set(GM.files.map(function(f){
             var value=(f.episode_custom_label||'').trim(),old=f.originalLabel||'';
             if(!value&&old)return f.episode_hint||('file:'+f.file_id);
-            if(value!==old&&gmEpisodeCode(value))return gmEpisodeCode(value);
-            return f.episode_detected_label||gmEpisodeCode(value)||f.episode_hint||('file:'+f.file_id);
+            if(value!==old&&mediaEpisodeCode(value))return mediaEpisodeCode(value);
+            return f.episode_detected_label||mediaEpisodeCode(value)||f.episode_hint||('file:'+f.file_id);
         }));
         text=keys.size+(keys.size===1?' Episode':' Episodes')+' · '+text;
     }
@@ -1152,13 +1209,6 @@ async function saveGroupModal(){
             blob=gmCropper?await exportThumbCrop(gmCropper):file;
             if(!blob)throw new Error('Could not prepare the group cover');
         }
-        if(create){
-            var body={items:GM.files.map(function(f){return {id:f.file_id,name:f.name};}),group_id:GM.pick||'',name:name};
-            if(joining)body.expected_target=GM.pickTarget.signature;
-            else Object.assign(body,{group_type:GM.type},episodes);
-            var d=await grpPost('/api/group/save',body);
-            gid=d.group_id;num=d.num;GM.savedGid=gid;savedAny=true;
-        }
         var upd={group_id:gid};
         if(!joining){upd.name=name;upd.group_type=GM.type;Object.assign(upd,episodes);
             upd.actors=GM.actors.slice();upd.caption=(document.getElementById('gmCaption')||{}).value||'';}
@@ -1175,7 +1225,16 @@ async function saveGroupModal(){
             if(tm==='auto'||tm==='member')change.thumb_file_id=upd.thumb_file_id;
             upd={group_id:gid,rename_episode:change};
         }
-        await grpPost('/api/group/update',upd);savedAny=true;
+        if(create){
+            var body=Object.assign({},upd,{items:GM.files.map(f=>({id:f.file_id})),group_id:GM.pick||''});
+            if(joining)body.expected_target=GM.pickTarget.signature;
+            var d=await grpPost('/api/group/save',body);
+            gid=d.group_id;num=d.num;GM.savedGid=gid;
+            reconcileMovedFiles(GM.files.map(f=>f.file_id),gid);
+        }else{
+            await grpPost('/api/group/update',upd);
+        }
+        savedAny=true;
         if(tm==='newupload'){
             if(blob){
                 showToast('Uploading thumbnail…');

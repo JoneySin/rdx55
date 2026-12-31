@@ -1,3 +1,4 @@
+import re
 import asyncio, urllib.parse, html, json, logging
 from info import URL
 from web.utils.custom_dl import TGCustomYield
@@ -128,17 +129,21 @@ async def media_watch(message_id, query="", *, public=False):
             fn = html.escape(raw_name)
             card_html = build_player_card_html(mode="watch", title=fn, src=html.escape(src, quote=True), mime_type=html.escape(mime, quote=True))
             config_json = json.dumps(watch_config).replace("<", "\\u003c")
-            return (watch_tmplt.format(heading=f"Watch {fn}")
-                    .replace("__TELEGRAM_SCRIPT__", "" if public else '<script defer src="https://telegram.org/js/telegram-web-app.js"></script>')
-                    .replace("__THEME_TOKENS__", THEME_TOKENS)
-                    .replace("__WATCH_SKIN__", WATCH_SKIN)
-                    .replace("__BRAND_CSS__", BRAND_CSS)
-                    .replace("__BRAND_MARKUP__", BRAND_MARKUP)
-                    .replace("__FAVICON_LINKS__", FAVICON_LINKS)
-                    .replace("__PLAYER_CSS__", PLAYER_CSS)
-                    .replace("__PLAYER_CARD__", card_html)
-                    .replace("__PLAYER_JS__", PLAYER_JS)
-                    .replace("__WATCH_CONFIG__", config_json))
+            slots = {
+                "__HEADING__": f"Watch {fn}",
+                "__TELEGRAM_SCRIPT__": "" if public else '<script defer src="https://telegram.org/js/telegram-web-app.js"></script>',
+                "__THEME_TOKENS__": THEME_TOKENS,
+                "__WATCH_SKIN__": WATCH_SKIN,
+                "__BRAND_CSS__": BRAND_CSS,
+                "__BRAND_MARKUP__": BRAND_MARKUP,
+                "__FAVICON_LINKS__": FAVICON_LINKS,
+                "__PLAYER_CSS__": PLAYER_CSS,
+                "__PLAYER_CARD__": card_html,
+                "__PLAYER_JS__": PLAYER_JS,
+                "__WATCH_CONFIG__": config_json,
+            }
+            template = watch_tmplt.format(heading="__HEADING__")
+            return re.sub(r"__[A-Z_]+__", lambda match: slots.get(match[0], match[0]), template)
 
         return f'<body style="background:#000;color:#fff;display:flex;align-items:center;justify-content:center;height:100vh;font-family:\'DM Sans\',sans-serif;"><div style="text-align:center;background:#141414;padding:40px;border-radius:12px;border:1px solid rgba(255,255,255,.08);"><h2>⚠️ Unsupported File</h2><br><a href="{src}" style="background:#b94400;color:#fff;padding:12px 24px;border-radius:6px;text-decoration:none;font-weight:bold;">Download Direct</a></div></body>'
 

@@ -81,7 +81,7 @@ Choose a category below. 👇</b>"""
 • /search - Auto Filter
 • /settings - Group settings""".replace(
         "{repair_command}",
-        "• /repair_library - Refresh thumbnails and migrate metadata (temporary)\n"
+        "• /repair_library - Repair new files or retry previous failures\n"
         if (Path(__file__).parent / "plugins" / "temp" / "repair_library_TEMP.py").is_file() else "",
     )
 

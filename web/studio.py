@@ -106,13 +106,12 @@ body:has(.edit-modal.open,#playlistPicker:not([hidden]),#rbConflict:not([hidden]
 
 
 STUDIO_CSS = r'''
-    #post_grid_container:not(.grid-text-mode){grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:16px}
+:root{--page-gutter:clamp(12px,2vw,16px)}
     #post_grid_container .poster-wrap{padding-top:0!important;aspect-ratio:16/9}
     #post_grid_container .act-poster{object-position:center 32%}
     #post_grid_container .catalog-poster-title{display:none}
     #post_grid_container:not(.grid-text-mode) .card-body{display:block;padding:12px 14px}
     #post_grid_container:not(.grid-text-mode) .card-body>div+div{display:none}
-    #post_grid_container.grid-text-mode{grid-template-columns:minmax(0,1fr);gap:10px}
     #post_grid_container.grid-text-mode .card-body{min-width:0}
     #post_grid_container .act-card{min-width:0;border-radius:14px}
     #post_grid_container .poster-wrap>div:first-of-type{max-width:85%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -135,7 +134,21 @@ body .topbar{border-bottom:1px solid var(--border);box-shadow:0 2px 12px #0b1523
  .studio-nav a:hover,.topbar .theme-btn:hover{background:var(--bg3);color:var(--text)}
  .studio-nav a[aria-current=page]{color:var(--ruby);background:color-mix(in srgb,currentColor 10%,transparent)}
 }
-main.catalog{padding:20px;max-width:1100px;margin:auto}
+main.catalog{padding:20px var(--page-gutter) 40px;max-width:none;margin:auto}
+.catalog .dir-grid,body #results.res-grid{grid-template-columns:repeat(var(--columns),minmax(0,1fr));gap:12px}
+#post_grid_container,#results{--columns:1}
+#dir_grid_container{--columns:2}
+@media(min-width:768px){
+ #post_grid_container,#results{--columns:4}
+ #dir_grid_container{--columns:5}
+}
+.catalog .act-text-card{display:grid;grid-template-columns:auto minmax(0,1fr);gap:5px 9px}
+.catalog .act-text-card .initial{grid-row:span 2}
+.catalog .act-text-card .catalog-tag{margin:0;justify-self:start;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:400px){
+ .catalog .act-text-card .initial{display:none}
+ .catalog .act-text-card{grid-template-columns:minmax(0,1fr)}
+}
 .studio-head,.studio-head h1,.studio-actions{display:flex;align-items:center;gap:10px}
 .studio-head{justify-content:space-between;margin:0 0 16px;--tone:var(--ruby);flex-wrap:wrap}
 .studio-head.actors{--tone:var(--iris)}
@@ -159,10 +172,9 @@ body .inline-player-card .inline-player-action-btn{border-radius:12px}
 .studio-actions a:hover{box-shadow:0 0 0 3px var(--focus-ring)}
 .catalog button.cdd-item{display:block;text-align:left;width:100%;background:transparent;color:var(--text);font:inherit;border:0}
 .catalog button.cdd-item.selected,.catalog button.cdd-item:hover{background:var(--bg3);color:var(--ruby)}
-.catalog .dir-grid.grid-text-mode{grid-template-columns:minmax(0,1fr);gap:9px}
 .catalog .act-text-card,.catalog .act-card{color:var(--text);text-decoration:none;min-width:0}
 .catalog .act-text-card,.catalog .grid-text-mode .act-card{
- display:flex;align-items:center;gap:12px;padding:12px 14px;background:var(--card);border:1px solid var(--border)
+ align-items:center;padding:12px 14px;background:var(--card);border:1px solid var(--border)
 }
 .catalog .initial,.catalog .grid-text-mode .act-card:before{
  --tone:var(--iris);flex:none;display:grid;place-items:center;font-size:16px;font-weight:800
@@ -181,7 +193,7 @@ body :is(#results,#actor_video_results) :is(.file-card,.grp-card):not(.sel){
 body :is(.catalog .act-text-card,.catalog .act-card,.rb-card):hover{border-color:var(--ocean)}
 body :is(.search-box,.rb-toolbar,.pl-create){box-shadow:var(--studio-shadow);background:var(--card)}
 body .search-zone{padding-bottom:10px}
-@media(max-width:767px){body .search-zone{padding-inline:14px}}
+
 body :is(#results,#actor_video_results).mode-none :is(.file-card,.grp-card):not(.sel){border-radius:12px}
 body :is(#results,#actor_video_results).mode-none :is(.grp-title-button,.fc-name){line-height:1.45;letter-spacing:-.02em}
 body :is(#results,#actor_video_results).mode-none :is(.fc-text-info,.grp-body){row-gap:9px}
@@ -193,7 +205,7 @@ body :is(#editCombinedModal .file-editor-head,.pl-detail-head,.stats-page .detai
 }
 body :is(.stats-page,.pl-page,.post-studio,.profile-studio,.rb-head) h2{letter-spacing:-.025em}
 @media(max-width:600px){
- main.catalog{padding:16px 14px}
+ main.catalog{padding-top:16px}
  .studio-head{gap:6px;margin-bottom:12px}
  .studio-head h1{font-size:21px;gap:7px}
  .studio-head .sb-icon{width:32px;height:32px;padding:6px}
@@ -206,13 +218,13 @@ body .topbar{background:var(--bg);box-shadow:none;border:0}
 body .topbar .theme-btn{border-radius:50%;width:39px;height:39px;font-size:0;gap:0;padding:0;background:var(--bg3);border:none}
 .topbar .theme-btn svg{width:19px;height:19px}
 body .search-zone{padding-top:5px}
-body .search-zone .discovery,body .catalog .search-box,body .pl-page .search-box{
+body .discovery,body .pl-page .search-box{
  display:flex;flex-wrap:wrap;gap:10px 6px;padding:0;background:transparent;border:0;box-shadow:none;border-radius:0
 }
-.discovery :is(.search-row1,.search-row2),body .catalog .search-box .s-row-2{display:contents}
-body .discovery #qWrap,body :is(.catalog,.pl-page) .search-box .s-row-1{flex:1 0 100%;box-sizing:border-box;margin:0}
-body .discovery #qWrap,body :is(.catalog,.pl-page) .s-input{background:var(--bg3);border-color:transparent;border-radius:24px;min-height:48px}
-body .search-zone .discovery .cdd-wrap,body .catalog .cdd-wrap{
+
+body .discovery .search-wrap,body .pl-page .search-box .s-row-1{flex:1 0 100%;box-sizing:border-box;margin:0}
+body .discovery .search-wrap,body .pl-page .s-input{background:var(--bg3);border-color:transparent;border-radius:24px;min-height:48px}
+body .discovery .cdd-wrap{
  min-width:0;flex:1;display:flex;align-items:center;justify-content:space-between;min-height:40px;
  padding:0 12px;gap:4px;border:1px solid var(--border);color:var(--text);background:var(--card);border-radius:20px;box-shadow:none;font-size:12px
 }
@@ -222,29 +234,28 @@ body .discovery #cddModeWrap .cdd-kicker,body .discovery .filter-active .cdd-kic
 body .discovery .cdd-wrap .cdd-arrow{color:var(--muted);font-size:9px}
 body .discovery .cdd-wrap:is(.filter-active,:focus-within){background:color-mix(in srgb,var(--iris) 12%,var(--bg));border-color:var(--iris);color:var(--iris)}
 body .discovery .cdd-menu{min-width:145px}
+.catalog .discovery{margin-bottom:14px}
+.catalog .discovery .cdd-wrap:last-child .cdd-menu{left:auto;right:0}
 body .discovery #cddGfMenu{left:0;right:auto}
 body .discovery #cddColMenu{left:50%;transform:translateX(-50%)}
-body .discovery #qWrap:focus-within{border-color:var(--iris);box-shadow:0 0 0 3px color-mix(in srgb,var(--iris) 22%,transparent)}
-body .catalog .grid-text-mode{gap:0}
+body .discovery .search-wrap:focus-within{border-color:var(--iris);box-shadow:0 0 0 3px color-mix(in srgb,var(--iris) 22%,transparent)}
 body .discovery .cdd-wrap .cdd-btn{font-size:12px}
 body .discovery .cdd-wrap .cdd-btn>span:last-child{overflow:hidden;text-overflow:ellipsis}
 body .discovery .cdd-wrap .cdd-kicker{flex-shrink:0}
 @media(max-width:359px){body .discovery .cdd-wrap .cdd-kicker{font-size:10px}}
 
 #cddModeWrap .cdd-menu{left:auto;right:0}
-@media(max-width:359px){body .search-zone .discovery .cdd-wrap{padding-inline:6px}}
+@media(max-width:359px){body .discovery .cdd-wrap{padding-inline:6px}}
 @media(min-width:900px){
- body .discovery #qWrap{flex:3 1 300px}
- body .search-zone .discovery .cdd-wrap{flex:1;max-width:180px}
+ body .discovery .search-wrap{flex:3 1 300px}
+ body .discovery .cdd-wrap{flex:1;max-width:180px}
  body .search-zone{padding-top:18px}
 }
 
 /* Compact track list, with vector folders and a single metadata baseline. */
 body :is(#results,#actor_video_results).mode-none{gap:0 24px}
 body :is(#results,#actor_video_results).mode-none>:is(.file-card,.grp-card):not(.sel,.open),
-body .catalog .grid-text-mode :is(.act-card,.act-text-card){
- background:transparent;box-shadow:none;border:none;border-bottom:1px solid var(--border);border-radius:0
-}
+
 .mode-none .grp-master{position:relative;--folder:#b8a0ff}
 .mode-none .grp-card:nth-child(5n+2)>.grp-master{--folder:#65d8c6}
 .mode-none .grp-card:nth-child(5n+3)>.grp-master{--folder:#ffad80}

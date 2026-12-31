@@ -58,12 +58,13 @@ class GroupingUnitTests(unittest.TestCase):
         search_src = (root / 'web' / 'search_api.py').read_text()
         self.assertIn('doc_resolution_text(doc)', search_src)
         self.assertIn('.show-group-btn', assets)
-        self.assertIn('.source-pill.master', assets)
+        theme = (root / 'web' / 'theme.py').read_text()
+        self.assertIn('.source-pill.master', theme)
         search = (root / 'web' / 'search_api.py').read_text()
         self.assertIn('col in ("all", "master")', search)
         mini = (root / 'web' / 'miniapp.html').read_text()
-        self.assertIn('.sp.master{', mini)
-        self.assertIn('.tp.master{', mini)
+        self.assertIn('__THEME_TOKENS__', mini)
+        self.assertIn('__MEDIA_CARD_JS__', mini)
         self.assertNotIn('Master<', mini)
         self.assertNotIn('Master\'', dash)
         media_js = media
@@ -462,6 +463,20 @@ class GroupingUnitTests(unittest.TestCase):
         self.assertEqual(api.group_results(rows, manual)[0]["duration"], "")
 
 
+class MiniAppTemplateTests(unittest.IsolatedAsyncioTestCase):
+    async def test_missing_template_retries_then_reuses_static_bytes(self):
+        api._miniapp_template.cache_clear()
+        self.addCleanup(api._miniapp_template.cache_clear)
+        with patch.object(Path, 'read_text', side_effect=[FileNotFoundError(), '<html>✓</html>']) as read:
+            self.assertEqual((await api.miniapp_page(None)).status, 404)
+            first = await api.miniapp_page(None)
+            second = await api.miniapp_page(None)
+            self.assertEqual(first.text, '<html>✓</html>')
+            self.assertEqual(first.body, second.body)
+            self.assertIsNot(first, second)
+            self.assertEqual(read.call_count, 2)
+
+
 class GroupingIntegrationTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.mongo = AsyncMongoMockClient()
@@ -841,6 +856,23 @@ class GroupingIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(cards[0]["gid"], "")
         self.assertEqual(await self.groups.count_documents({}), 0)
 
+    async def test_single_save_validates_cover_before_moving_and_keeps_metadata(self):
+        await self.insert_files(doc('a', 'Episode 1'), doc('b', 'Episode 2', 'cloud'))
+        data = {'name': 'Series', 'group_type': 'series', 'items': [{'id': 'a'}, {'id': 'b'}],
+                'actors': ['Example'], 'caption': 'Caption', 'thumb_col': 'cloud',
+                'episode_labels': [{'id': 'b', 'label': 'BTS'}], 'thumb_file_id': 'missing'}
+        status, _ = await self.post('/api/group/save', data)
+        self.assertEqual(status, 400)
+        self.assertEqual(await self.groups.count_documents({}), 0)
+        data['thumb_file_id'] = 'b'
+        status, result = await self.post('/api/group/save', data)
+        self.assertEqual(status, 200, result)
+        saved = await self.groups.find_one({'_id': result['group_id']})
+        self.assertEqual((saved['thumb_fid'], saved['thumb_col']), ('b', 'cloud'))
+        self.assertTrue(saved['thumb_revision'])
+        for field in ('actors', 'caption', 'episode_labels'):
+            self.assertEqual(saved[field], data[field])
+
     async def test_saved_group_stats_follow_create_type_change_and_removal(self):
         await self.insert_files(doc('a', 'Episode 1'), doc('b', 'Episode 2', 'cloud'))
         status, result = await self.post('/api/group/save', {
@@ -882,6 +914,40 @@ class GroupingIntegrationTests(unittest.IsolatedAsyncioTestCase):
         rows = await variants()
         self.assertEqual(rows["a"]["ql"], "720p")
         self.assertEqual(rows["b"]["ql"], "Full HD")
+
+    async def test_manual_bts_subgroup_in_cards_player_and_editor(self):
+        labels = {"a": "E01", "b": "E01", "c": "BTS", "d": "BTS"}
+        await self.insert_files(doc("a", "Show 720p"), doc("b", "Show 1440p"),
+                                doc("c", "Show BTS Sky 720p"), doc("d", "Show BTS UnTuch 1440p"),
+                                doc("e", "Show 1080p"))
+        status, result = await self.post("/api/group/save", {
+            "name": "Show", "group_type": "series", "items": [{"id": i} for i in labels],
+            "episode_order": list(labels),
+            "episode_labels": [{"id": i, "label": label} for i, label in labels.items()]})
+        self.assertEqual(status, 200, result)
+        gid = result["group_id"]
+        group = await self.groups.find_one({"_id": gid})
+        self.assertEqual({f["id"]: f["episode_key"] for f in group["files"]}, labels)
+        for mode in ("none", "tg"):
+            card = (await api._group_cards([group], mode))[0]
+            self.assertEqual((card["episode_count"], card["count"]), (2, 4))
+        self.assertEqual([(e["key"], e["count"]) for e in await api._episode_choices(group)],
+                         [("E01", 2), ("BTS", 2)])
+        switches = await api._switches_for("c")
+        self.assertEqual(switches["current_episode"], "episode:BTS")
+        self.assertEqual([(e["label"], len(e["items"])) for e in switches["episodes"]],
+                         [("E01", 2), ("BTS", 2)])
+        status, result = await self.post("/api/group/save", {
+            "group_id": gid, "items": [{"id": "e"}], "episode": {"key": "E02", "create": True}})
+        self.assertEqual(status, 200, result)
+        group = await self.groups.find_one({"_id": gid})
+        self.assertEqual(group["episode_order"], ["a", "b", "e", "c", "d"])
+        status, result = await self.post("/api/group/update", {
+            "group_id": gid, "rename_episode": {"key": "BTS", "label": "Behind the scenes"}})
+        self.assertEqual(status, 200, result)
+        renamed = await api._switches_for("d")
+        self.assertEqual(renamed["current_episode"], "episode:BTS")
+        self.assertEqual(renamed["episodes"][-1]["label"], "Behind the scenes")
 
     async def test_series_create_edit_order_labels_and_auto_join(self):
         docs = [doc("a", "Same Name Episode 1.mkv", duration=1500),
@@ -1332,9 +1398,9 @@ class GroupingIntegrationTests(unittest.IsolatedAsyncioTestCase):
     async def test_main_releases_both_pools_on_stop_error(self):
         import bot as bot_module
         instance = AsyncMock()
+        instance.start.side_effect = lambda: instance.shutdown_requested.set()
         instance.stop.side_effect = RuntimeError('stop error')
         with (patch.object(bot_module, 'Bot', return_value=instance),
-              patch.object(bot_module, 'idle', AsyncMock()),
               patch.object(asyncio.get_running_loop(), 'add_signal_handler'),
               patch.object(bot_module, 'media_client', AsyncMock()) as media,
               patch.object(bot_module.db, 'client', AsyncMock()) as users):
@@ -2175,13 +2241,16 @@ class GroupingIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(api._stream_jobs)
 
     async def test_index_conflict_isolated(self):
-        create = AsyncMock(side_effect=[RuntimeError("IndexOptionsConflict"), None, None, None])
+        create = AsyncMock(side_effect=[RuntimeError("IndexOptionsConflict")] + [None] * 5)
         with (patch.object(db.primary, "create_index", create),
               patch.object(db, "db", self.db), patch.object(db, "actors", self.db.Actors),
               patch.object(db, "posts", self.db.Posts), patch.object(db, "recycle_bin", self.db.RecycleBin),
               patch.object(db, "group_search_cursors", self.db.GroupSearchCursors)):
             self.assertIn("primary_text", await db.ensure_indexes())
-        self.assertEqual(create.await_count, 4)
+        self.assertEqual(create.await_count, 6)
+        for call, marker in zip(create.await_args_list[-2:], (db.RESOLUTION_FAILURE_FIELD, db.RETRY_FIELD)):
+            self.assertEqual(call.args[0], marker)
+            self.assertTrue(call.kwargs["sparse"])
         self.assertEqual(create.await_args_list[2].args[0], db.RECENT_ORDER)
         indexes = await self.db.RecycleBin.index_information()
         self.assertEqual(indexes["recycle_recent_idx"]["key"], db.RECYCLE_ORDER)

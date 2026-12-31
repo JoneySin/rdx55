@@ -5,6 +5,7 @@ import logging
 import shutil
 import struct
 import subprocess
+import tempfile
 
 logger = logging.getLogger(__name__)
 
@@ -201,7 +202,7 @@ def parse_mp4_tail(tail):
             return (0, 0, None)
         idx = 0
         while True:
-            i = tail.find(b"moov", idx)
+            i = tail.find(b"moov", max(idx, 4))
             if i < 4:
                 return (0, 0, None)
             size = int.from_bytes(tail[i - 4:i], "big")
@@ -303,6 +304,8 @@ def _walk_ebml(buf, pos, end, st, depth=0):
         size, ln2 = r
         pos += ln2
         elem_end = end if size < 0 else min(pos + size, end)
+        if size == 0:
+            continue
         if size >= 0 and elem_end <= pos:
             return
         if eid in _MASTER_IDS and size != 0:
@@ -348,7 +351,7 @@ def _ebml_leaf(eid, buf, start, end, st, in_video):
             st["scale"] = _ebml_uint(buf[start:end]) or 1000000
     except Exception:
         pass
-    if st.get("video_done") and st.get("dur") is not None:
+    if st.get("video_done") and st.get("dur") is not None and st.get("scale") is not None:
         st["done"] = True
 
 
@@ -378,7 +381,7 @@ def parse_mkv(data):
             pos += ln2
             if eid == _SEGMENT:
                 seg_end = end if size < 0 else min(pos + size, end)
-                st = {"scale": 1000000, "dur": None}
+                st = {"scale": None, "dur": None}
                 _walk_ebml(data, pos, seg_end, st)
                 dw, dh = st.get("dw", 0), st.get("dh", 0)
                 if dw and dh:
@@ -532,7 +535,7 @@ def probe_bytes(head, tail=None, file_name=""):
 
 
 async def fetch_file_range(client, file_ref, file_size, offset_mb, chunks_mb,
-                           timeout=FETCH_TIMEOUT):
+                           timeout=FETCH_TIMEOUT, *, diagnostics=None):
     if not client or not file_ref or chunks_mb <= 0:
         return b""
     try:
@@ -543,6 +546,8 @@ async def fetch_file_range(client, file_ref, file_size, offset_mb, chunks_mb,
     try:
         fid = FileId.decode(file_ref)
     except Exception:
+        if diagnostics is not None:
+            diagnostics["reason"] = "The Telegram media reference is invalid."
         return b""
     out = bytearray()
     cap = chunks_mb * 1024 * 1024
@@ -562,6 +567,9 @@ async def fetch_file_range(client, file_ref, file_size, offset_mb, chunks_mb,
     except FloodWait:
         raise
     except Exception as e:
+        if diagnostics is not None:
+            part = "end" if offset_mb else "start"
+            diagnostics["reason"] = f"Could not read the {part} of the video ({type(e).__name__})."
         logger.debug(f"[PROBE] range fetch fail (offset={offset_mb}MB): {str(e)[:80]}")
     return bytes(out)
 
@@ -618,21 +626,26 @@ def ffprobe_head(head):
 
 
 async def probe_telegram_file(client, file_ref, file_size=0, file_name="",
-                              head_mb=HEAD_MB, tail_mb=TAIL_MB):
+                              head_mb=HEAD_MB, tail_mb=TAIL_MB, *, diagnostics=None, samples=None):
     if not client or not file_ref:
         return {}
     try:
         from pyrogram.errors import FloodWait
     except Exception:
         FloodWait = ()
+    opts = {"diagnostics": diagnostics} if diagnostics is not None else {}
     try:
-        head = await fetch_file_range(client, file_ref, file_size, 0, head_mb)
+        head = await fetch_file_range(client, file_ref, file_size, 0, head_mb, **opts)
     except FloodWait:
         raise
     except Exception:
         return {}
     if not head:
+        if diagnostics is not None:
+            diagnostics.setdefault("reason", "Telegram returned no video data.")
         return {}
+    if samples is not None:
+        samples[0] = head
     out = probe_bytes(head, None, file_name)
     if out.get("w") and out.get("h"):
         return out
@@ -648,12 +661,14 @@ async def probe_telegram_file(client, file_ref, file_size=0, file_name="",
             tail_off = max(0, total_mb - tail_mb)
             try:
                 tail = await fetch_file_range(
-                    client, file_ref, file_size, tail_off, tail_mb)
+                    client, file_ref, file_size, tail_off, tail_mb, **opts)
             except FloodWait:
                 raise
             except Exception:
                 tail = None
             if tail:
+                if samples is not None:
+                    samples[tail_off] = tail
                 out2 = probe_bytes(head, tail, file_name)
                 if out2.get("w") and out2.get("h"):
                     return out2
@@ -676,3 +691,37 @@ async def probe_telegram_file(client, file_ref, file_size=0, file_name="",
     if fb.get("duration") and not out.get("duration"):
         out["duration"] = fb["duration"]
     return out
+
+
+def _decode_thumbnail(samples):
+    """Keep the original MP4 offsets without downloading the intervening video."""
+    with tempfile.NamedTemporaryFile() as video:
+        for offset_mb, data in samples.items():
+            video.seek(offset_mb * 1024 * 1024)
+            video.write(data)
+        video.flush()
+        proc = subprocess.run(
+            ["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file",
+             "-format_whitelist", "mov,matroska,webm,avi,mpegts,mpeg,flv,asf",
+             "-threads", "1", "-max_pixels", "33177600", "-i", video.name,
+             "-map", "0:V:0", "-frames:v", "1", "-vf", "scale=640:640:force_original_aspect_ratio=decrease",
+             "-threads", "1", "-q:v", "4", "-f", "image2pipe", "-c:v", "mjpeg", "pipe:1"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=FFPROBE_TIMEOUT,
+        )
+    if proc.returncode == 0 and proc.stdout.startswith(b"\xff\xd8") and proc.stdout.endswith(b"\xff\xd9"):
+        return proc.stdout
+    return None
+
+
+async def video_thumbnail(client, file_ref, file_size, samples):
+    """Reuse the resolution probe's bounded samples, even for end-indexed MP4s."""
+    size = int(file_size or 0)
+    if not samples:
+        samples[0] = await fetch_file_range(client, file_ref, size, 0, HEAD_MB)
+    head = samples.get(0)
+    if not head:
+        return None
+    if len(samples) == 1 and head[4:8] == b"ftyp" and b"moov" not in head and size > len(head):
+        offset = max(HEAD_MB, (size + 1048575) // 1048576 - TAIL_MB)
+        samples[offset] = await fetch_file_range(client, file_ref, size, offset, TAIL_MB)
+    return await asyncio.to_thread(_decode_thumbnail, samples)

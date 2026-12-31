@@ -10,6 +10,7 @@ const assert=require('node:assert/strict');
  await page.goto(base+'/dashboard');await page.locator('.grp-card').first().waitFor();
  assert.equal((await page.locator('#cddColLabel').innerText()).trim(),'All');
  await page.locator('#cddColBtn').click();assert.equal((await page.locator('#cddColMenu [data-val=all]').innerText()).trim(),'All');
+ await checkGrid('#results',1,4);
  await page.locator('#cddModeBtn').click();
  let modeCalls=0;
  page.on('request',r=>{if(/\/api\/(directory\/|actor\/)?search[?]/.test(r.url()))modeCalls++;});
@@ -17,10 +18,28 @@ const assert=require('node:assert/strict');
  await page.waitForTimeout(200);
  assert.equal(modeCalls,0);
  assert.equal(await page.evaluate(()=>localStorage.getItem('ff_view_mode')),'poster');
+ async function checkGrid(selector,mobile,desktop){
+   for(const width of [320,390,640,768,1024,1440]){
+     await page.setViewportSize({width,height:800});
+     const bar=await page.locator('.discovery .search-wrap').boundingBox();
+     assert.equal(bar.height,48,selector+' search height at '+width);
+     const state=await page.locator(selector).evaluate(grid=>({
+       columns:getComputedStyle(grid).gridTemplateColumns.split(' ').length,
+       overflow:document.documentElement.scrollWidth>innerWidth,
+       gutter:grid.getBoundingClientRect().left,
+     }));
+     assert.equal(state.columns,width<768?mobile:desktop,selector+' at '+width);
+     assert.equal(state.overflow,false,selector+' overflow at '+width);
+     assert.ok(Math.abs(bar.x-state.gutter)<1,selector+' alignment at '+width);
+     assert.ok(state.gutter<=16,selector+' gutter at '+width);
+   }
+ }
+ await checkGrid('#results',1,4);
  await page.goto(base+'/posts');await page.locator('#post_grid_container .act-card').waitFor();
  assert.equal((await page.locator('#post_cat_lbl').innerText()).trim(),'All');
  assert.equal((await page.locator('#post_view_lbl').innerText()).trim(),'🖼️ Poster');
  assert.equal(await page.locator('#post_grid_container.grid-text-mode').count(),0);
+ await checkGrid('#post_grid_container',1,4);
  await page.locator('#post_cat_lbl').click();
  await Promise.all([page.waitForResponse(r=>r.url().includes('/api/posts/search?')),page.locator('#post_cat_menu .cdd-item').filter({hasText:'Movies'}).click()]);
  await page.locator('#post_cat_lbl').click();
@@ -29,7 +48,7 @@ const assert=require('node:assert/strict');
  const beforeMode=postSearches;
  await page.locator('#post_view_lbl').click();await page.locator('#post_view_menu .cdd-item').filter({hasText:'Text'}).click();
  assert.equal(await page.evaluate(()=>localStorage.getItem('ff_view_mode')),'text');
- assert.equal(await page.locator('#post_grid_container').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length),1);
+ await checkGrid('#post_grid_container',1,4);
  for(const mode of ['poster','text']){
    await page.evaluate(value=>{
      localStorage.setItem('ff_view_mode',value);
@@ -46,6 +65,7 @@ const assert=require('node:assert/strict');
    await page.locator('#dir_mode_lbl').click();
    await page.locator('#dir_mode_menu [data-val='+mode+']').click();
    await page.locator(mode==='text'?'.act-text-card':'.act-card').first().waitFor();
+   await checkGrid('#dir_grid_container',2,5);
  }
  assert.ok(await original.evaluate(el=>el.isConnected),'reuse current actor cards');
  assert.equal(modeCalls,beforeDirectory);

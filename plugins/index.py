@@ -347,6 +347,7 @@ async def auto_index(bot, message):
 
     try:
         chat = await bot.get_chat(chat_id)
+        chat_id = chat.id
     except Exception as e:
         return await message.reply(f'❌ Error: {e}')
 

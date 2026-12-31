@@ -27,7 +27,6 @@ from utils import (
     get_readable_time, get_wish, get_seconds
 )
 from stream_security import sign_params, PUBLIC_LINK_TTL, STREAM_TTL, MAX_ADMIN_TTL
-from web.utils.custom_dl import TGCustomYield
 from web.utils.media_info import prime_media_info
 
 logger = logging.getLogger(__name__)
@@ -215,7 +214,7 @@ async def start(client, message):
         if not await db.get_chat(message.chat.id):
             total = await client.get_chat_members_count(message.chat.id)
             await client.send_message(LOG_CHANNEL, script.NEW_GROUP_TXT.format(
-                message.chat.title, message.chat.id,
+                html.escape(message.chat.title or ''), message.chat.id,
                 f"@{message.chat.username or 'Private'}", total
             ))
             await db.add_chat(message.chat.id, message.chat.title)
@@ -271,7 +270,14 @@ async def start(client, message):
                     f"⚠️ This message will delete in {get_readable_time(PM_FILE_DELETE_TIME)}."
                 )
                 await db.add_to_delete_queue(message.chat.id, del_msg.id, PM_FILE_DELETE_TIME)
-                temp.PM_FILES[msg.id] = {'file_msg': msg.id, 'note_msg': del_msg.id}
+                pair = {'file_msg': msg.id, 'note_msg': del_msg.id}
+                temp.PM_FILES[msg.id] = pair
+
+                def expire_pair(mid=msg.id):
+                    if temp.PM_FILES.get(mid) is pair:
+                        temp.PM_FILES.pop(mid, None)
+
+                asyncio.get_running_loop().call_later(PM_FILE_DELETE_TIME, expire_pair)
             return
         except Exception as e:
             logger.error(f"Start File Extraction Error: {e}")
@@ -573,7 +579,7 @@ async def stats(_, message):
         await msg.edit(stats_text, reply_markup=ui_keyboard(buttons))
 
     except Exception as ex:
-        await msg.edit(f"❌ **System Error during Stats generation:**\n\n<code>{ex}</code>\n\n_Please check your script.py placeholders._")
+        await msg.edit(f"❌ **System Error during Stats generation:**\n\n<code>{html.escape(str(ex))}</code>\n\n_Please check your script.py placeholders._")
 
 
 # Confirmations are intentionally process-local: a restart invalidates them safely.
@@ -746,9 +752,7 @@ async def link_generator(client, message):
     msg = await message.reply("⏳ Creating public link…")
     try:
         copied = await message.reply_to_message.copy(BIN_CHANNEL)
-        primed = prime_media_info(copied)
-        if primed:
-            TGCustomYield.warm_media_session(primed.file_id_obj)
+        prime_media_info(copied, warm=True)
         q = sign_params(copied.id, ttl, public=True)
         valid_txt = "No expiry" if ttl is None else get_readable_time(ttl)
         btn = [
@@ -758,15 +762,17 @@ async def link_generator(client, message):
             ],
             [ui_button("❌ CLOSE ❌", callback_data=f"close_{message.from_user.id}")]
         ]
-        coros = [
-            msg.edit_text(
-                f"<b>Public link</b> · Anyone with this link can watch or download this file.\n⏳ <b>Valid for:</b> <code>{valid_txt}</code>",
-                reply_markup=ui_keyboard(btn)
-            )
-        ]
         if ttl is not None:
-            coros.append(db.add_to_delete_queue(BIN_CHANNEL, copied.id, ttl))
-        await asyncio.gather(*coros)
+            try:
+                await db.add_to_delete_queue(BIN_CHANNEL, copied.id, ttl)
+            except Exception:
+                logger.exception("Could not schedule link expiry, removing unpublished copy")
+                await copied.delete()
+                raise
+        await msg.edit_text(
+            f"<b>Public link</b> · Anyone with this link can watch or download this file.\n⏳ <b>Valid for:</b> <code>{valid_txt}</code>",
+            reply_markup=ui_keyboard(btn)
+        )
     except Exception as e:
         logger.warning("Public link creation failed: %s", type(e).__name__)
         await msg.edit_text("Could not create the public link. Please try again.")
@@ -875,9 +881,7 @@ async def stream_cb(client, query):
         target_media = file.get('file_ref') if file.get('file_ref') else file_id
 
         msg = await client.send_cached_media(BIN_CHANNEL, target_media)
-        primed = prime_media_info(msg)
-        if primed:
-            TGCustomYield.warm_media_session(primed.file_id_obj)
+        prime_media_info(msg, warm=True)
         q = sign_params(msg.id, STREAM_TTL)
         btn = [
             [

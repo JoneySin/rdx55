@@ -42,12 +42,17 @@ if os.environ.get('RESOLUTION_FAILED_FIXTURE') == '1':
     from unittest.mock import AsyncMock
 
     async def fixture_send_cached_media(**_kwargs):
-        return SimpleNamespace(id=123, video=SimpleNamespace(thumbs=[]), document=None)
+        return SimpleNamespace(id=123, media=SimpleNamespace(value="video"),
+                               video=SimpleNamespace(thumbs=[]), document=None)
 
     search_api.db.add_to_delete_queue = AsyncMock()
     search_api._schedule_thumb_backfill = AsyncMock()
-    search_api.temp.BOT = SimpleNamespace(send_photo=fixture_send_photo,
+    search_api.temp.BOT = SimpleNamespace(send_photo=fixture_send_photo, delete_messages=AsyncMock(),
                                          send_cached_media=fixture_send_cached_media)
+    search_api.temp.BOT_READY = True
+    from plugins.temp import repair_library_TEMP as repair_worker
+    repair_worker.video_thumbnail = AsyncMock(return_value=b"video-frame")
+    repair_worker.probe_telegram_file = AsyncMock(return_value={"w": 1280, "h": 720})
 
 if os.environ.get('ACTIVE_PLAY_FIXTURE') == '1':
     async def fixture_tunnel(_ref, _mode, **_kwargs):
@@ -88,6 +93,13 @@ async def seed(_app):
             doc = {'_id': fid, 'file_name': 'Failed <film> %02d' % index,
                    'caption': 'Tag & quote "yes"', 'file_ref': 'ref', 'file_type': 'video',
                    db.RESOLUTION_FAILURE_FIELD: True}
+            if index == 1:
+                doc.pop(db.RESOLUTION_FAILURE_FIELD)
+                doc[db.RETRY_FIELD] = 'failed-run'
+                doc[db.ERROR_FIELD] = {'stage': 'Thumbnail upload', 'at': 1760000000,
+                                      'reason': 'Upload stopped <img src=x> (TimeoutError).'}
+            elif index == 0:
+                doc[db.RETRY_FIELD] = 'legacy-run'
             await cols['primary'].insert_one(doc)
             await cols['master'].insert_one({**doc, 'sources': ['primary']})
         return
