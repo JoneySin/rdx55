@@ -57,7 +57,7 @@ _CSS = """<style>
 .rb-btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
 .rb-btn.primary:hover{background:var(--accent-hover);border-color:var(--accent-hover);color:#fff}
 .rb-status{min-height:20px;font-size:12px;line-height:1.5;color:var(--muted);margin:4px 2px 12px}
-.rb-status.error{color:#e75a64}
+.rb-status.error{color:var(--brand-label)}
 .rb-bulk{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 12px}.rb-bulk[hidden]{display:none}.rb-bulk span{font-size:12px;color:var(--muted)}.rb-select{display:flex;align-items:center;gap:5px;font-size:12px;font-weight:700;color:var(--text);padding:5px}.rb-select input{accent-color:var(--accent);width:18px;height:18px}.rb-bulk button:disabled{opacity:.5;cursor:not-allowed}
 .rb-grid{display:grid;grid-template-columns:1fr;gap:10px}
 @media(min-width:720px){.rb-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -81,25 +81,24 @@ _CSS = """<style>
 .rb-more:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .rb-meta{display:flex;flex-wrap:wrap;gap:5px;align-items:center;font-size:10px;font-weight:700;color:var(--muted)}
 .rb-chip{background:var(--bg3);border:1px solid var(--border);border-radius:5px;padding:2px 6px;white-space:nowrap}
-.rb-chip.primary{color:#4ade80;border-color:rgba(34,197,94,.5)}
-.rb-chip.cloud{color:#93c5fd;border-color:rgba(96,165,250,.5)}
-.rb-chip.archive{color:#fdba74;border-color:rgba(251,146,60,.5)}
+.rb-chip.primary{color:var(--source-primary);border-color:rgba(34,197,94,.5)}
+.rb-chip.cloud{color:var(--source-cloud);border-color:rgba(96,165,250,.5)}
+.rb-chip.archive{color:var(--source-archive);border-color:rgba(251,146,60,.5)}
 .rb-date{font-size:10px;color:var(--muted);line-height:1.4}
 .rb-actions{display:none;position:absolute;top:8px;right:8px;z-index:45;min-width:172px;flex-direction:column;gap:5px;padding:6px;background:var(--bg2);border:1px solid var(--accent);border-radius:10px;box-shadow:0 12px 30px rgba(0,0,0,.32)}
 .rb-card.rb-active .rb-actions{display:flex}
 .rb-actions .rb-btn{width:100%;padding:9px 11px;font-size:11px;text-align:left}
-.rb-btn.restore{color:#22c55e;border-color:rgba(34,197,94,.45);background:rgba(34,197,94,.08)}
-.rb-btn.restore:hover{background:rgba(34,197,94,.16);border-color:#22c55e;color:#22c55e}
-.rb-btn.purge{color:#ff8b93;border-color:rgba(var(--accent-rgb),.45);background:rgba(var(--accent-rgb),.08)}
-.rb-btn.purge:hover{background:rgba(var(--accent-rgb),.18);border-color:var(--accent);color:#fff}
+.rb-btn.restore{color:var(--source-primary);border-color:rgba(34,197,94,.45);background:rgba(34,197,94,.08)}
+.rb-btn.restore:hover{background:rgba(34,197,94,.16);border-color:var(--source-primary);color:var(--source-primary)}
+.rb-btn.purge{color:var(--brand-label);border-color:rgba(var(--accent-rgb),.45);background:rgba(var(--accent-rgb),.08)}
+.rb-btn.purge:hover{background:var(--accent-hover);border-color:var(--accent);color:#fff}
 #rbRetry[hidden],.rb-conflict[hidden]{display:none}
 .rb-conflict{position:fixed;inset:0;z-index:12000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.7)}
 .rb-conflict-card{width:min(460px,100%);max-height:90dvh;overflow:auto;background:var(--bg2);color:var(--text);border:1px solid var(--border);border-radius:14px;padding:20px;box-shadow:0 20px 60px #0008}
 .rb-conflict-card h2{font-size:19px;line-height:1.3;margin:0 0 10px}.rb-conflict-card p{font-size:13px;color:var(--muted);line-height:1.5;margin:0 0 10px;overflow-wrap:anywhere}.rb-conflict-card strong{color:var(--text)}
-.rb-conflict-actions{display:flex;flex-direction:column;gap:8px;margin-top:16px}.rb-conflict-actions button{width:100%;text-align:center}.rb-conflict-actions button:disabled{opacity:.5;cursor:wait}.rb-conflict-error{color:#e75a64!important}.rb-conflict-error:empty{display:none}
+.rb-conflict-actions{display:flex;flex-direction:column;gap:8px;margin-top:16px}.rb-conflict-actions button{width:100%;text-align:center}.rb-conflict-actions button:disabled{opacity:.5;cursor:wait}.rb-conflict-error{color:var(--brand-label)!important}.rb-conflict-error:empty{display:none}
 .rb-issue{padding:9px 11px;background:var(--bg3);border-radius:8px;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
-.rb-issue strong{display:block;color:#ffbf70;font-weight:750}
-.light .rb-issue strong{color:#994506}
+.rb-issue strong{display:block;color:var(--source-archive);font-weight:750}
 .rb-issue small{display:block;font-size:11px;color:var(--muted);margin-top:3px}
 .rb-fixes{display:flex;gap:7px;flex-wrap:wrap;margin-top:auto;padding-top:4px}
 .rb-fixes .rb-btn{flex:1 1 auto}
@@ -127,8 +126,7 @@ _CSS = """<style>
 @media(max-width:560px){.rb-page{padding:25px 16px 55px}.rb-head{align-items:flex-start;flex-direction:column}.rb-headside{justify-content:flex-start}.rb-search{font-size:13px}.rb-thumb-wrap{width:78px;height:64px}.rb-actions{left:8px;right:8px;top:auto;bottom:8px;min-width:0;flex-direction:row}.rb-actions .rb-btn{flex:1;min-width:0;width:auto}.rb-grid.mode-text .rb-actions{top:auto}}
 .rb-failed .rb-fixes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin-top:auto;padding-top:9px}
 .rb-failed .rb-btn{min-height:40px;padding:9px 7px}
-.rb-failed .rb-fixes .purge{color:#ff99a5;background:transparent}
-.light .rb-failed .rb-fixes .purge{color:#b41631}
+.rb-failed .rb-fixes .purge{color:var(--brand-label);background:transparent}
 .rb-failed .rb-fixes .purge:hover{background:var(--accent);color:white}
 .rb-failed .rb-issue{margin-top:5px;border-left:3px solid #e39c44}
 .rb-failed .rb-issue small{font-variant-numeric:tabular-nums}
@@ -1090,45 +1088,6 @@ async def api_recycle_select_all(req):
                              headers={'Cache-Control': 'no-store'})
 
 
-@recycle_routes.post('/api/recycle/active-stream')
-async def api_recycle_active_stream(req):
-    role, _ = await get_auth(req)
-    if role != 'admin':
-        return web.json_response({'error': 'Core Admin Authorization Required!'}, status=403, dumps=fast_json)
-    try:
-        data = await req.json()
-    except Exception:
-        return web.json_response({'error': 'Invalid request.'}, status=400, dumps=fast_json)
-    if not isinstance(data, dict):
-        return web.json_response({'error': 'Invalid request.'}, status=400, dumps=fast_json)
-    fid, source = data.get('id'), data.get('collection')
-    if (not isinstance(fid, str) or not fid.strip() or len(fid) > 512
-            or source not in ('master', 'primary', 'cloud', 'archive')):
-        return web.json_response({'error': 'Invalid file or collection.'}, status=400, dumps=fast_json)
-    col = recycle_db.FILE_COLLECTIONS.get(source)
-    if col is None:
-        return web.json_response({'error': 'This collection is unavailable.'}, status=503, dumps=fast_json)
-    try:
-        doc = await col.find_one({'_id': fid}, {'file_ref': 1, 'file_id': 1})
-    except Exception:
-        return web.json_response({'error': 'Could not load the active file.'}, status=503, dumps=fast_json)
-    if doc is None:
-        return web.json_response({'error': 'This active file is no longer in the selected collection.'}, status=404, dumps=fast_json)
-    ref = doc.get('file_ref') or doc.get('file_id') or fid
-    if not isinstance(ref, str) or not ref.strip():
-        return web.json_response({'error': 'This record has no Telegram media reference to play.'}, status=400, dumps=fast_json)
-    try:
-        from web.search_api import _tunnel_stream
-        url = await _tunnel_stream(ref.strip(), 'inline', resolve=False)
-    except Exception as exc:
-        from web.search_api import logger as search_logger
-        search_logger.warning('Active file preview failed for %s: %s', fid, exc)
-        if 'still connecting' in str(exc).lower():
-            return web.json_response({'error': str(exc)}, status=503, dumps=fast_json)
-        return web.json_response({'error': 'Telegram could not open this media. It may have expired.'}, status=502, dumps=fast_json)
-    return web.json_response({'url': url}, dumps=fast_json, headers={'Cache-Control': 'no-store'})
-
-
 async def _admin_payload(req):
     role, _ = await get_auth(req)
     if role != 'admin':
@@ -1143,6 +1102,47 @@ async def _admin_payload(req):
     return data, None
 
 
+async def _preview_stream(ref):
+    from web.search_api import TelegramConnecting, _tunnel_stream, logger as search_logger
+
+    if not isinstance(ref, str) or not ref.strip():
+        return web.json_response({'error': 'This record has no Telegram media reference to play.'},
+                                 status=400, dumps=fast_json)
+    try:
+        # Both previews have already selected the exact record. Looking it up
+        # again in Master could open a different copy and delays playback.
+        url = await _tunnel_stream(ref.strip(), 'inline', resolve=False)
+    except TelegramConnecting as exc:
+        return web.json_response({'error': str(exc)}, status=503, dumps=fast_json,
+                                 headers={'Retry-After': '5'})
+    except Exception as exc:
+        search_logger.warning('Media preview failed (%s)', type(exc).__name__)
+        return web.json_response({'error': 'Telegram could not open this media. It may have expired.'},
+                                 status=502, dumps=fast_json)
+    return web.json_response({'url': url}, dumps=fast_json, headers={'Cache-Control': 'no-store'})
+
+
+@recycle_routes.post('/api/recycle/active-stream')
+async def api_recycle_active_stream(req):
+    data, error = await _admin_payload(req)
+    if error is not None:
+        return error
+    fid, source = data.get('id'), data.get('collection')
+    if (not isinstance(fid, str) or not fid.strip() or len(fid) > 512
+            or source not in ('master', 'primary', 'cloud', 'archive')):
+        return web.json_response({'error': 'Invalid file or collection.'}, status=400, dumps=fast_json)
+    col = recycle_db.FILE_COLLECTIONS.get(source)
+    if col is None:
+        return web.json_response({'error': 'This collection is unavailable.'}, status=503, dumps=fast_json)
+    try:
+        doc = await col.find_one({'_id': fid}, {'file_ref': 1, 'file_id': 1})
+    except Exception:
+        return web.json_response({'error': 'Could not load the active file.'}, status=503, dumps=fast_json)
+    if doc is None:
+        return web.json_response({'error': 'This active file is no longer in the selected collection.'}, status=404, dumps=fast_json)
+    return await _preview_stream(doc.get('file_ref') or doc.get('file_id') or fid)
+
+
 @recycle_routes.post('/api/recycle/stream')
 async def api_recycle_stream(req):
     data, error = await _admin_payload(req)
@@ -1152,21 +1152,7 @@ async def api_recycle_stream(req):
     if not isinstance(original, dict) or not original:
         return web.json_response({'error': 'This item is no longer in the Recycle Bin.'},
                                  status=404, dumps=fast_json)
-    file_ref = str(original.get('file_ref') or '').strip()
-    if not file_ref:
-        return web.json_response({'error': 'This record has no Telegram media reference to play.'},
-                                 status=400, dumps=fast_json)
-    try:
-        from web.search_api import _tunnel_stream
-        url = await _tunnel_stream(file_ref, 'inline')
-    except Exception as e:
-        from web.search_api import logger as search_logger
-        search_logger.warning("Recycle preview failed for %s: %s", data.get('id'), e)
-        if "still connecting" in str(e):
-            return web.json_response({'error': str(e)}, status=503, dumps=fast_json)
-        return web.json_response({'error': 'Telegram could not open this media. It may have expired.'},
-                                 status=502, dumps=fast_json)
-    return web.json_response({'url': url}, dumps=fast_json, headers={'Cache-Control': 'no-store'})
+    return await _preview_stream(original.get('file_ref'))
 
 
 @recycle_routes.post('/api/recycle/restore')

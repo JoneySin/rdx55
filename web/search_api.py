@@ -23,15 +23,23 @@ from aiohttp import web
 from media_queue import background_send
 from pyrogram.errors import FloodWait
 from pymongo import ReturnDocument, UpdateMany
-from pymongo.errors import DuplicateKeyError
+from pymongo.errors import DuplicateKeyError, OperationFailure
 
 from utils import temp, get_size, get_duration_str
 from stream_security import sign_params, STREAM_TTL, verify
 from info import BIN_CHANNEL, ADMINS, is_bot_admin, BOT_TOKEN, MAX_WEB_RESULTS, MAX_THUMB_CACHE, MEDIA_STORAGE_CHANNEL
-from database.ia_filterdb import invalidate_recent, COLLECTIONS, FILE_COLLECTIONS, groups, group_seq, group_search_cursors, get_files_by_ids, find_phrase_files, search_groups, get_groups_by_ids, get_search_results, get_recent_files, db as filter_db, delete_single_file, permanently_delete_source_file, build_media_meta, doc_resolution_text, msg_media, FILE_PROJECTION, FILE_PROJECTION_SCORED, GROUP_PROJECTION, GROUP_LIBRARY_ORDER, _build_regex, _strict_text_query, build_query_filter, build_actor_search_filter, actors, group_tag_gids, group_tag_or_clause, is_group_id_query, invalidate_group_tag_cache, unpack_new_file_id, propagate_file_edit, propagate_file_fields, hide_from_master
-from database.ia_filterdb import reconcile_manual_resolution
+from database.ia_filterdb import (
+    COLLECTIONS, FILE_COLLECTIONS, FILE_PROJECTION, GROUP_PROJECTION, GROUP_LIBRARY_ORDER,
+    actors, db as filter_db, groups, group_seq, group_search_cursors,
+    _build_regex, _strict_text_query, build_actor_search_filter, build_query_filter,
+    build_media_meta, delete_single_file, doc_resolution_text, find_phrase_files,
+    get_files_by_ids, get_groups_by_ids, get_recent_files, get_search_results, group_tag_gids,
+    hide_from_master, invalidate_group_tag_cache, invalidate_recent, is_group_id_query,
+    msg_media, ordered_search_page, permanently_delete_source_file, propagate_file_edit,
+    propagate_file_fields, reconcile_manual_resolution, search_groups, unpack_new_file_id,
+)
 from web.utils.media_info import get_media_info, prime_media_info
-from web.utils.shared_work import shared_read, shared_task
+from shared_work import shared_read, shared_task
 from media_probe import probe_telegram_file, should_probe_media
 from database.users_chats_db import db
 from database import ia_filterdb as library_db
@@ -950,7 +958,7 @@ def group_results(results, manual=None, blocked=None):
 
 async def _fetch_page(q, col, off, lim):
     if not q:
-        return await get_recent_files(lim, offset=off, collection_type=col)
+        return await get_recent_files(lim, offset=off, collection_type=col, cache_first=True)
     docs, nxt, _, _ = await get_search_results(q, lim, offset=off, collection_type=col, bypass_count=True)
     return docs, nxt
 
@@ -960,7 +968,7 @@ _file_reads = {}
 
 async def _shared_file_page(q, col, off, lim):
     # Auth, presentation and user-specific prefetch state stay with the caller.
-    key = (_SEARCH_CACHE_EPOCH, library_db._recent_generation, q, col, off, lim)
+    key = (_SEARCH_CACHE_EPOCH, library_db._recent_generation, q.lower(), col, off, lim)
     return await shared_read(_file_reads, key, _fetch_page, q, col, off, lim)
 
 
@@ -1177,13 +1185,14 @@ async def _auto_persist(cards, scan=False):
     return resolved, blocked, fresh, stats
 
 
-_SIB_CACHE = {}
+_SIB_CACHE = LRU(256)
 _SIB_TTL = 300
 
 
 async def _siblings(key):
     now = time.time()
-    cached = _SIB_CACHE.get(key)
+    cache_key = (library_db._recent_generation, key)
+    cached = _SIB_CACHE.get(cache_key)
     if cached and cached[0] > now:
         return cached[1]
     epoch = _SEARCH_CACHE_EPOCH
@@ -1195,9 +1204,7 @@ async def _siblings(key):
     docs = [doc for doc in docs if quality_title_key(doc.get("file_name")) == key
             or (episode_identity(doc.get("file_name")) and series_key(doc.get("file_name")) == key)]
     if epoch == _SEARCH_CACHE_EPOCH:
-        if len(_SIB_CACHE) > 800:
-            _SIB_CACHE.clear()
-        _SIB_CACHE[key] = (now + _SIB_TTL, docs)
+        _SIB_CACHE[cache_key] = (now + _SIB_TTL, docs)
     return docs
 
 
@@ -1329,7 +1336,7 @@ async def _refresh_group_rows(rows, blocked, ids):
         return rows, set()
 
 
-async def _finalize(results_list, want_group, gf="all", mode=DEFAULT_MEDIA_MODE, siblings=True):
+async def _finalize(results_list, want_group, mode=DEFAULT_MEDIA_MODE, siblings=True):
     if not want_group:
         return await _annotate_raw_groups(results_list)
     anchors = {row.get("file_id") for row in results_list if row.get("file_id")}
@@ -1357,23 +1364,16 @@ async def _finalize(results_list, want_group, gf="all", mode=DEFAULT_MEDIA_MODE,
                             if row.get("file_id") in fresh else row for row in results_list]
         results_list = await _expand_groups(results_list, manual, mode, siblings=False, blocked=blocked)
         out = group_results(results_list, manual, blocked)
-    out = [row for row in out if (any(v.get("file_id") in anchors for v in row.get("variants", []))
-                                  if row.get("group") else row.get("file_id") in anchors)]
-    if gf == "group":
-        out = [row for row in out if row.get("group")]
-    elif gf in ("quality", "series"):
-        out = [row for row in out if row.get("group") and row.get("group_type") == gf]
-    elif gf == "single":
-        out = [row for row in out if not row.get("group")]
-    return out
+    return [row for row in out if (any(v.get("file_id") in anchors for v in row.get("variants", []))
+                                   if row.get("group") else row.get("file_id") in anchors)]
 
 
-_GH_CACHE = {}
+_GH_CACHE = LRU(64)
 _GH_TTL = 60
 
 
 async def _group_hits(q):
-    key = q.lower()
+    key = (library_db._recent_generation, q.lower())
     c = _GH_CACHE.get(key)
     now = time.time()
     if c and c[0] > now:
@@ -1390,15 +1390,14 @@ async def _group_hits(q):
         gids = []
         for d in docs:
             gid = d.get("group_id")
-            if gid and gid not in have and gid not in gids:
+            if gid and gid not in have:
+                have.add(gid)
                 gids.append(gid)
         if gids:
             gs += await get_groups_by_ids(gids)
     except Exception as e:
         logger.warning(f"group hits via member files failed: {e}")
     if epoch == _SEARCH_CACHE_EPOCH:
-        if len(_GH_CACHE) > 300:
-            _GH_CACHE.clear()
         _GH_CACHE[key] = (now + _GH_TTL, gs)
     return gs
 
@@ -1556,9 +1555,6 @@ async def _cursor_search_page(context, col, offset, lim, mode, gf, initial_group
     cards = []
     positions = {}
 
-    def remember(token):
-        seen.add(token)
-
     def save_seen():
         state["seen"] = sorted(seen)
 
@@ -1584,7 +1580,7 @@ async def _cursor_search_page(context, col, offset, lim, mode, gf, initial_group
             if token not in seen and eligible(card):
                 positions[token] = len(cards)
                 cards.append(card)
-                remember(token)
+                seen.add(token)
     if state["gp"] < len(state["groups"]):
         save_seen()
         return cards, await _encode_group_cursor(state)
@@ -1599,7 +1595,7 @@ async def _cursor_search_page(context, col, offset, lim, mode, gf, initial_group
         by_id = {}
         for index, doc in enumerate(docs):
             by_id.setdefault(doc.get("_id"), index)
-        results = await _finalize(_build_results_list(docs, mode), True, "all", mode, siblings=True)
+        results = await _finalize(_build_results_list(docs, mode), True, mode)
         for card in results:
             ids = [variant.get("file_id") for variant in card.get("variants", [])] if card.get("group") else [card.get("file_id")]
             anchor = min((by_id[fid] for fid in ids if fid in by_id), default=None)
@@ -1616,7 +1612,7 @@ async def _cursor_search_page(context, col, offset, lim, mode, gf, initial_group
                 return cards, await _encode_group_cursor(state)
             positions[token] = len(cards)
             cards.append(card)
-            remember(token)
+            seen.add(token)
         state["fp"] = pos + len(docs)
         more = bool(nxt)
         if not more:
@@ -1634,121 +1630,53 @@ async def _grouped_cursor_page(q, col, offset, lim, mode, gf):
         return await _group_hits(q) if q and col in ("all", "master") else []
 
     async def raw_fetch(pos, count):
-        return await _fetch_page(q, col, pos, count)
+        return await _shared_file_page(q, col, pos, count)
 
     return await _cursor_search_page(context, col, offset, lim, mode, gf, initial_groups, raw_fetch)
 
 
-async def actor_ordered_file_page(reg_flt, col, offset, limit):
-    return await _ordered_file_page("", col, offset, limit, actor_filter=reg_flt)
+def _group_filter(value, enabled):
+    if not enabled:
+        return "all"
+    if value == "ungroup":
+        return "single"
+    return value if value in ("single", "group", "quality", "series") else "all"
 
 
 async def actor_search_page(actor_id, search_query, final_tags, col, offset, limit, mode, gf, want_group=True):
     col = col if col in ('all', 'primary', 'cloud', 'archive') else 'all'
-    gf = {'ungroup': 'single', 'single': 'single', 'group': 'group',
-          'quality': 'quality', 'series': 'series'}.get(gf, 'all') if want_group else 'all'
+    gf = _group_filter(gf, want_group)
     regex, reg_flt, all_terms = build_actor_search_filter(search_query, final_tags)
     if not reg_flt:
         return [], ''
 
+    async def raw_fetch(pos, count):
+        return await _ordered_file_page("", col, pos, count, actor_filter=reg_flt)
+
     if not want_group or gf == 'single':
-        file_offset = max(0, int(offset))
-        docs, nxt = await actor_ordered_file_page(reg_flt, col, file_offset, limit)
-        return await _annotate_raw_groups(_build_results_list(docs, mode)), nxt
+        docs, nxt = await raw_fetch(max(0, int(offset)), limit)
+        return await _finalize(_build_results_list(docs, mode), False), nxt
 
     context = _cursor_context(f"actor:{actor_id}:{'|'.join(t.lower() for t in all_terms)}", col, gf)
 
     async def initial_groups():
-        try:
-            return await groups.find(
-                {'$or': [{'name': regex}, {'files.name': regex},
-                         {'caption': regex}, {'actors': regex}]},
-                GROUP_PROJECTION,
-            ).sort(GROUP_LIBRARY_ORDER).limit(600).to_list(length=600)
-        except Exception as exc:
-            logger.warning(f"actor group lookup failed: {exc}")
-            return []
-
-    async def raw_fetch(pos, count):
-        return await actor_ordered_file_page(reg_flt, col, pos, count)
+        return await groups.find(
+            library_db.group_match_filter(regex), GROUP_PROJECTION,
+        ).sort(GROUP_LIBRARY_ORDER).limit(600).to_list(length=600)
 
     return await _cursor_search_page(context, col, offset, limit, mode, gf, initial_groups, raw_fetch)
 
 
-async def _read_file_page(collection, query, fields, order, skip, take):
-    return await collection.find(query, fields).sort(order).skip(skip).limit(take).to_list(length=take)
-
-
 async def _ordered_file_page(q, col, offset, limit, plans=None, *, actor_filter=None):
+    names = (col,)
     if col == 'all':
-        sources = ('master',) if FILE_COLLECTIONS.get('master') is not None else ('primary', 'cloud', 'archive')
-    else:
-        sources = (col,)
+        names = ('master',) if FILE_COLLECTIONS.get('master') is not None else ('primary', 'cloud', 'archive')
+    sources = {name: FILE_COLLECTIONS[name] for name in names if FILE_COLLECTIONS.get(name) is not None}
     if not q and actor_filter is None:
-        ordered = {name: FILE_COLLECTIONS[name] for name in sources if FILE_COLLECTIONS.get(name) is not None}
-        return await get_recent_files(limit, offset, col, cache_first=True, ordered_sources=ordered)
-    result, skip = [], offset
-    target = limit + 1
+        return await get_recent_files(limit, offset, col, cache_first=True, ordered_sources=sources)
     regex = _build_regex(q) if q else None
-    plans = {} if plans is None else plans
-    for source in sources:
-        collection = FILE_COLLECTIONS.get(source)
-        if collection is None or len(result) >= target:
-            continue
-        if actor_filter is not None:
-            plans[source] = actor_filter, False
-        if source not in plans:
-            if '_tag' not in plans:
-                plans['_tag'] = await group_tag_or_clause(q, regex) if q else None
-                plans['_idq'] = bool(q and is_group_id_query(q))
-            query, text_search = build_query_filter(q, regex) if q else ({}, False)
-            if query is not None and text_search and plans['_tag'] and not plans['_idq']:
-                try:
-                    has_text = bool(await collection.find(query, {'_id': 1}).limit(1).to_list(length=1))
-                except Exception as exc:
-                    logger.warning(f'{source} text search unavailable, using filename search: {exc}')
-                    has_text = False
-                if not has_text:
-                    query, text_search = build_query_filter('', regex)
-            tag_clause = plans['_tag']
-            if plans['_idq']:
-                query, text_search = (tag_clause if tag_clause else {'group_id': {'$in': []}}), False
-            elif tag_clause and query is not None:
-                query, text_search = {'$or': [query, tag_clause]}, False
-            plans[source] = query, text_search
-        query, text_search = plans[source]
-        if query is None:
-            continue
-        take = target - len(result)
-        projection = FILE_PROJECTION_SCORED if text_search else FILE_PROJECTION
-        order = [('score', {'$meta': 'textScore'}), ('_id', -1)] if text_search else [('_id', -1)]
-        try:
-            docs = await _read_file_page(collection, query, projection, order, skip, take)
-        except Exception as exc:
-            if not text_search:
-                raise
-            logger.warning("%s text search unavailable: %s", source, exc)
-            docs = None
-        # Only probe when an empty later page could also mean the end of text results.
-        fallback = docs is None or (text_search and not docs and not skip)
-        if text_search and skip and docs == []:
-            fallback = not await collection.find(query, {'_id': 1}).limit(1).to_list(length=1)
-        if fallback:
-            query, text_search = build_query_filter('', regex)
-            plans[source] = query, text_search
-            if query is None:
-                continue
-            docs = await _read_file_page(collection, query, FILE_PROJECTION, [('_id', -1)], skip, take)
-        if docs:
-            for doc in docs:
-                if actor_filter is not None:
-                    doc['file_id'] = doc['_id']
-                doc['source_col'] = source
-            result.extend(docs)
-            skip = 0
-        elif skip and len(sources) > 1:
-            skip = max(0, skip - await collection.count_documents(query))
-    return result[:limit], (offset + limit if len(result) > limit else '')
+    base = (actor_filter, False) if actor_filter is not None else build_query_filter(q, regex)
+    return await ordered_search_page(tuple(sources.values()), q, regex, offset, limit, plans=plans, base=base)
 
 
 async def _group_records_query(q, first=None, limit=0):
@@ -1768,17 +1696,12 @@ async def _group_records_query(q, first=None, limit=0):
         tag_ids = await group_tag_gids(q, regex)
         clauses = []
         if regex:
-            clauses.append({'$or': [{'name': regex}, {'files.name': regex},
-                                    {'caption': regex}, {'actors': regex}]})
+            clauses.append(library_db.group_match_filter(regex))
         if tag_ids:
             clauses.append({'_id': {'$in': tag_ids}})
         if clauses:
             union = clauses[0] if len(clauses) == 1 else {'$or': clauses}
-            try:
-                hit = await matches((union, projection, sorting))
-            except Exception:
-                hit = True
-            if hit:
+            if await matches((union, projection, sorting)):
                 return union, projection, sorting
         strict = _strict_text_query(q)
         text_query = {'$text': {'$search': strict}} if strict else None
@@ -1788,8 +1711,9 @@ async def _group_records_query(q, first=None, limit=0):
                         [('score', {'$meta': 'textScore'}), ('_id', -1)])
                 if await matches(plan):
                     return plan
-            except Exception as exc:
-                logger.warning(f'group text search unavailable: {exc}')
+            except (OperationFailure, NotImplementedError) as exc:
+                if not library_db.text_index_unavailable(exc):
+                    raise
         return None, projection, sorting
     return query, projection, sorting
 
@@ -1885,16 +1809,16 @@ async def _collection_results_page(q, col, offset, limit, mode, groups_only):
             return cards, await _encode_group_cursor(state)
         if groups_only:
             return cards, ''
-    if len(cards) >= limit:
-        return cards, await _encode_group_cursor(state)
-    # When this response already contains every matching group, membership is known.
+    # Even if the last group filled the page, only offer Next if there is
+    # a standalone result. Grow batches when many files are already grouped.
     members = {v["file_id"] for card in cards for v in card["variants"]} if complete_groups else None
+    take = max(1, limit)
     for _ in range(12):
         if initial_files is not None:
             docs, nxt = initial_files
             initial_files = None
         else:
-            docs, nxt = await _ordered_file_page(q, col, state['fp'], max(limit, 1), file_plans)
+            docs, nxt = await _ordered_file_page(q, col, state['fp'], take, file_plans)
         if not docs:
             return cards, ''
         grouped_ids = members if members is not None else await _saved_member_ids(
@@ -1911,6 +1835,7 @@ async def _collection_results_page(q, col, offset, limit, mode, groups_only):
         state['fp'] += len(docs)
         if not nxt:
             return cards, ''
+        take = min(take * 2, max(limit, 96))
     return cards, await _encode_group_cursor(state)
 
 
@@ -1921,23 +1846,44 @@ _master_pending = {}
 
 async def _catalog_page(q, col, off, limit, mode, groups_only):
     args = (q, col, off, limit, mode, groups_only)
-    if off != "0" or FILE_COLLECTIONS.get("master") is None:
-        return await _collection_results_page(*args)
+    cacheable = bool(q) and off == "0" and FILE_COLLECTIONS.get("master") is not None
     # Cache only shared catalog data, never the user's role or the HTTP response.
-    key = (_SEARCH_CACHE_EPOCH, library_db._recent_generation, id(groups), *args)
-    cached = _master_pages.get(key)
+    key = (_SEARCH_CACHE_EPOCH, library_db._recent_generation, id(groups), q.lower(), *args[1:])
+    cached = _master_pages.get(key) if cacheable else None
     if cached and cached[0] > time.monotonic():
         return cached[1]
 
     async def build():
         page = await _collection_results_page(*args)
         # The home feed only shares in-flight work. Recent data has its own cache.
-        if (q and key[:2] == (_SEARCH_CACHE_EPOCH, library_db._recent_generation)
+        if (cacheable and key[:2] == (_SEARCH_CACHE_EPOCH, library_db._recent_generation)
                 and sum(len(c.get("variants", ())) for c in page[0]) <= 300):
             _master_pages[key] = (time.monotonic() + _MASTER_SEARCH_TTL, page)
         return page
 
     return await shared_read(_master_pending, key, build)
+
+
+def _card_fields(row):
+    # Do not mutate cards shared by concurrent searches or cached for legacy clients.
+    if row.get("group"):
+        return dict(row, variants=[_card_fields(item) for item in row["variants"]])
+    card = row.copy()
+    for field in ("stream_id", "watch", "download", "poster"):
+        card.pop(field, None)
+    return card
+
+
+def search_response(req, rows, nxt, role, **metadata):
+    """All built-in clients request only the fields they display."""
+    fields = req.query.get("fields")
+    if fields == "cards":
+        rows = [_card_fields(row) for row in rows]
+    elif fields == "picker" and not any(row.get("group") for row in rows):
+        keys = ("file_id", "name", "size", "source", "res", "duration", "tg_thumb")
+        rows = [{key: row[key] for key in keys} for row in rows]
+    return fast_json_response({"results": rows, "next_offset": nxt,
+                               "is_admin": role == "admin", **metadata})
 
 
 @search_routes.get("/api/search")
@@ -1951,20 +1897,23 @@ async def api_search(req):
     q = req.query.get("q", "").strip()
     off = req.query.get("offset", "0")
     col = req.query.get("col", "all").lower()
-    mode = req.query.get("mode", DEFAULT_MEDIA_MODE).lower()
+    if col not in ("all", "master", "primary", "cloud", "archive"):
+        return web.json_response({"error": "Invalid collection."}, status=400)
+    mode = "none" if req.query.get("mode", DEFAULT_MEDIA_MODE).lower() == "none" else "tg"
     want_group = req.query.get("group", "") == "1" and col in ("all", "master")
-    gf = req.query.get("gf", "all").lower()
-    gf = {"ungroup": "single", "single": "single", "group": "group",
-          "quality": "quality", "series": "series"}.get(gf, "all") if want_group else "all"
+    gf = _group_filter(req.query.get("gf", "all").lower(), want_group)
 
     if want_group and gf == 'single':
         try:
             file_offset = max(0, int(off))
-            docs, nxt = await _ordered_file_page(q, col, file_offset, MAX_WEB_RESULTS)
-            return fast_json_response({'results': _build_results_list(docs, mode),
-                                       'total': file_offset + len(docs) + (1 if nxt else 0),
-                                       'next_offset': nxt, 'is_admin': role == 'admin',
-                                       'is_recent': not bool(q)})
+            key = ("files", _SEARCH_CACHE_EPOCH, library_db._recent_generation,
+                   q.lower(), col, file_offset, MAX_WEB_RESULTS)
+            # UnGroup matches files directly, except explicit group numbers.
+            plans = {} if is_group_id_query(q) else {"_tags": []}
+            docs, nxt = await shared_read(_file_reads, key, _ordered_file_page,
+                                          q, col, file_offset, MAX_WEB_RESULTS, plans)
+            return search_response(req, _build_results_list(docs, mode), nxt, role,
+                                   total=file_offset + len(docs) + bool(nxt), is_recent=not q)
         except ValueError:
             return web.json_response({'error': 'Invalid file offset. Start the search again.'}, status=400, dumps=fast_json)
         except Exception as exc:
@@ -1984,80 +1933,48 @@ async def api_search(req):
         except Exception as exc:
             logger.warning(f"group search failed: {exc}")
             return web.json_response({"error": "Search is temporarily unavailable."}, status=503, dumps=fast_json)
-        return fast_json_response({
-            "results": cards, "total": len(cards) + (1 if nxt else 0), "next_offset": nxt,
-            "is_admin": role == "admin", "is_recent": not bool(q),
-        })
+        return search_response(req, cards, nxt, role, total=len(cards) + bool(nxt), is_recent=not q)
 
     try:
         off = max(0, int(off))
     except Exception:
         off = 0
 
-    lim = MAX_WEB_RESULTS
+    try:
+        rows, nxt = await _raw_results(tg_id, q, col, mode, off, MAX_WEB_RESULTS,
+                                       annotate=req.query.get("fields") != "picker")
+    except Exception:
+        logger.warning("File search failed", exc_info=True)
+        return web.json_response({"error": "File search is temporarily unavailable."}, status=503)
+    return search_response(req, rows, nxt, role, total=off + len(rows) + bool(nxt), is_recent=not q)
 
-    if not q:
-        recent_docs, recent_next_offset = await get_recent_files(lim, off, col, cache_first=True)
-        results_list = _build_results_list(recent_docs, mode)
-        has_more = bool(recent_next_offset)
-        return fast_json_response({
-            "results": await _finalize(results_list, want_group, gf, mode),
-            "total": off + len(results_list) + (1 if has_more else 0),
-            "next_offset": recent_next_offset,
-            "is_admin": role == "admin",
-            "is_recent": True,
-        })
 
-    cache_epoch = _SEARCH_CACHE_EPOCH
-    generation = library_db._recent_generation
+async def _raw_results(tg_id, q, col, mode, off, lim, *, annotate=True):
+    """Keep prefetches per user and share only role-independent card data."""
+    epoch, generation = _SEARCH_CACHE_EPOCH, library_db._recent_generation
     trend_key = (generation, col, mode, q.lower(), lim)
-    if off == 0:
-        now_ts = time.time()
-        if trend_key in TRENDING_CACHE and TRENDING_CACHE[trend_key]["expiry"] > now_ts:
-            cached = TRENDING_CACHE[trend_key]
-
-            if _PREFETCH_NEXT_PAGE and cached["next_offset"]:
-                asyncio.create_task(bg_prefetch_worker(tg_id, q, col, mode, cached["next_offset"], lim))
-
-            return fast_json_response({
-                "results": await _finalize(cached["results"], want_group, gf, mode),
-                "total": off + len(cached["results"]) + (1 if cached["next_offset"] else 0),
-                "next_offset": cached["next_offset"],
-                "is_admin": role == "admin",
-                "is_recent": False,
-            })
-
-    current_cache_key = (generation, tg_id, q, col, mode, off, lim)
-    all_m = []
-    next_offset = ""
-
-    if current_cache_key in PREFETCH_CACHE:
-        all_m, next_offset = PREFETCH_CACHE[current_cache_key]
-        del PREFETCH_CACHE[current_cache_key]
-
-    if not all_m:
-        all_m, next_offset = await _shared_file_page(q, col, off, lim)
-
-    has_more = bool(next_offset)
-
-    if _PREFETCH_NEXT_PAGE and has_more:
-        asyncio.create_task(bg_prefetch_worker(tg_id, q, col, mode, next_offset, lim))
-
-    results_list = _build_results_list(all_m, mode)
-
-    if off == 0 and results_list and cache_epoch == _SEARCH_CACHE_EPOCH and generation == library_db._recent_generation:
-        TRENDING_CACHE[trend_key] = {
-            "results": results_list,
-            "next_offset": next_offset,
-            "expiry": time.time() + TRENDING_CACHE_TTL
-        }
-
-    return fast_json_response({
-        "results": await _finalize(results_list, want_group, gf, mode),
-        "total": off + len(results_list) + (1 if has_more else 0),
-        "next_offset": next_offset,
-        "is_admin": role == "admin",
-    })
+    cached = TRENDING_CACHE.get(trend_key) if q and not off else None
+    if not q:
+        docs, nxt = await _shared_file_page(q, col, off, lim)
+        rows = _build_results_list(docs, mode)
+    elif cached and cached["expiry"] > time.monotonic():
+        rows, nxt = cached["results"], cached["next_offset"]
+    else:
+        key = (generation, tg_id, q, col, mode, off, lim)
+        page = PREFETCH_CACHE.pop(key, None)
+        docs, nxt = page if page is not None else await _shared_file_page(q, col, off, lim)
+        rows = _build_results_list(docs, mode)
+        if (not off and rows and epoch == _SEARCH_CACHE_EPOCH
+                and generation == library_db._recent_generation):
+            TRENDING_CACHE[trend_key] = {
+                "results": rows, "next_offset": nxt, "expiry": time.monotonic() + TRENDING_CACHE_TTL,
+            }
+    if q and _PREFETCH_NEXT_PAGE and nxt:
+        asyncio.create_task(bg_prefetch_worker(tg_id, q, col, mode, nxt, lim))
+    if not annotate:
+        return rows, nxt
+    annotation_key = (epoch, generation, "groups", q.lower(), col, mode, off, lim)
+    return await shared_read(_file_reads, annotation_key, _finalize, rows, False), nxt
 
 
 _THUMB_RATE_WINDOW = 10.0
@@ -2117,6 +2034,8 @@ async def get_telegram_thumb(req):
 
 SWITCH_ITEM_LIMIT = 300
 SWITCH_EPISODE_LIMIT = 100
+_SWITCH_FIELDS = {key: 1 for key in ("file_name", "file_size", "duration", "duration_seconds",
+                                     "meta", "quality_override", "thumb_url", "thumb_revision")}
 
 
 def _switch_item(fid, doc, label):
@@ -2178,17 +2097,14 @@ def _series_episodes(rows, member_docs, current_id):
 
 
 async def _switches_for(fid, *, admin=False):
-    candidates = []
-    async for candidate in groups.find({"file_ids": fid}):
-        candidates.append(candidate)
-        if len(candidates) == 2:
-            break
+    candidates = await groups.find({"file_ids": fid}, GROUP_PROJECTION).limit(2).to_list(length=2)
     if not candidates:
         return None
     group = next((g for g in candidates if group_type(g) == "series"), candidates[0])
 
     members = list(dict.fromkeys(str(member) for member in (group.get("file_ids") or []) if member))
-    member_docs = {d["_id"]: d for d in await get_files_by_ids(members)}
+    member_docs = {d["_id"]: d for d in await get_files_by_ids(
+        members, include_copies=False, projection=_SWITCH_FIELDS)}
     apply_group_quality_labels(group, member_docs)
     live = [member for member in members if member in member_docs]
     if fid not in member_docs or len(live) < 2:
@@ -2255,9 +2171,11 @@ async def api_watch_switch(req):
         data = await req.json()
     except Exception:
         return respond({"error": "Invalid request."}, status=400)
+    if not isinstance(data, dict):
+        return respond({"error": "Invalid request."}, status=400)
     try:
         mid = int(data.get("mid"))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return respond({"error": "Invalid message id."}, status=400)
     e = data.get("e")
     s = data.get("s")
@@ -2287,9 +2205,9 @@ async def api_watch_switch(req):
             return respond({"error": "Requested file is not part of this group."}, status=403)
         url = await _tunnel_stream(target_fid, "inline")
         return respond({"url": url})
-    except Exception as exc:
+    except Exception:
         logger.warning("watch page switch failed", exc_info=True)
-        return respond({"error": str(exc) or "Could not switch version."}, status=503)
+        return respond({"error": "Could not switch version."}, status=503)
 
 
 def stream_target_path(msg_id: int, mode: str) -> str:
@@ -2310,6 +2228,7 @@ async def _wait_for_telegram(timeout: float = 6.0):
 
 
 _stream_jobs = {}
+_stream_lookups = {}
 _recent_inline = LRU(64)
 
 
@@ -2340,14 +2259,20 @@ async def _prepare_stream(client, fid, count_play):
     return msg
 
 
+class TelegramConnecting(RuntimeError):
+    def __init__(self):
+        super().__init__("Telegram client is still connecting. Please retry in a few seconds.")
+
+
 async def _tunnel_stream(fid: str, mode: str, *, resolve: bool = True) -> str:
-    if await _wait_for_telegram(6.0) is None:
-        raise RuntimeError("Telegram client is still connecting. Please retry in a few seconds.")
+    client = await _wait_for_telegram()
+    if client is None:
+        raise TelegramConnecting()
     if not isinstance(fid, str) or not fid:
         raise ValueError("Invalid file identifier")
-    client = temp.BOT
     if resolve:
-        fid = await _stream_reference(fid)
+        lookup_key = (library_db._recent_generation, fid)
+        fid = await shared_read(_stream_lookups, lookup_key, _stream_reference, fid)
     key = (client, BIN_CHANNEL, fid)
     # Reopening a normal inline stream must not extend its original expiry.
     reusable = resolve and mode == "inline"
@@ -2369,42 +2294,43 @@ async def _tunnel_stream(fid: str, mode: str, *, resolve: bool = True) -> str:
 
 
 @search_routes.get("/setup_stream")
-async def setup_stream(req):
-    role, _ = await get_user_role(req)
-    if not role:
-        return web.Response(text="❌ Unauthorized Access Denied!", status=403)
-    fid = req.query.get("file_id")
-    mode = req.query.get("mode", "watch")
-    if not fid:
-        return web.Response(text="❌ Missing file_id!", status=400)
-    try:
-        return web.HTTPFound(await _tunnel_stream(fid, mode))
-    except Exception as e:
-        logger.warning(f"setup_stream failed for {fid}: {e}")
-        msg = str(e) if "still connecting" in str(e).lower() else "Could not prepare stream. Please try again."
-        return web.Response(text=f"❌ {msg}", status=500)
-
-
 @search_routes.post("/setup_stream")
-async def setup_stream_post(req):
+async def setup_stream(req):
+    post = req.method == "POST"
+    headers = {"Cache-Control": "no-store"}
+
+    def error(message, status):
+        if post:
+            return fast_json_response({"error": message}, status=status, headers=headers)
+        return web.Response(text=message, status=status, headers=headers)
+
     role, _ = await get_user_role(req)
     if not role:
-        return web.json_response({"error": "Unauthorized Web Access!"}, status=403, dumps=fast_json)
+        return error("Unauthorized Web Access!", 403)
+    data = req.query
+    if post and req.can_read_body:
+        try:
+            data = await req.json()
+        except (ValueError, LookupError, web.HTTPBadRequest, web.HTTPUnsupportedMediaType):
+            return error("Invalid request.", 400)
+        if not isinstance(data, dict):
+            return error("Invalid request.", 400)
+    fid, mode = data.get("file_id"), data.get("mode", "watch")
+    if not isinstance(fid, str) or not fid.strip():
+        return error("Enter a valid file.", 400)
+    if mode not in ("watch", "inline", "download"):
+        return error("Invalid playback mode.", 400)
     try:
-        data = await req.json()
-        fid = data.get("file_id")
-        mode = data.get("mode", "watch")
-    except Exception:
-        fid = req.query.get("file_id")
-        mode = req.query.get("mode", "watch")
-    if not fid:
-        return web.json_response({"error": "Missing file_id!"}, status=400, dumps=fast_json)
-    try:
-        return web.json_response({"url": await _tunnel_stream(fid, mode)}, dumps=fast_json)
-    except Exception as e:
-        logger.warning(f"setup_stream_post failed for {fid}: {e}")
-        msg = str(e) if "still connecting" in str(e).lower() else "Could not prepare stream. Please try again."
-        return web.json_response({"error": msg}, status=500, dumps=fast_json)
+        url = await _tunnel_stream(fid.strip(), mode)
+    except TelegramConnecting as exc:
+        headers["Retry-After"] = "5"
+        return error(str(exc), 503)
+    except Exception as exc:
+        logger.warning("Could not prepare stream (%s)", type(exc).__name__)
+        return error("Could not prepare stream. Please try again.", 500)
+    if post:
+        return fast_json_response({"url": url}, headers=headers)
+    raise web.HTTPFound(url, headers=headers)
 
 
 def _invalidate_file_caches(fid):

@@ -13,7 +13,7 @@ from web.web_assets import flash_message, build_page, get_auth, fast_json
 from web.post_editor import build_post_editor, post_image_src
 from web.catalog_cards import render_catalog_card
 from web.search_api import catalog_image
-from web.catalog_search import catalog_page, catalog_form_result
+from web.catalog_search import catalog_filter, catalog_page, catalog_form_result
 from web.catalog_ui import catalog_controls, catalog_navigation
 from web import search_api
 from web.grouping import group_type, order_series
@@ -490,19 +490,7 @@ async def api_posts_search(req):
 
     offset = req.query.get("offset", 0)
 
-    query = {}
-    if q:
-        safe_q = re.escape(q)
-        query["$or"] = [{"title": {"$regex": safe_q, "$options": "i"}}, {"tags": {"$regex": safe_q, "$options": "i"}}]
-
-    if category == "__needs_details" and role == 'admin':
-        query["$and"] = [{"$or": [{"category": {"$in": ["", None, "Uncategorized"]}},
-                                  {"description": {"$in": ["", None]}}]}]
-    elif category == "Uncategorized":
-        query["category"] = {"$in": ["", None, "Uncategorized"]}
-    elif category and category != "All":
-        query["category"] = category
-
+    query = catalog_filter(q, category, kind='post', admin=role == 'admin')
     try:
         docs, has_next = await catalog_page(posts_col, query, offset, kind='post')
     except Exception:

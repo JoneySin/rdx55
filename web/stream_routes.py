@@ -1,9 +1,11 @@
-import os, secrets, mimetypes, logging, gc, ctypes, asyncio, time
+import os, secrets, logging, gc, ctypes, asyncio, time
+from contextlib import aclosing
 from urllib.parse import quote, urlencode
 from aiohttp import web
-from web.utils.custom_dl import TGCustomYield, chunk_size, offset_fix
+from pyrogram.errors import FileReferenceExpired
+from web.utils.custom_dl import TGCustomYield
 from web.utils.render_template import media_watch
-from web.utils.media_info import get_media_info
+from web.utils.media_info import get_media_info, media_mime
 from web.web_assets import get_auth, get_client_ip
 from web.login_routes import login_user
 from stream_security import verify
@@ -134,7 +136,7 @@ async def _trim_later(delay=8):
     try:
         await asyncio.sleep(delay)
         if _ACTIVE_STREAMS == 0:
-            _trim_now()
+            await asyncio.to_thread(_trim_now)
     except asyncio.CancelledError:
         pass
 
@@ -164,7 +166,7 @@ async def media_download(request, message_id: int):
 
     try:
         info = await get_media_info(message_id)
-        if not info:
+        if not info or not info.file_size or info.file_size < 0:
             return web.Response(status=404, text="Media Not Supported or Not Found")
 
         file_size = info.file_size
@@ -176,11 +178,7 @@ async def media_download(request, message_id: int):
                 else f"file_{secrets.token_hex(3)}.bin"
             )
 
-        declared_type = (info.mime_type or "").split(";", 1)[0].strip().lower()
-        guessed_type = mimetypes.guess_type(file_name)[0]
-        mime_type = (guessed_type or ("video/mp4" if info.is_video else "application/octet-stream")) \
-            if declared_type in ("", "application/octet-stream", "binary/octet-stream") else declared_type
-
+        mime_type = media_mime(info)
         parsed = parse_range(request.headers.get('Range'), file_size)
         if parsed is None:
             return web.Response(
@@ -190,14 +188,7 @@ async def media_download(request, message_id: int):
             )
         fb, ub, req_len, is_partial = parsed
 
-        ncs    = chunk_size(req_len)
-        offset = offset_fix(fb, ncs)
-
-        first_cut = fb - offset
-        last_cut  = (ub % ncs) + 1
-        parts     = (req_len + first_cut + ncs - 1) // ncs
-
-        enc_fn = quote(file_name)
+        enc_fn = quote(file_name, safe="")
         disposition = "inline" if request.query.get("inline") == "1" and mime_type.startswith(("video/", "audio/")) else "attachment"
         headers = {
             "Content-Type":        mime_type,
@@ -233,22 +224,35 @@ async def media_download(request, message_id: int):
     _ACTIVE_BY_IP[client_ip] = _ACTIVE_BY_IP.get(client_ip, 0) + 1
     _ACTIVE_STREAM_MIDS[mid_int] = _ACTIVE_STREAM_MIDS.get(mid_int, 0) + 1
     _touch_stream(mid_int)
-    agen = None
     sent_bytes = 0
     try:
         await resp.prepare(request)
-        agen = TGCustomYield().yield_file(
-            info.file_id_obj, offset, first_cut, last_cut, parts, ncs
-        )
-        async for chunk in agen:
-            if not chunk or sent_bytes + len(chunk) > req_len:
-                raise RuntimeError("Invalid stream chunk length")
+        for attempt in range(2):
             try:
-                await resp.write(chunk)
-            except ConnectionError:
-                # The player has closed this range, usually after a seek.
-                return resp
-            sent_bytes += len(chunk)
+                async with aclosing(TGCustomYield().yield_file(
+                        info.file_id_obj, fb + sent_bytes, req_len - sent_bytes, file_size)) as chunks:
+                    async for chunk in chunks:
+                        if not chunk or sent_bytes + len(chunk) > req_len:
+                            raise RuntimeError("Invalid stream chunk length")
+                        try:
+                            await resp.write(chunk)
+                        except ConnectionError:
+                            # The player closed this range, usually after a seek.
+                            return resp
+                        sent_bytes += len(chunk)
+                break
+            except FileReferenceExpired:
+                # Refresh once and resume at the first unsent byte. A Telegram
+                # message may have been edited, so never splice different files.
+                if attempt:
+                    raise
+                fresh = await get_media_info(message_id, stale=info)
+                if (not fresh or fresh.file_size != file_size
+                        or not info.file_id_obj.media_id
+                        or fresh.file_id_obj.media_id != info.file_id_obj.media_id
+                        or fresh.file_id_obj.file_type != info.file_id_obj.file_type):
+                    raise
+                info = fresh
         if sent_bytes != req_len:
             raise RuntimeError(f"Incomplete stream for {message_id}: sent {sent_bytes} of {req_len} bytes")
         await resp.write_eof()
@@ -272,11 +276,6 @@ async def media_download(request, message_id: int):
             _ACTIVE_BY_IP[client_ip] = rem_ip
         else:
             _ACTIVE_BY_IP.pop(client_ip, None)
-        if agen is not None:
-            try:
-                await agen.aclose()
-            except Exception:
-                pass
         if _ACTIVE_STREAMS == 0:
             _schedule_trim()
     return resp

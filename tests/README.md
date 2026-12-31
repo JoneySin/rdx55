@@ -278,12 +278,8 @@ can be revealed by clicking the card or using the keyboard. It also checks
 outside-click dismissal, nested-card hover and reduced-motion behavior, selection mode and non-admin behavior.
 The file-editor test checks quality overrides, current membership, destination
 preview and confirmation, changed destinations, and moves from dashboard and
-actor cards. The ungrouped-view test covers the All, Group and UnGroup filter
-choices, grouped and standalone files, group-name-only exclusion, playback, group IDs
-appearing only on group cards, and the admin scan control in Group Mode. The
-recent-view test covers raw collection order, older group members, standalone files and multi-page
-forward/back navigation without changing group membership and verifies next-page
-prefetch reuse. Shared-view checks cover the All labels, common text/poster
+actor cards. Python group integration tests cover file-only matching, explicit group numbers,
+paging through saved groups, standalone files and raw collection order. Shared-view checks cover the All labels, common text/poster
 preference across dashboard, posts, profiles and miniapp, including another tab.
 The catalog search check covers error handling, same-query retry and stale-response races.
 The prefetch check verifies navigation retries when a speculative request fails.
@@ -315,8 +311,6 @@ NODE_PATH=/tmp/all2-playwright/node_modules node tests/media_chips_ui_check.cjs
 NODE_PATH=/tmp/all2-playwright/node_modules node tests/file_editor_ui_check.cjs
 NODE_PATH=/tmp/all2-playwright/node_modules node tests/cropper_ui_check.cjs
 NODE_PATH=/tmp/all2-playwright/node_modules node tests/plyr_ui_check.cjs
-NODE_PATH=/tmp/all2-playwright/node_modules node tests/ungrouped_view_ui_check.cjs
-NODE_PATH=/tmp/all2-playwright/node_modules node tests/ungrouped_recent_ui_check.cjs
 NODE_PATH=/tmp/all2-playwright/node_modules node tests/shared_view_ui_check.cjs
 NODE_PATH=/tmp/all2-playwright/node_modules node tests/catalog_search_ui_check.cjs
 NODE_PATH=/tmp/all2-playwright/node_modules node tests/prefetch_ui_check.cjs
@@ -517,7 +511,7 @@ require tapping play. Concurrent admin edits use a version check; on conflict th
 page reloads the latest playlist instead of overwriting it. If the thumbnail picker
 reports a conflict, close and reopen it to refresh the playlist versions.
 
-Run Python coverage with `python -m unittest discover -s tests -p test_playlists.py`.
+Run Python coverage with `python -m unittest discover -s tests -p test_shared_logic.py`.
 For the optional DOM integration test, start `tests/group_ui_fixture.py` and run
 `node tests/playlist_ui_check.cjs` and `node tests/playlist_picker_ui_check.cjs`
 with jsdom installed. These tests use a mock database and do not replace checking
@@ -537,7 +531,7 @@ This jsdom check does not replace a real Telegram WebView test. Signed watch and
 download URLs are bearer links: anyone who receives a valid link can use it
 until it expires (or indefinitely for an explicitly non-expiring link).
 
-### Streaming-inspired theme browser check
+### Shared theme and keyboard controls
 
 With the group UI fixture running and Playwright installed, run:
 
@@ -545,8 +539,8 @@ With the group UI fixture running and Playwright installed, run:
 NODE_PATH=/tmp/all2-playwright/node_modules node tests/theme_ui_check.cjs
 ```
 
-It checks dark/light palettes, existing controls and overflow at mobile and
-desktop sizes, plus Telegram Mini App theme changes and authenticated posters.
+It checks light and dark themes across dashboard and player tabs, blocked local
+storage, keyboard navigation in directory filters, and Telegram Mini App theme changes.
 Set `CHROMIUM_PATH` if using a separate Chromium executable.
 
 ### Shared swipe navigation

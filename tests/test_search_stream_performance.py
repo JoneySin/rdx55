@@ -15,13 +15,15 @@ for key, value in {
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 from mongomock_motor import AsyncMongoMockClient
+from pyrogram.errors import FileReferenceExpired
 from pyrogram.file_id import FileId, FileType
 from pymongo.errors import OperationFailure
 
 import stream_security
 from database import ia_filterdb as db
 from web import search_api as api, stream_routes as routes
-from web.utils.custom_dl import TGCustomYield
+from web.utils import media_info, render_template
+from web.utils.custom_dl import TGCustomYield, range_blocks
 
 
 class SearchTests(unittest.IsolatedAsyncioTestCase):
@@ -35,6 +37,69 @@ class SearchTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(read.call_count, 1)
             self.assertEqual(await db.group_tag_gids("#8, #7; #8 #9"), ["alpha", "7"])
             self.assertEqual(read.call_count, 1)
+
+    async def test_simultaneous_group_lookups_share_reads_and_return_independent_lists(self):
+        groups = AsyncMongoMockClient().library.groups
+        await groups.insert_one({"_id": "7"})
+        db.invalidate_group_tag_cache()
+        self.addCleanup(db.invalidate_group_tag_cache)
+        with patch.object(db, "groups", groups), patch.object(groups, "find", wraps=groups.find) as find:
+            matches = await asyncio.gather(*(db.group_tag_gids("#7") for _ in range(8)))
+            self.assertEqual(find.call_count, 1)
+            matches[0].clear()
+            self.assertEqual(matches[1:], [["7"]] * 7)
+            self.assertEqual(await db.group_tag_gids("#7"), ["7"])
+        self.assertFalse(db._group_tag_reads)
+
+    async def test_short_bot_search_has_exact_count_without_another_read(self):
+        col = AsyncMongoMockClient().library.Master
+        await col.insert_many([{"_id": str(i), "file_name": "Movie"} for i in range(3)])
+        with (patch.object(db, "group_tag_gids", AsyncMock(return_value=[])),
+              patch.object(db, "build_query_filter", return_value=({"file_name": "Movie"}, False)),
+              patch.object(col, "count_documents", wraps=col.count_documents) as count):
+            self.assertEqual((await db._search(col, "Movie", None, 0, 4))[1], 3)
+            self.assertEqual((await db._search(col, "Movie", None, 2, 2))[1], 3)
+            count.assert_not_awaited()
+            self.assertEqual((await db._search(col, "Movie", None, 0, 2))[1], 3)
+            count.assert_awaited_once()
+
+    async def test_missing_index_fallback_is_identical_for_web_and_bot(self):
+        col = AsyncMongoMockClient().library.Master
+        await col.insert_many([{"_id": "a", "file_name": "Film"},
+                               {"_id": "b", "file_name": "Other", "group_id": "9"}])
+        find = col.find
+
+        def without_index(query, projection):
+            if "$text" in str(query):
+                raise OperationFailure("index not ready", code=27)
+            return find(query, projection)
+
+        with (patch.object(db, "group_tag_gids", AsyncMock(return_value=["9"])),
+              patch.object(col, "find", side_effect=without_index),
+              patch.dict(api.FILE_COLLECTIONS, master=col),
+              patch.dict(db.FILE_COLLECTIONS, master=col)):
+            web_rows, nxt = await api._ordered_file_page("Film", "all", 0, 24)
+            bot_rows, bot_nxt, count, _ = await db.get_search_results("Film", 24, collection_type="all")
+            self.assertEqual([d["_id"] for d in web_rows], ["b", "a"])
+            self.assertEqual((web_rows, nxt, count), (bot_rows, bot_nxt, 2))
+
+    async def test_outages_do_not_retry_as_collection_scans(self):
+        col = AsyncMongoMockClient().library.Master
+        with (patch.object(db, "group_tag_gids", AsyncMock(return_value=[])),
+              patch.dict(api.FILE_COLLECTIONS, master=col),
+              patch.object(col, "find", side_effect=OperationFailure("offline", code=91)) as read):
+            with self.assertRaises(OperationFailure):
+                await api._ordered_file_page("Film", "all", 0, 24)
+            read.assert_called_once()
+
+    async def test_later_pages_share_only_simultaneous_reads(self):
+        with patch.object(api, "_collection_results_page", AsyncMock(return_value=([], ""))) as build:
+            args = ("Film", "all", "g1_cursor", 24, "tg", False)
+            await asyncio.gather(*(api._catalog_page(*args) for _ in range(8)))
+            self.assertEqual(build.await_count, 1)
+            await api._catalog_page(*args)
+            self.assertEqual(build.await_count, 2)
+            self.assertFalse(api._master_pending)
 
     async def test_missing_text_index_preserves_tag_and_group_filters(self):
         col = AsyncMongoMockClient().library.Primary
@@ -164,6 +229,109 @@ class StreamingTests(unittest.IsolatedAsyncioTestCase):
             release.set()
             self.assertEqual(await request(4), b"data")
             self.assertEqual(read.await_count, 3)
+
+    def test_variable_blocks_cover_seeks_exactly_and_never_cross_a_mib(self):
+        mib = 1024**2
+        for start in (0, 1, 4095, mib // 2 + 1, mib - 2, 2**32 + 3):
+            for length in (1, 2, 4095, 4096, mib - 1, mib, 3 * mib + 1):
+                pos = start
+                for offset, limit, begin, end in range_blocks(start, length):
+                    self.assertEqual(offset % limit, 0)
+                    self.assertEqual(mib % limit, 0)
+                    self.assertTrue(4096 <= limit <= mib)
+                    self.assertEqual(offset + begin, pos)
+                    self.assertTrue(0 <= begin < end <= limit)
+                    pos = offset + end
+                self.assertEqual(pos, start + length)
+        blocks = list(range_blocks(0, 3 * mib + 1))
+        self.assertLessEqual(blocks[0][1], mib // 2)
+        self.assertEqual(blocks[-1][1], 4096)
+        self.assertEqual(list(range_blocks(mib - 2, 10))[0][1], 4096)
+
+    async def test_nested_seek_and_eof_reuse_only_complete_blocks(self):
+        read = self.reader._read_chunk
+        data = bytes(range(256)) * 32
+        with patch.object(self.reader, "_get_chunk", AsyncMock(side_effect=[data, b"end", b"a", b"b"])) as fetch:
+            await read(self.props, None, None, 0, 8192, 8195)
+            self.assertEqual(await read(self.props, None, None, 4096, 4096, 8195), data[4096:])
+            await read(self.props, None, None, 8192, 8192, 8195)
+            self.assertEqual(await read(self.props, None, None, 8192, 4096, 8195), b"end")
+            self.assertEqual(fetch.await_count, 2)
+            other = FileId(file_type=FileType.DOCUMENT, dc_id=2, media_id=5, access_hash=22)
+            self.assertEqual(await read(other, None, None, 0, 4096, 8195), b"a")
+            self.assertEqual(await read(other, None, None, 0, 4096, 8195), b"b")
+            self.assertEqual(fetch.await_count, 4)
+
+    async def test_setup_coalesces_references_without_reusing_stale_metadata(self):
+        bot = AsyncMock()
+        bot.send_cached_media.return_value.id = 79
+        with (patch.object(api.temp, "BOT", bot), patch.object(api, "prime_media_info"),
+              patch.object(api, "_stream_reference", AsyncMock(return_value="ref")) as resolve,
+              patch.object(api.db, "track_video_play", AsyncMock()) as play,
+              patch.object(api.db, "add_to_delete_queue", AsyncMock())):
+            urls = await asyncio.gather(*(api._tunnel_stream("file", "inline") for _ in range(8)))
+            self.assertEqual(len(set(urls)), 1)
+            self.assertEqual(play.await_count, 8)
+            resolve.assert_awaited_once()
+            bot.send_cached_media.assert_awaited_once()
+            resolve.return_value = "changed"
+            await api._tunnel_stream("file", "inline")
+            self.assertEqual(bot.send_cached_media.await_count, 2)
+        self.assertFalse(api._stream_lookups)
+
+    async def test_expired_reference_resumes_after_last_delivered_byte(self):
+        size = 1024**2 + 7
+        def info(reference):
+            props = FileId(file_type=FileType.DOCUMENT, dc_id=2, media_id=5, access_hash=21,
+                           file_reference=reference)
+            return SimpleNamespace(file_size=size, file_name="movie.mp4", file_id_obj=props,
+                                   mime_type="application/octet-stream", is_video=False)
+        old, new = info(b"old"), info(b"new")
+        first = 512 * 1024
+        data = bytes(range(251)) * (size // 251 + 1)
+        reads = []
+
+        async def fetch(ms, loc, offset, limit):
+            reads.append((loc.file_reference, offset))
+            if loc.file_reference == b"old" and offset:
+                raise FileReferenceExpired()
+            return data[offset:min(size, offset + limit)]
+
+        app = web.Application()
+        app.add_routes(routes.routes)
+        with (patch.object(routes, "get_media_info", AsyncMock(side_effect=[old, new])) as lookup,
+              patch.object(routes, "_schedule_trim"),
+              patch.object(TGCustomYield, "generate_media_session", AsyncMock()),
+              patch.object(TGCustomYield, "_get_chunk", side_effect=fetch)):
+            async with TestClient(TestServer(app)) as client:
+                response = await client.get("/download/74?" + stream_security.sign_params(74, 60))
+                self.assertEqual(response.status, 200)
+                self.assertEqual(response.headers["Content-Type"], "video/mp4")
+                self.assertEqual(await response.read(), data[:size])
+            self.assertEqual(lookup.await_count, 2)
+            self.assertIn((b"new", first), reads)
+            self.assertNotIn((b"new", 0), reads)
+            self.assertFalse(self.reader._chunk_reads)
+
+    async def test_video_documents_use_same_mime_in_watch_and_download(self):
+        info = SimpleNamespace(file_name="film.mp4", mime_type="application/octet-stream", is_video=False)
+        with patch.object(render_template, "get_media_info", AsyncMock(return_value=info)):
+            watch = await render_template.media_watch(73)
+        self.assertIn("inlinePlayerVideo", watch)
+        self.assertEqual(media_info.media_mime(info), "video/mp4")
+
+    async def test_watch_notices_share_theme_and_never_start_the_player(self):
+        document = SimpleNamespace(file_name="notes.pdf", mime_type="application/pdf", is_video=False)
+        with patch.object(render_template, "get_media_info", AsyncMock(side_effect=[None, document])):
+            missing = await render_template.media_watch(73)
+            unsupported = await render_template.media_watch(74, "e=1&s=test", public=True)
+        self.assertIn("File not found", missing)
+        self.assertNotIn("Download Direct", missing)
+        self.assertIn("share/download/74?e=1&amp;s=test", unsupported)
+        for page in (missing, unsupported):
+            self.assertIn('class="watch-notice"', page)
+            self.assertIn('toggleThemeFixed', page)
+            self.assertNotIn('inlinePlayerInitWatch(', page)
 
     async def test_large_file_ranges_content_and_cleanup(self):
         size = 5 * 1024**3 + 511

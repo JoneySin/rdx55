@@ -8,10 +8,11 @@ from web.web_assets import DEFAULT_CATALOG_MODE, DIRECTORY_CSS, NAV_MENU, _nav_i
 def _menu(prefix, kind, choices):
     name = f"{prefix}_{kind}"
     label = 'Category' if kind == 'cat' else 'View'
-    items = ''.join(f'<div class="cdd-item" data-val="{escape(key)}">{escape(label)}</div>'
+    items = ''.join(f'<button type="button" class="cdd-item" data-val="{escape(key)}">{escape(label)}</button>'
                     for key, label in choices)
     return (f'<div class="cdd-wrap" data-filter="{kind}">'
-            f'<span class="filter-label">{label}:</span><span class="filter-value" id="{name}_lbl"></span> <span class="cdd-arrow" aria-hidden="true">▼</span>'
+            f'<button type="button" class="catalog-toggle" aria-expanded="false" aria-controls="{name}_menu">'
+            f'<span class="filter-label">{label}:</span><span class="filter-value" id="{name}_lbl"></span> <span class="cdd-arrow" aria-hidden="true">▼</span></button>'
             f'<div class="cdd-menu" id="{name}_menu">{items}</div></div>')
 
 
@@ -168,22 +169,34 @@ function initCatalog(prefix,limit,hasNext,defaultMode){
     window[profiles?'searchDirectory':'searchPosts']=()=>search();
 
     const menus=el('controls').querySelectorAll('.cdd-menu');
-    function closeMenus(){menus.forEach(menu=>menu.style.display='none');}
+    function closeMenus(){
+        for(const menu of menus){
+            menu.style.display='none';
+            menu.previousElementSibling.setAttribute('aria-expanded','false');
+        }
+    }
     document.addEventListener('click',closeMenus);
-    document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMenus();});
+    document.addEventListener('keydown',e=>{
+        if(e.key!=='Escape')return;
+        const open=el('controls').querySelector('.catalog-toggle[aria-expanded=true]');
+        closeMenus();open?.focus();
+    });
     for(const menu of menus){
-        const wrapper=menu.parentElement, filter=wrapper.dataset.filter;
+        const wrapper=menu.parentElement, filter=wrapper.dataset.filter, toggle=menu.previousElementSibling;
+        wrapper.addEventListener('focusout',e=>{if(!wrapper.contains(e.relatedTarget))closeMenus();});
         wrapper.onclick=e=>{
             e.stopPropagation();
             const open=menu.style.display==='block', item=e.target.closest('.cdd-item');
             closeMenus();
             if(item){
+                toggle.focus({preventScroll:true});
                 const value=item.dataset.val;
                 if(filter==='cat'){category=value;el('cat_lbl').textContent=categories.get(value);search();}
                 else if(mode!==value){mode=MediaView.set(value);display(true);}
             }else if(!open){
                 for(const option of menu.children)
                     option.classList.toggle('selected',option.dataset.val===(filter==='cat'?category:mode));
+                toggle.setAttribute('aria-expanded','true');
                 menu.style.display='block';
             }
         };

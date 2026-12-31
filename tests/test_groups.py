@@ -1656,14 +1656,57 @@ class GroupingIntegrationTests(unittest.IsolatedAsyncioTestCase):
         def regex_filter(raw, regex, lang=None):
             return {'file_name': regex}, False
         with patch.object(api, 'build_query_filter', regex_filter), \
-             patch.object(api.groups, 'find', side_effect=AssertionError('UnGroup must not read groups')):
+             patch.object(api.groups, 'find', side_effect=AssertionError('UnGroup must not read groups')) as find:
             response = await self.client.get('/api/search', params={'q':'Festival', 'group':'1', 'gf':'single'})
             data = await response.json()
             self.assertEqual(response.status, 200, data)
             self.assertEqual([r['file_id'] for r in data['results']], ['a', 'c'])
             response = await self.client.get('/api/search', params={'q':'Special Collection', 'group':'1', 'gf':'single'})
             self.assertEqual((await response.json())['results'], [])
+            find.assert_not_called()
         self.assertEqual((await self.groups.find_one({'_id':'11'}))['file_ids'], ['a', 'b'])
+
+    async def test_compact_cards_preserve_cached_legacy_responses_and_picker_skips_groups(self):
+        docs = [doc('a', 'Example 720p'), doc('b', 'Example 1080p')]
+        variants = api._build_results_list(docs, 'tg')
+        cards = [{'group': True, 'variants': variants}, variants[0]]
+        with patch.object(api, '_catalog_page', AsyncMock(return_value=(cards, 'next'))):
+            response = await self.client.get('/api/search?group=1&fields=cards')
+            compact = await response.json()
+            self.assertEqual(compact['next_offset'], 'next')
+            group, single = compact['results']
+            for row in [single, *group['variants']]:
+                self.assertTrue(row['tg_thumb'])
+                self.assertTrue({'stream_id', 'watch', 'download', 'poster'}.isdisjoint(row))
+            response = await self.client.get('/api/search?group=1')
+            legacy = (await response.json())['results']
+            self.assertIn('watch', legacy[0]['variants'][1])
+            self.assertIn('stream_id', legacy[1])
+        with (patch.object(api, '_shared_file_page', AsyncMock(return_value=(docs, ''))),
+              patch.object(api, '_annotate_raw_groups', AsyncMock()) as annotate):
+            response = await self.client.get('/api/search?fields=picker&mode=none')
+            picked = (await response.json())['results']
+            self.assertEqual([f['file_id'] for f in picked], ['a', 'b'])
+            self.assertFalse(picked[0]['tg_thumb'])
+            annotate.assert_not_awaited()
+
+    async def test_full_final_group_page_skips_members_without_empty_next_page(self):
+        members = [f'z{i:03}' for i in range(45)]
+        master = self.db.Master
+        await master.insert_many([doc(fid, 'Lake episode', group_id='7') for fid in members])
+        await self.groups.insert_one({'_id': '7', 'name': 'Lake', 'file_ids': members, 'group_type': 'series'})
+        with (patch.dict(api.FILE_COLLECTIONS, master=master), patch.dict(db.FILE_COLLECTIONS, master=master),
+              patch.object(db, 'actors', self.db.Actors),
+              patch.object(api, 'build_query_filter', lambda raw, regex: ({'file_name': regex}, False))):
+            cards, offset = await api._collection_results_page('Lake', 'all', '0', 1, 'none', False)
+            self.assertEqual([card['gid'] for card in cards], ['7'])
+            self.assertFalse(offset)
+            await master.insert_one(doc('a', 'Lake solo'))
+            cards, offset = await api._collection_results_page('Lake', 'all', '0', 1, 'none', False)
+            self.assertTrue(offset)
+            last, offset = await api._collection_results_page('Lake', 'all', offset, 1, 'none', False)
+            self.assertEqual([card['file_id'] for card in last], ['a'])
+            self.assertFalse(offset)
 
     async def test_recent_ungroup_pages_in_collection_order(self):
         docs = [doc(f'{source}{i}', 'File', source, added_on=i, group_id='11')

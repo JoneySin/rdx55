@@ -1,3 +1,4 @@
+import re
 from urllib.parse import urlencode
 
 from aiohttp import web
@@ -11,6 +12,24 @@ _CARD_FIELDS = {
 }
 CATALOG_PAGE_SIZE = 20
 CATALOG_SORT = [('created_at', -1), ('_id', -1)]
+
+
+def catalog_filter(term, category, *, kind, admin=False):
+    """Literal search across a directory's display name and aliases."""
+    query = {}
+    if term:
+        field = 'name' if kind == 'actor' else 'title'
+        match = re.compile(re.escape(term), re.I)
+        query['$or'] = [{field: match}, {'tags': match}]
+
+    if kind == 'post' and category == '__needs_details' and admin:
+        query['$and'] = [{'$or': [{'category': {'$in': ['', None, 'Uncategorized']}},
+                                  {'description': {'$in': ['', None]}}]}]
+    elif kind == 'post' and category == 'Uncategorized':
+        query['category'] = {'$in': ['', None, 'Uncategorized']}
+    elif category and category != ('all' if kind == 'actor' else 'All'):
+        query['category'] = category
+    return query
 
 
 def parse_catalog_offset(value):

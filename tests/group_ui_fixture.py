@@ -36,7 +36,7 @@ db.groups.aggregate = AsyncMock(wraps=db.groups.aggregate)
 api.group_seq = store.QualityGroupSeq
 api.group_search_cursors = store.GroupSearchCursors
 api.FILE_COLLECTIONS = cols
-actor.actors = store.Actors
+db.actors = api.actors = actor.actors = store.Actors
 post.posts_col = store.Posts
 playlist.playlists = store.Playlists
 

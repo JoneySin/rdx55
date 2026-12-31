@@ -1,6 +1,5 @@
 import asyncio
 import logging
-import math
 import os
 import time
 from collections import deque
@@ -8,7 +7,6 @@ from lru import LRU
 
 from pyrogram import Client, utils, raw
 import pyrogram.errors as _herr
-from pyrogram.types import Message
 from pyrogram.errors import FloodWait
 from pyrogram.file_id import FileId, FileType, ThumbnailSource
 from utils import temp
@@ -49,11 +47,29 @@ _RETRY_ERRORS = tuple(
 )
 
 
-def chunk_size(length):
-    return 2 ** max(min(math.ceil(math.log2(length / 1024)), 10), 2) * 1024
+_MIN_BLOCK = 4096
+_MAX_BLOCK = 1024 * 1024
 
-def offset_fix(offset, chunksize):
-    return offset - (offset % chunksize)
+
+def range_blocks(first, length):
+    """Yield aligned Telegram reads and the exact slice needed for each one."""
+    end = first + length
+    pos = first
+    while pos < end:
+        remaining = end - pos
+        if pos == first:
+            # Deliver half a block sooner on long plays. On a seek, avoid
+            # downloading the unused prefix of the preceding MiB.
+            cap = _MAX_BLOCK // 2 if remaining > _MAX_BLOCK else _MAX_BLOCK
+            remaining = min(remaining, cap - pos % cap)
+        else:
+            # The next aligned boundary allows us to resume full-size reads.
+            remaining = min(remaining, pos & -pos, _MAX_BLOCK)
+        limit = max(_MIN_BLOCK, 1 << (remaining - 1).bit_length())
+        offset = pos - pos % limit
+        stop = min(end, offset + limit)
+        yield offset, limit, pos - offset, stop - offset
+        pos = stop
 
 
 class TGCustomYield:
@@ -65,10 +81,6 @@ class TGCustomYield:
 
     def __init__(self):
         self.main_bot = temp.BOT
-
-    @staticmethod
-    async def generate_file_properties(msg: Message) -> FileId:
-        return FileId.decode(getattr(msg, msg.media.value).file_id)
 
     async def generate_media_session(self, c: Client, d: FileId):
         # Kurigram publishes the session before startup and authorization
@@ -107,9 +119,10 @@ class TGCustomYield:
                 pass
 
         try:
-            return asyncio.create_task(_warm())
+            loop = asyncio.get_running_loop()
         except RuntimeError:
             return None
+        return loop.create_task(_warm())
 
     @staticmethod
     async def get_location(f: FileId):
@@ -175,14 +188,20 @@ class TGCustomYield:
                 await asyncio.sleep(0.4 * (attempt + 1))
         return b""
 
-    async def _read_chunk(self, props, ms, loc, offset, limit):
-        key = (props, offset, limit)
-        cached = self._recent_chunks.get(key)
-        if cached and cached[0] > time.monotonic():
-            return cached[1]
+    async def _read_chunk(self, props, ms, loc, offset, limit, file_size=None):
+        # A seek or codec probe may ask for just a few bytes of a larger
+        # already fetched block. Reuse only the same authenticated FileId.
+        now = time.monotonic()
+        size = limit
+        while size <= _MAX_BLOCK:
+            start = offset - offset % size
+            cached = self._recent_chunks.get((props, start, size))
+            if cached and cached[0] > now:
+                cut = offset - start
+                return cached[1][cut:cut + limit]
+            size *= 2
 
-        # Overlapping browser range requests share a Telegram fetch. Cancel
-        # speculative work as soon as the last reader drops it.
+        key = (props, offset, limit)
         task = self._chunk_reads.get(key)
         if task is None:
             task = asyncio.create_task(self._get_chunk(ms, loc, offset, limit))
@@ -191,7 +210,8 @@ class TGCustomYield:
         task.readers += 1
         try:
             data = await asyncio.shield(task)
-            if len(data) == limit:
+            # A short block is reusable only if it reaches the known EOF.
+            if data and (len(data) == limit or offset + len(data) == file_size):
                 self._recent_chunks[key] = (time.monotonic() + 15, data)
             return data
         finally:
@@ -204,54 +224,32 @@ class TGCustomYield:
                 elif not task.cancelled():
                     task.exception()
 
-    async def yield_file(
-        self, msg,
-        offset: int, first_cut: int, last_cut: int,
-        parts: int, chunk_size: int
-    ):
-        file_props = msg if isinstance(msg, FileId) else await self.generate_file_properties(msg)
-        ms = await self.generate_media_session(self.main_bot, file_props)
-        loc = await self.get_location(file_props)
-
+    async def yield_file(self, props: FileId, first: int, length: int, file_size: int):
+        ms = await self.generate_media_session(self.main_bot, props)
+        loc = await self.get_location(props)
+        blocks = range_blocks(first, length)
         pending = deque()
-        sched_i, sched_off = 0, offset
 
-        def _schedule():
-            nonlocal sched_i, sched_off
-            while sched_i < parts and len(pending) < PREFETCH:
-                pending.append(asyncio.ensure_future(
-                    self._read_chunk(file_props, ms, loc, sched_off, chunk_size)
-                ))
-                sched_i += 1
-                sched_off += chunk_size
+        def schedule():
+            while len(pending) < PREFETCH:
+                block = next(blocks, None)
+                if block is None:
+                    break
+                offset, limit, begin, end = block
+                task = asyncio.create_task(self._read_chunk(props, ms, loc, offset, limit, file_size))
+                pending.append((task, begin, end))
 
         try:
-            _schedule()
-            for i in range(1, parts + 1):
-                chunk = await pending.popleft()
-                if not chunk:
-                    break
-                if len(chunk) == chunk_size:
-                    _schedule()
-
-                if parts == 1:
-                    yield chunk[first_cut:last_cut]
-                elif i == 1:
-                    yield chunk[first_cut:]
-                elif i == parts:
-                    yield chunk[:last_cut]
-                else:
-                    yield chunk
-
-                if len(chunk) < chunk_size:
-                    break
-        except asyncio.CancelledError:
-            raise
-        except Exception as e:
-            logger.error(f"Streaming error near offset {offset}: {e!r}")
-            raise
+            schedule()
+            while pending:
+                task, begin, end = pending.popleft()
+                chunk = await task
+                if len(chunk) < end:
+                    raise RuntimeError("Telegram returned an incomplete media block")
+                schedule()
+                yield chunk[begin:end]
         finally:
-            for t in pending:
-                t.cancel()
+            for task, _, _ in pending:
+                task.cancel()
             if pending:
-                await asyncio.gather(*pending, return_exceptions=True)
+                await asyncio.gather(*(task for task, _, _ in pending), return_exceptions=True)

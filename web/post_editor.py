@@ -143,7 +143,7 @@ POST_EDITOR_JS = r'''<script>
         var request=++searchRequest,offset=loadMore?nextOffset:0;
         if(!loadMore)resultMessage('Searching files…');
         try{
-            var response=await fetch('/api/search?q='+encodeURIComponent(q)+'&mode=none&offset='+encodeURIComponent(offset),{cache:'no-store'});
+            var response=await fetch(librarySearchUrl(q,offset,'all',{pickerMode:'none'}),{cache:'no-store'});
             var data=await response.json();if(request!==searchRequest)return;
             if(!response.ok||data.error)throw new Error(data.error||'Search failed.');
             if(!loadMore)results.replaceChildren();else{var old=results.querySelector('.post-more');if(old)old.remove();}

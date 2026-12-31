@@ -29,6 +29,11 @@ const assert = require('node:assert/strict');
       await page.setViewportSize({width, height: 900});
       await page.goto(base + '/stats');
       assert.equal(await page.locator('h1').innerText(), 'Database overview');
+      for (const selector of ['.distribution-ring', '.distribution-ring span']) {
+        const box = await page.locator(selector).boundingBox();
+        assert.ok(box.width > 65 && Math.abs(box.width - box.height) < 1,
+          'Empty distribution chart remains circular at width ' + width);
+      }
       assert.equal((await page.locator('#saved-group-total').innerText()).trim(), '2');
       assert.equal((await page.locator('#saved-quality-count').innerText()).trim(), '1');
       assert.equal((await page.locator('#saved-series-count').innerText()).trim(), '1');

@@ -22,6 +22,7 @@ from pymongo.errors import DuplicateKeyError, BulkWriteError, OperationFailure
 from pyrogram.file_id import FileId
 from pyrogram.errors import FloodWait
 from info import DATABASE_URL, DATABASE_NAME, USE_CAPTION_FILTER, DELETE_CHANNEL
+from shared_work import shared_read
 from utils import temp
 from library_maintenance import (
     ERROR_FIELD, FAILED_QUERY, PROBE_ERROR_FIELD, RESOLUTION_FAILURE_FIELD,
@@ -908,163 +909,162 @@ def _tag_docs(docs, col_name: str):
         doc["source_col"] = col_name
     return docs
 
-async def _search(col, raw_query: str, regex, offset: int, limit: int, lang=None, bypass_count=False, exclude_grouped=False, grouped_only=False, cached_total=None):
-    flt, is_text = build_query_filter(raw_query, regex, lang)
-    flt, is_text = await group_tag_search_flt(raw_query, regex, flt, is_text)
-    if not flt:
-        return [], 0
-    flt = _apply_group_filter(flt, exclude_grouped, grouped_only)
+def text_index_unavailable(error):
+    # NotImplementedError is raised by database adapters without text search.
+    return isinstance(error, NotImplementedError) or (
+        isinstance(error, OperationFailure) and error.code in (27, 291))
 
-    col_name = col.name.lower()
+
+async def _search(col, raw_query, regex, offset, limit, lang=None, bypass_count=False,
+                  exclude_grouped=False, grouped_only=False, cached_total=None, *,
+                  plans=None, base=None, count_skipped=False):
+    """Run one source of a bot, dashboard, profile or Mini App search.
+
+    Keep the chosen text/regex ordering per source for all batches of a page.
+    Only a missing text index or a genuinely empty text search needs a fallback.
+    """
+    plans = {} if plans is None else plans
+    source = col.name.lower()
+    if "_tags" not in plans:
+        plans["_tags"] = await group_tag_gids(raw_query, regex) if raw_query else []
+    tags = plans["_tags"]
+    by_number = is_group_id_query(raw_query)
+
+    def plan(query, scored):
+        if by_number or tags:
+            clause = {"group_id": {"$in": tags}}
+            query = clause if by_number or not query else {"$or": [query, clause]}
+            scored = False
+        if query:
+            query = _apply_group_filter(query, exclude_grouped, grouped_only)
+        return query, scored
 
     async def read(query, scored):
+        if not query:
+            return []
         fields = FILE_PROJECTION_SCORED if scored else FILE_PROJECTION
         order = [("score", {"$meta": "textScore"}), ("_id", -1)] if scored else [("_id", -1)]
-        cursor = col.find(query, fields).sort(order).skip(offset).limit(limit)
-        return await cursor.to_list(length=limit)
+        return await col.find(query, fields).sort(order).skip(offset).limit(limit).to_list(length=limit)
 
-    try:
-        docs = await read(flt, is_text)
-        # An empty later text page must not restart the search in another order.
-        if is_text and offset and not docs and await col.find(flt, {"_id": 1}).limit(1).to_list(length=1):
-            return [], 0
-        fallback = is_text and not docs
-    except OperationFailure as exc:
-        # A missing text index should not break Mini App or bot searches during
-        # an index rebuild. Preserve other database errors for the caller.
-        if exc.code not in (27, 291) or not _strict_text_query(raw_query) or is_group_id_query(raw_query):
-            raise
-        fallback = True
-        cached_total = None
-    if fallback:
-        flt, _ = build_query_filter("", regex, lang)
-        if not is_text:
-            # Mixed text/tag queries still need their independent tag matches.
-            clause = await group_tag_or_clause(raw_query, regex)
-            if clause:
-                flt = {"$or": [flt, clause]} if flt else clause
-        if not flt:
-            return [], 0
-        flt = _apply_group_filter(flt, exclude_grouped, grouped_only)
-        docs = await read(flt, False)
+    async def has_text(query):
+        return bool(await col.find(query, {"_id": 1}).limit(1).to_list(length=1))
 
-    if not docs:
-        return [], 0
-    count = 0 if bypass_count else (cached_total if cached_total is not None else await col.count_documents(flt))
-    return _tag_docs(docs, col_name), count
+    if source in plans:
+        query, scored = plans[source]
+        docs = await read(query, scored)
+    else:
+        initial, text = base if base is not None else build_query_filter(raw_query, regex, lang)
+        query, scored = plan(initial, text)
+        try:
+            # A tag hit can mask an empty text result. Keep filename matches
+            # alongside the independently matched groups in that case.
+            fallback = text and not by_number and bool(tags) and not await has_text(initial)
+            if not fallback:
+                docs = await read(query, scored)
+                fallback = scored and not docs and (not offset or not await has_text(query))
+        except (OperationFailure, NotImplementedError) as exc:
+            if not text or by_number or not text_index_unavailable(exc):
+                raise
+            fallback = True
+            cached_total = None
+        if fallback:
+            query, scored = plan(*build_query_filter("", regex, lang))
+            docs = await read(query, scored)
+        plans[source] = query, scored
+
+    count = 0
+    if docs and not bypass_count:
+        if cached_total is not None:
+            count = cached_total
+        elif len(docs) < limit:
+            count = offset + len(docs)
+        else:
+            count = await col.count_documents(query)
+    elif not docs and offset and count_skipped and query:
+        count = await col.count_documents(query)
+    return _tag_docs(docs, source), count
 
 
-async def get_search_results(query, max_results, offset=0, lang=None, collection_type="primary", bypass_count=False, cached_counts=None, counts_out=None, exclude_grouped=False, grouped_only=False):
+async def ordered_search_page(sources, term, regex, offset, limit, *, plans=None, base=None,
+                              lang=None, exclude_grouped=False, grouped_only=False):
+    """Read one extra result to detect the end without counting every source."""
+    plans = {} if plans is None else plans
+    rows = []
+    skip = offset
+    for index, col in enumerate(sources):
+        take = limit + 1 - len(rows)
+        docs, skipped = await _search(
+            col, term, regex, skip, take, lang, True, exclude_grouped, grouped_only,
+            plans=plans, base=base, count_skipped=index + 1 < len(sources))
+        rows.extend(docs)
+        if len(rows) > limit:
+            return rows[:limit], offset + limit
+        skip = 0 if docs else max(0, skip - skipped)
+    return rows, ""
+
+
+async def get_search_results(query, max_results, offset=0, lang=None, collection_type="primary",
+                             bypass_count=False, cached_counts=None, counts_out=None,
+                             exclude_grouped=False, grouped_only=False):
     if collection_type == "all" and _master_col() is not None:
         collection_type = "master"
-    if not query: return [], "", 0, collection_type
-    raw_query  = str(query).strip()
-    regex      = _build_regex(raw_query)
-
-    if collection_type == "all":
-        flt, is_text = build_query_filter(raw_query, regex, lang)
-        if not flt:
-            return [], "", 0, collection_type
-        flt, is_text = await group_tag_search_flt(raw_query, regex, flt, is_text)
-        flt = _apply_group_filter(flt, exclude_grouped, grouped_only)
-
-    results, total, actual_src = [], 0, collection_type
-
-    if collection_type == "all" and bypass_count:
-        remaining, skip = max_results + 1, max(0, offset)
-        projection = FILE_PROJECTION_SCORED if is_text else FILE_PROJECTION
-        sources = []
-        for col in (primary, cloud, archive):
-            if remaining <= 0:
-                break
-            cursor = col.find(flt, projection)
-            cursor = cursor.sort([("score", {"$meta": "textScore"}), ("_id", -1)]) if is_text else cursor.sort('_id', -1)
-            docs = await cursor.skip(skip).limit(remaining).to_list(length=remaining)
-            if docs:
-                _tag_docs(docs, col.name.lower())
-                results.extend(docs)
-                if len(results) - len(docs) < max_results:
-                    sources.append(col.name.capitalize())
-                remaining -= len(docs)
-                skip = 0
-            elif skip:
-                count = await col.count_documents(flt)
-                skip = max(0, skip - count)
-        next_offset = offset + max_results if len(results) > max_results else ""
-        results = results[:max_results]
-        actual_src = "All" if len(sources) > 1 else (sources[0] if sources else "None")
-        return results, next_offset, offset + len(results) + (1 if next_offset else 0), actual_src
-
-    if collection_type == "all":
-
-        if cached_counts and all(k in cached_counts for k in ("primary", "cloud", "archive")):
-            cnt_p, cnt_c, cnt_a = cached_counts["primary"], cached_counts["cloud"], cached_counts["archive"]
-        else:
-            cnt_p, cnt_c, cnt_a = await asyncio.gather(
-                primary.count_documents(flt),
-                cloud.count_documents(flt),
-                archive.count_documents(flt)
-            )
-
-        if counts_out is not None:
-            counts_out["primary"], counts_out["cloud"], counts_out["archive"] = cnt_p, cnt_c, cnt_a
-
-        total = cnt_p + cnt_c + cnt_a
-
-        sources = []
-        if cnt_p > 0: sources.append("Primary")
-        if cnt_c > 0: sources.append("Cloud")
-        if cnt_a > 0: sources.append("Archive")
-
-        if len(sources) > 1:
-            actual_src = "All"
-        elif len(sources) == 1:
-            actual_src = sources[0]
-        else:
-            actual_src = "None"
-
-        rem_limit = max_results
-        curr_offset = offset
-        projection = FILE_PROJECTION_SCORED if is_text else FILE_PROJECTION
-
-        for col, cnt in [(primary, cnt_p), (cloud, cnt_c), (archive, cnt_a)]:
-            if cnt == 0 or rem_limit <= 0: continue
-
-            if curr_offset >= cnt:
-                curr_offset -= cnt
-                continue
-
-            cursor = col.find(flt, projection)
-            cursor = cursor.sort([("score", {"$meta": "textScore"}), ("_id", -1)]) if is_text else cursor.sort('_id', -1)
-            cursor.skip(curr_offset).limit(rem_limit)
-            docs = await cursor.to_list(length=rem_limit)
-
-            results.extend(_tag_docs(docs, col.name.lower()))
-
-            rem_limit -= len(docs)
-            curr_offset = 0
-
-    else:
-        col = COLLECTIONS.get(collection_type, primary)
-        cached_total = (cached_counts or {}).get(collection_type)
-        results, total = await _search(col, raw_query, regex, offset, max_results + int(bypass_count), lang, bypass_count=bypass_count,
-                                       exclude_grouped=exclude_grouped, grouped_only=grouped_only,
-                                       cached_total=cached_total)
-        actual_src = "All" if collection_type == "master" else collection_type.capitalize()
-        if not results: total = 0
-        if counts_out is not None:
-            counts_out[collection_type] = total
-
+    term = str(query or "").strip()
+    if not term:
+        return [], "", 0, collection_type
+    regex = _build_regex(term)
+    offset = max(0, offset)
+    combined = collection_type == "all"
+    sources = (primary, cloud, archive) if combined else (FILE_COLLECTIONS.get(collection_type, primary),)
+    actual = "All" if collection_type == "master" else collection_type.capitalize()
+    options = dict(lang=lang, exclude_grouped=exclude_grouped, grouped_only=grouped_only)
     if bypass_count:
-        has_more = len(results) > max_results
-        results = results[:max_results]
-        next_offset = offset + max_results if has_more else ""
-        total = offset + len(results) + (1 if has_more else 0)
-    else:
-        next_offset = offset + max_results
-        next_offset = "" if next_offset >= total else next_offset
+        rows, nxt = await ordered_search_page(sources, term, regex, offset, max_results, **options)
+        total = offset + len(rows) + bool(nxt)
+        if combined:
+            found = {row["source_col"].capitalize() for row in rows}
+            actual = "All" if len(found) > 1 else next(iter(found), "None")
+        return rows, nxt, total, actual
 
-    return results, next_offset, total, actual_src
+    counts = dict(cached_counts or {})
+    if not combined:
+        rows, total = await _search(sources[0], term, regex, offset, max_results,
+                                    cached_total=counts.get(collection_type), **options)
+        counts = {collection_type: total}
+    else:
+        # Legacy databases with no Master still page across three collections.
+        # Keep the initial reads for page one and reuse counts on subsequent pages.
+        plans = {"_tags": await group_tag_gids(term, regex)}
+        initial = {}
+        if not all(col.name.lower() in counts for col in sources):
+            pages = await asyncio.gather(*(
+                _search(col, term, regex, 0, max_results, plans=plans, **options) for col in sources))
+            counts = {}
+            for col, (page, count) in zip(sources, pages):
+                initial[col.name] = page
+                counts[col.name.lower()] = count
+        found = [c.name for c in sources if counts[c.name.lower()]]
+        actual = "All" if len(found) > 1 else (found[0] if found else "None")
+        total = sum(counts[c.name.lower()] for c in sources)
+        rows, skip = [], offset
+        for col in sources:
+            count = counts[col.name.lower()]
+            if skip >= count:
+                skip -= count
+                continue
+            take = max_results - len(rows)
+            if not skip and col.name in initial:
+                docs = initial[col.name][:take]
+            else:
+                docs, _ = await _search(col, term, regex, skip, take, plans=plans,
+                                        bypass_count=True, **options)
+            rows.extend(docs)
+            if len(rows) >= max_results:
+                break
+            skip = 0
+    if counts_out is not None:
+        counts_out.update(counts)
+    nxt = offset + max_results
+    return rows, (nxt if nxt < total else ""), total, actual
 
 
 _SPELL_CANDIDATES_PER_COLLECTION = 50
@@ -2108,7 +2108,8 @@ GROUP_PROJECTION = {"name": 1, "num": 1, "file_ids": 1, "files": 1, "auto_create
 
 _GROUP_ID_QUERY = re.compile(r"^(?:\s*#\d+\s*[,;]?\s*)+$")
 
-_GROUP_TAG_CACHE = {}
+_GROUP_TAG_CACHE = LRU(500)
+_group_tag_reads = {}
 _GROUP_TAG_CACHE_TTL = 300
 _group_tag_generation = 0
 
@@ -2130,14 +2131,23 @@ async def group_tag_gids(raw_query, regex=None, limit=400):
     if hit and hit[0] > now:
         return list(hit[1])
 
-    def _done(out):
-        if generation != _group_tag_generation:
-            return list(out)
-        if len(_GROUP_TAG_CACHE) > 500:
-            _GROUP_TAG_CACHE.clear()
-        _GROUP_TAG_CACHE[cache_key] = (now + _GROUP_TAG_CACHE_TTL, out)
-        return list(out)
+    key = (generation, cache_key)
+    result = await shared_read(_group_tag_reads, key, _lookup_group_tags, raw, regex, limit)
+    if result is None:
+        return []
+    if generation == _group_tag_generation:
+        _GROUP_TAG_CACHE[cache_key] = (now + _GROUP_TAG_CACHE_TTL, result)
+    return list(result)
 
+
+def group_match_filter(regex, *, tags_only=False):
+    fields = ("caption", "actors", "episode_meta.caption", "episode_meta.actors")
+    if not tags_only:
+        fields = ("name", "files.name", *fields)
+    return {"$or": [{field: regex} for field in fields]}
+
+
+async def _lookup_group_tags(raw, regex, limit):
     try:
         if _GROUP_ID_QUERY.match(raw):
             # Resolve the entire list in one indexed read. Prefer the displayed
@@ -2151,7 +2161,7 @@ async def group_tag_gids(raw_query, regex=None, limit=400):
                 if number <= 2**63 - 1:
                     numbers[number] = str(number)
             if not numbers:
-                return _done([])
+                return []
             query = {"$or": [{"num": {"$in": list(numbers)}},
                              {"_id": {"$in": list(numbers.values())}}]}
             by_num, by_id = {}, set()
@@ -2161,7 +2171,7 @@ async def group_tag_gids(raw_query, regex=None, limit=400):
                 if row.get("num") in numbers:
                     by_num[row["num"]] = gid
             matches = (by_num.get(n, gid if gid in by_id else None) for n, gid in numbers.items())
-            return _done(list(dict.fromkeys(gid for gid in matches if gid)))
+            return list(dict.fromkeys(gid for gid in matches if gid))
         if regex is None:
             regex = _build_regex(raw)
         if not regex:
@@ -2175,7 +2185,7 @@ async def group_tag_gids(raw_query, regex=None, limit=400):
                 out.append(gid)
 
         async def direct_tags():
-            cur = groups.find({"$or": [{"caption": regex}, {"actors": regex}, {"episode_meta.caption": regex}, {"episode_meta.actors": regex}]}, {"_id": 1})
+            cur = groups.find(group_match_filter(regex, tags_only=True), {"_id": 1})
             return await cur.limit(limit).to_list(length=limit)
 
         async def actor_tags():
@@ -2198,29 +2208,14 @@ async def group_tag_gids(raw_query, regex=None, limit=400):
             raise expanded
         for d in direct + expanded:
             _add(d)
-        return _done(out)
+        return out
     except Exception as e:
         logger.warning(f"group_tag_gids failed: {e}")
-        return []
-
-
-async def group_tag_or_clause(raw_query, regex=None):
-    gids = await group_tag_gids(raw_query, regex)
-    return {"group_id": {"$in": gids}} if gids else None
+        return None
 
 
 def is_group_id_query(raw_query) -> bool:
     return bool(_GROUP_ID_QUERY.match(str(raw_query or "").strip()))
-
-
-async def group_tag_search_flt(raw_query, regex, flt, is_text):
-    if is_group_id_query(raw_query):
-        gids = await group_tag_gids(raw_query, regex)
-        return ({"group_id": {"$in": gids}} if gids else {"group_id": {"$in": []}}), False
-    clause = await group_tag_or_clause(raw_query, regex)
-    if clause and flt:
-        return {"$or": [flt, clause]}, False
-    return flt, is_text
 
 
 async def search_groups(query, limit=600):
@@ -2246,13 +2241,11 @@ async def search_groups(query, limit=600):
                 cur = groups.find({"$text": {"$search": strict}}, {**GROUP_PROJECTION, "score": {"$meta": "textScore"}})
                 cur = cur.sort([("score", {"$meta": "textScore"})]).limit(limit)
                 docs = await cur.to_list(length=limit)
-            except Exception as exc:
-                logger.warning(f"search_groups text search unavailable, using regex: {exc}")
-                docs = []
+            except (OperationFailure, NotImplementedError) as exc:
+                if not text_index_unavailable(exc):
+                    raise
         if not docs and regex:
-            docs = await groups.find({"$or": [{"name": regex}, {"files.name": regex},
-                                             {"caption": regex}, {"actors": regex}]},
-                                     GROUP_PROJECTION).limit(limit).to_list(length=limit)
+            docs = await groups.find(group_match_filter(regex), GROUP_PROJECTION).limit(limit).to_list(length=limit)
         try:
             tag_ids = await group_tag_gids(raw, regex)
             if tag_ids:
@@ -2326,15 +2319,15 @@ async def lookup_file_documents(ids, sources, projection=FILE_PROJECTION, *, tol
     return found
 
 
-async def get_files_by_ids(ids):
+async def get_files_by_ids(ids, *, include_copies=True, projection=FILE_PROJECTION):
     master = _master_col()
     sources = {"master": master} if master is not None else {}
     sources.update(primary=primary, cloud=cloud, archive=archive)
-    docs = await lookup_file_documents(ids, sources, tolerate_errors=True)
+    docs = await lookup_file_documents(ids, sources, projection, tolerate_errors=True)
     out = list(docs.values())
     for doc in out:
         doc["file_id"] = doc["_id"]
-    if out:
+    if out and include_copies:
         presence = {}
         wanted = [d["_id"] for d in out]
 

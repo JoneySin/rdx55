@@ -11,29 +11,29 @@ stats_routes = web.RouteTableDef()
 
 _STATS_CSS = """<style>
  
-.stats-page{margin:auto;padding:26px clamp(12px,4vw,40px) 52px;color:var(--text);font-variant-numeric:tabular-nums;--green:#30cf98;--blue:#579fff;--gold:#ffb34e;--violet:#b28aff}
+.stats-page{margin:auto;padding:26px clamp(12px,4vw,40px) 52px;color:var(--text);font-variant-numeric:tabular-nums}
 .stats-page *{box-sizing:border-box;min-width:0}
 .stats-page :is(h1,h2,h3,h4,p){margin:0;line-height:1.25;letter-spacing:-.02em}
 .stats-page svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .stats-head,.card-top,.card-title,.operation-line,.collection-meta,.legend-item,.legend-label,.bin-summary{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .stats-head{margin-bottom:18px}.stats-head h1{font-size:clamp(21px,4vw,32px)}
-.stats-eyebrow{color:var(--accent);font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;margin-bottom:5px}
+.stats-eyebrow{color:var(--brand-ink);font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;margin-bottom:5px}
 .stats-page :is(button,.stats-refresh){display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:42px;padding:9px 14px;font-family:inherit;font-size:13px;font-weight:700;border:1px solid var(--border);border-radius:12px;text-decoration:none;background:var(--card);color:var(--text);cursor:pointer;flex-shrink:0}
-.stats-page :is(button,a):hover{border-color:var(--accent)}
-.stats-page :focus-visible{outline:3px solid var(--blue);outline-offset:2px}
-.overview-panel{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:24px;padding:clamp(18px,3vw,32px);border-radius:22px;background:radial-gradient(ellipse at top left,#502334,transparent 65%),#171921;color:white;border:1px solid #ffffff18;box-shadow:0 10px 26px #10152618}
+.stats-page :is(button,a):hover{border-color:var(--brand-ink)}
+.stats-page :focus-visible{outline:3px solid var(--brand-ink);outline-offset:2px}
+.overview-panel{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:24px;padding:clamp(18px,3vw,32px);border-radius:22px;background:radial-gradient(ellipse at top left,var(--brand-soft),transparent 65%),var(--card);color:var(--text);border:1px solid var(--border);box-shadow:var(--surface-shadow)}
 .overview-label{font-size:14px;font-weight:700}
 .overview-value{font-size:clamp(36px,6vw,58px);letter-spacing:-.05em;font-weight:800;line-height:1.2;overflow-wrap:anywhere}
-.overview-note{color:#d1cdd8;font-size:13px;margin-top:5px}
+.overview-note{color:var(--muted);font-size:13px;margin-top:5px}
 .overview-side{display:flex;align-items:center;gap:clamp(16px,3vw,32px)}
-.distribution-ring{--diameter:clamp(94px,12vw,142px);width:var(--diameter);height:var(--diameter);border-radius:50%;display:grid;place-items:center;flex:none;background:conic-gradient(var(--green) var(--p),var(--blue) var(--p) var(--pc),var(--gold) var(--pc))}
-.distribution-ring.empty{background:#444652}
-.distribution-ring span{width:78%;height:78%;border-radius:50%;background:#191b24;display:grid;place-items:center;color:#dfe1eb}
+.distribution-ring{--diameter:clamp(94px,12vw,142px);width:var(--diameter);height:var(--diameter);border-radius:50%;display:grid;place-items:center;flex:none;background:conic-gradient(var(--source-primary) var(--p),var(--source-cloud) var(--p) var(--pc),var(--source-archive) var(--pc))}
+.distribution-ring.is-empty{background:var(--border)}
+.distribution-ring span{width:78%;height:78%;border-radius:50%;background:var(--bg2);display:grid;place-items:center;color:var(--brand-ink)}
 .distribution-ring svg{width:34%;height:34%}
 .distribution-legend{flex:1;display:grid;gap:10px;font-size:13px}
-.legend-label{justify-content:start;color:#e4e5ef}.legend-value{font-weight:800}
+.legend-label{justify-content:start;color:var(--text)}.legend-value{font-weight:800}
 .legend-dot{width:9px;height:9px;border-radius:50%;background:var(--tone)}
-.dist-primary{--tone:var(--green)}.dist-cloud{--tone:var(--blue)}.dist-archive{--tone:var(--gold)}.dist-master{--tone:var(--violet)}
+.dist-primary{--tone:var(--source-primary)}.dist-cloud{--tone:var(--source-cloud)}.dist-archive{--tone:var(--source-archive)}.dist-master{--tone:var(--brand-ink)}
 .section-heading{margin:26px 0 12px}.section-heading h2{font-size:20px}
 .collection-grid{display:grid;gap:14px;grid-template-columns:repeat(4,minmax(0,1fr))}
 .stats-card{border:1px solid var(--border);background:var(--card);padding:18px;border-radius:18px;box-shadow:0 4px 14px #090d1806;overflow-wrap:anywhere}
@@ -60,19 +60,19 @@ _STATS_CSS = """<style>
 .operation-card .cache-status{margin-top:8px}
 .operation-card .storage-retry{margin-top:12px}
 .operation-card .detail-description{margin:14px 0}
-.meter-fill{width:0;background:#18b887}.storage-warning{color:var(--accent)}
+.meter-fill{width:0;background:var(--source-primary)}.storage-warning{color:var(--brand-ink)}
 .operation-card:has(.storage-warning) .meter-fill{background:var(--accent)}
 .stats-page .storage-retry:not(.visible),.cache-status:empty{display:none}
 .stats-page #group-rescan{background:var(--accent);color:white;border:none}
 .stats-page #flushBtn{margin-top:auto;background:var(--bg3);color:var(--text)}.stats-page #flushBtn:hover{border-color:var(--tone)}.stats-page button:disabled{opacity:.65;cursor:wait}
-.cache-status.error{color:var(--accent)}.stats-footnote{margin-top:16px}
+.cache-status.error{color:var(--brand-ink)}.stats-footnote{margin-top:16px}
 @media(max-width:860px){
 .collection-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 
 }
 @media(max-width:650px){
 .overview-panel,.operations-grid{grid-template-columns:1fr}
-.overview-panel{gap:18px}.overview-side{border-top:1px solid #ffffff25;padding-top:16px;gap:24px}
+.overview-panel{gap:18px}.overview-side{border-top:1px solid var(--border);padding-top:16px;gap:24px}
 .group-scan{grid-template-columns:1fr;gap:10px}.group-scan button{grid-area:auto}
 .stats-page #group-rescan{width:100%}.stats-card{padding:15px}
 .collection-grid{gap:10px}.collection-card{padding:12px}
@@ -296,7 +296,7 @@ async def stats(req):
   <section class="overview-panel" aria-label="File overview">
     <div class="overview-main"><div class="overview-label">Total Files</div><div class="overview-value">{grand_total:,}</div><div class="overview-note">Source copies · Master counted separately</div></div>
     <div class="overview-side">
-      <div class="distribution-ring{' empty' if not grand_total else ''}" aria-hidden="true" style="--p:{100*p_tot/divisor:.3f}%;--pc:{100*(p_tot+c_tot)/divisor:.3f}%"><span>{_icon('database')}</span></div>
+      <div class="distribution-ring{' is-empty' if not grand_total else ''}" aria-hidden="true" style="--p:{100*p_tot/divisor:.3f}%;--pc:{100*(p_tot+c_tot)/divisor:.3f}%"><span>{_icon('database')}</span></div>
       <div class="distribution-legend"><div class="legend-item"><div class="legend-label"><span class="legend-dot dist-primary"></span>Primary</div><div class="legend-value">{p_pct:g}%</div></div><div class="legend-item"><div class="legend-label"><span class="legend-dot dist-cloud"></span>Cloud</div><div class="legend-value">{c_pct:g}%</div></div><div class="legend-item"><div class="legend-label"><span class="legend-dot dist-archive"></span>Archive</div><div class="legend-value">{a_pct:g}%</div></div></div>
     </div>
   </section>

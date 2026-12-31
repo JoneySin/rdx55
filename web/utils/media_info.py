@@ -1,3 +1,4 @@
+import mimetypes
 import time
 from collections import OrderedDict
 
@@ -6,7 +7,7 @@ from pyrogram.file_id import FileId
 from info import BIN_CHANNEL
 from utils import temp
 from web.utils.custom_dl import TGCustomYield
-from web.utils.shared_work import shared_read
+from shared_work import shared_read
 
 _TTL = 300
 _MAX = 256
@@ -24,6 +25,15 @@ class MediaInfo:
         self.file_name = file_name
         self.mime_type = mime_type
         self.is_video = is_video
+
+
+def media_mime(info):
+    """Use the same type for the player, GET and HEAD, including video documents."""
+    declared = (info.mime_type or "").partition(";")[0].strip().lower()
+    if declared not in ("", "application/octet-stream", "binary/octet-stream"):
+        return declared
+    guessed = mimetypes.guess_type(info.file_name or "")[0]
+    return guessed or ("video/mp4" if getattr(info, "is_video", False) else "application/octet-stream")
 
 
 def prime_media_info(msg, *, warm=False):
@@ -57,10 +67,11 @@ async def _fetch(message_id):
     return prime_media_info(msg)
 
 
-async def get_media_info(message_id):
+async def get_media_info(message_id, *, stale=None):
     hit = _CACHE.get(message_id)
-    if hit and time.monotonic() - hit[0] < _TTL:
+    if hit and hit[1] is not stale and time.monotonic() - hit[0] < _TTL:
         _CACHE.move_to_end(message_id)
         return hit[1]
 
+    _CACHE.pop(message_id, None)
     return await shared_read(_INFLIGHT, message_id, _fetch, message_id)

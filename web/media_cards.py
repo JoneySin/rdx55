@@ -31,6 +31,17 @@ function bindLiveSearch(field, clearButton, invalidate, run){
     return cancel;
 }
 
+// Both views keep the poster URL so switching views never reruns the query.
+function librarySearchUrl(q,offset,collection='all',options={}){
+    const {groupFilter,fresh,actorId,pickerMode}=options;
+    const params=new URLSearchParams({q,offset,col:collection,mode:pickerMode||'tg',fields:pickerMode?'picker':'cards'});
+    if(pickerMode)params.set('group','0');
+    if(groupFilter){params.set('group','1');params.set('gf',groupFilter);}
+    if(actorId)params.set('id',actorId);
+    if(fresh)params.set('fresh','1');
+    return (actorId?'/api/actor/search?':'/api/search?')+params;
+}
+
 function mediaPageRows(results,history,pages,offset){
     const seen=new Set();
     for(const previous of history)for(const key of pages[previous]||[])seen.add(key);

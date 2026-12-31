@@ -92,13 +92,16 @@ const assert=require('node:assert/strict');
  let actorCalls=0;
  await page.route('**/api/actor/search?*',async route=>{
    actorCalls++;
-   if(actorCalls===1)return route.fulfill({status:503,json:{error:'Temporary failure'}});
+   if(actorCalls<=2)return route.fulfill({status:503,json:{error:'Temporary failure'}});
    await new Promise(resolve=>setTimeout(resolve,150));
-   return route.fulfill({json:{results:[],next_offset:actorCalls===2?'21':'',is_admin:true}});
+   return route.fulfill({json:{results:[],next_offset:actorCalls===3?'21':'',is_admin:true}});
  });
  const videos=page.locator('.actor-tab[data-tab=videos]');
  await videos.click();
  await page.locator('#actor_video_results').filter({hasText:'Please retry'}).waitFor();
+ await page.locator('#actor_video_results button').click();
+ await page.waitForFunction(()=>!actRequest);
+ assert.equal(actorCalls,2);
  await page.locator('.actor-tab[data-tab=overview]').click();
  await videos.click();
  await page.waitForFunction(()=>actVideosLoaded&&!actRequest);
@@ -110,7 +113,7 @@ const assert=require('node:assert/strict');
    await page.locator('#cddModeMenuActor [data-val='+mode+']').click();
  }
  assert.equal(await page.evaluate(()=>actCurPage),2);
- assert.equal(actorCalls,3);
+ assert.equal(actorCalls,4);
  await page.goto(base+'/miniapp');await page.locator('#results .fc').first().waitFor();
  assert.equal(await page.locator('#results .fc .ti').count()>0,true);
  assert.equal((await page.locator('#clCol').innerText()).trim(),'All');

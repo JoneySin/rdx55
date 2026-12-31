@@ -6,7 +6,7 @@
 <title>YourX</title>
 __FAVICON_LINKS__
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
-<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;600;700;900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;600;700;900&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 __THEME_TOKENS__
@@ -19,13 +19,8 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--txt);min-
 
 .sz{padding:12px 16px 0;background:var(--bg);position:sticky;top:52px;z-index:90;box-shadow:0 4px 12px rgba(0,0,0,.3);overflow:visible}
 .sr{display:flex;align-items:center;gap:8px;margin-bottom:10px}
-.sw{flex:1;min-width:0;display:flex;align-items:center;background:var(--bg3);border:1.5px solid var(--br);border-radius:12px;padding:0 6px 0 14px;gap:9px;transition:border-color .18s}
-.sw:focus-within{border-color:var(--ac)}
-.si{flex:1;min-width:0;background:0 0;border:none;outline:none;color:var(--txt);caret-color:var(--ac);font-size:14px;font-weight:600;padding:6px 0;font-family:inherit;-webkit-tap-highlight-color:transparent}
-.si::placeholder{color:var(--mu);font-weight:400}
-.ssp{display:none;width:15px;height:15px;flex-shrink:0;border:2px solid var(--br);border-top-color:var(--ac);border-radius:50%;animation:ssSpin .6s linear infinite}
-.sw.loading .ssp{display:inline-block}
-@keyframes ssSpin{to{transform:rotate(360deg)}}
+.sw.search-wrap{gap:9px;padding:0 6px 0 14px}
+.sw .si{font-weight:600}
 
 
 .fi{display:flex;gap:8px;padding-bottom:16px;overflow:visible}
@@ -41,10 +36,6 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--txt);min-
 .ci:last-child{border-bottom:none}
 .ci:active{background:var(--bg3)}
 .ci.sel{color:var(--ac)}
-.cr{width:16px;height:16px;border-radius:50%;border:2px solid var(--br);margin-left:auto;flex-shrink:0;display:flex;align-items:center;justify-content:center;transition:border-color .15s}
-.ci.sel .cr{border-color:var(--ac)}
-.cd{width:7px;height:7px;border-radius:50%;background:var(--ac);display:none}
-.ci.sel .cd{display:block}
 
 
 .page{display:none}.page.active{display:block}
@@ -124,23 +115,23 @@ __BRAND_CSS__
 
   <div class="sz">
     <div class="sr">
-      <div class="sw" id="qWrap"><input type="text" id="q" aria-label="Search library" class="si" placeholder="Titles, genres, people…" enterkeyhint="search"><button type="button" id="miniClear" aria-label="Clear search" hidden>×</button><span class="ssp" id="qSpinner"></span></div>
+      <div class="sw search-wrap" id="qWrap"><input type="text" id="q" aria-label="Search library" class="si search-input" placeholder="Titles, genres, people…" enterkeyhint="search"><button type="button" id="miniClear" aria-label="Clear search" hidden>×</button><span class="search-spinner" id="qSpinner"></span></div>
     </div>
     <div class="fi">
       <div class="cw" id="cwCol">
         <div class="cb" id="cbCol" onclick="tCdd('Col')"><span id="clCol">All</span><span class="ca">&#9660;</span></div>
         <div class="cm" id="cmCol">
-          <div class="ci sel" data-val="all" onclick="setCdd(this,'Col','col')">All<div class="cr"><div class="cd"></div></div></div>
-          <div class="ci" data-val="primary" onclick="setCdd(this,'Col','col')">🟢 Primary<div class="cr"><div class="cd"></div></div></div>
-          <div class="ci" data-val="cloud" onclick="setCdd(this,'Col','col')">☁️ Cloud<div class="cr"><div class="cd"></div></div></div>
-          <div class="ci" data-val="archive" onclick="setCdd(this,'Col','col')">📦 Archive<div class="cr"><div class="cd"></div></div></div>
+          <div class="ci sel" data-val="all" onclick="setCdd(this,'Col','col')">All</div>
+          <div class="ci" data-val="primary" onclick="setCdd(this,'Col','col')">🟢 Primary</div>
+          <div class="ci" data-val="cloud" onclick="setCdd(this,'Col','col')">☁️ Cloud</div>
+          <div class="ci" data-val="archive" onclick="setCdd(this,'Col','col')">📦 Archive</div>
         </div>
       </div>
       <div class="cw" id="cwMode">
         <div class="cb" id="cbMode" onclick="tCdd('Mode')"><span id="clMode">📸 TG Thumb</span><span class="ca">&#9660;</span></div>
         <div class="cm" id="cmMode">
-          <div class="ci sel" data-val="tg" onclick="setCdd(this,'Mode','mode')">📸 TG Thumb<div class="cr"><div class="cd"></div></div></div>
-          <div class="ci" data-val="none" onclick="setCdd(this,'Mode','mode')">⚡ Fast (Text)<div class="cr"><div class="cd"></div></div></div>
+          <div class="ci sel" data-val="tg" onclick="setCdd(this,'Mode','mode')">📸 TG Thumb</div>
+          <div class="ci" data-val="none" onclick="setCdd(this,'Mode','mode')">⚡ Fast (Text)</div>
         </div>
       </div>
     </div>
@@ -165,8 +156,8 @@ __PLAYER_UI__
 
 <script>
 __MEDIA_CARD_JS__
-const tg=window.Telegram.WebApp;
-tg.expand();tg.ready();
+const tg=window.Telegram?.WebApp||{};
+tg.expand?.();tg.ready?.();
 if(tg.colorScheme==='light')document.body.classList.add('light');
 if(typeof tg.onEvent==='function')tg.onEvent('themeChanged',()=>document.body.classList.toggle('light',tg.colorScheme==='light'));
 const ID=tg.initData||'';
@@ -222,7 +213,7 @@ function tCdd(id){
 function setCdd(item,id,key){
   Q('#cm'+id+' .ci').forEach(i=>i.classList.remove('sel'));
   item.classList.add('sel');
-  let val=item.dataset.val,lbl=item.childNodes[0].textContent.trim();
+  let val=item.dataset.val,lbl=item.textContent.trim();
   Q1('#cl'+id).textContent=lbl;
   Q1('#cm'+id).classList.remove('open');Q1('#cb'+id).classList.remove('open');
   if(key==='col'){curCol=val;doSearch(0,true);}
@@ -349,7 +340,7 @@ async function doSearch(off,allowEmpty){
   miniClear.hidden=!q;
   if(!q && !allowEmpty)return toast('Enter a search term.');
   if(!ID)return showErr('init');
-  const url=`/api/search?q=${encodeURIComponent(q)}&offset=${off}&col=${curCol}&mode=tg`;
+  const url=librarySearchUrl(q,off,curCol);
   if(activeSearch&&activeSearch.url===url)return;
   curOff=off;if(!off){curPage=1;offHist=[];}
   if(q){searchSession.setItem('ff_ma_q',q);}else{searchSession.removeItem('ff_ma_q');}
@@ -400,10 +391,8 @@ function next(){if(nextOff&&!activeSearch){offHist.push(curOff);curPage++;doSear
 function prev(){if(curPage>1&&!activeSearch){curPage--;doSearch(offHist.length?offHist.pop():0,true);}}
 
 
-if(ID){
-  let savedQ=searchSession.getItem('ff_ma_q');
-  if(savedQ){Q1('#q').value=savedQ;doSearch(0);}else{doSearch(0,true);}
-}
+Q1('#q').value=searchSession.getItem('ff_ma_q')||'';
+doSearch(0,true);
 
 
 </script>

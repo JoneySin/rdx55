@@ -6,10 +6,10 @@ from utils import temp
 from info import MAX_WEB_RESULTS, MEDIA_STORAGE_CHANNEL
 from database.ia_filterdb import actors, delete_actor_profile, delete_gallery_image_by_index
 from web.web_assets import flash_message, build_page, get_auth, fast_json, DIRECTORY_FILTER_CSS, DEFAULT_MEDIA_MODE, render_category_picker
-from web.search_api import catalog_image, actor_search_page, _invalidate_search_caches, _GroupCursorLimitError, _GroupCursorStorageError
+from web.search_api import catalog_image, actor_search_page, search_response, _invalidate_search_caches, _GroupCursorLimitError, _GroupCursorStorageError
 from web.dashboard_routes import SEARCH_PANEL_CSS, GROUP_CARD_CSS, GROUP_ENGINE_JS
 from web.catalog_cards import render_catalog_card
-from web.catalog_search import catalog_page, catalog_form_result
+from web.catalog_search import catalog_filter, catalog_page, catalog_form_result
 from web.catalog_ui import catalog_controls, catalog_navigation
 
 actor_routes = web.RouteTableDef()
@@ -42,12 +42,7 @@ async def api_directory_search(req):
     cat = req.query.get("cat", "all")
     offset = req.query.get("offset", 0)
 
-    query = {}
-    if cat != "all": query["category"] = cat
-    if q:
-        safe_q = re.escape(q)
-        query["name"] = {"$regex": safe_q, "$options": "i"}
-
+    query = catalog_filter(q, cat, kind='actor')
     try:
         docs, has_next = await catalog_page(actors, query, offset, kind='actor')
     except Exception:
@@ -278,6 +273,7 @@ async def api_create_actor(req):
         if links is not None:
             profile["profile_links"] = links
         await actors.insert_one(profile)
+        _invalidate_search_caches()
         return catalog_form_result(req, '/actors?msg=Profile+created+successfully!')
     except Exception as e:
         return catalog_form_result(req, '/admin/create_actor', str(e) or 'Could not create the profile.', 500)
@@ -396,7 +392,7 @@ async def actor_profile_display(req):
         if not actor: return web.Response(text="Profile Not Found", status=404)
     except: return web.Response(text="Invalid ID", status=400)
 
-    actor_name, tags_list, category = actor["name"], actor.get("tags", []), actor.get("category", "actor")
+    actor_name, tags_list, category = actor["name"], actor.get("tags") or [], actor.get("category", "actor")
     links, gallery_list = _profile_links(actor), actor.get("gallery", [])
 
     cat_emoji = "🎭" if category == "actor" else "📱" if category == "app" else "🌐"
@@ -672,9 +668,9 @@ function closeActorEditModal(){{var m=document.getElementById('actorEditModal'),
 function resetActorSearchPage(){{actCurPage=1;actOffset=0;actOffHist=[];actPageGroups={{}};}}
 async function triggerActorSearchAjax(fresh){{
     cancelActorSearch?.();
-    if(fresh&&typeof actOffset==='string'&&/^g[12]_/.test(actOffset)){{actOffset=0;actCurPage=1;actOffHist=[];actPageGroups={{}};}}
+    if(fresh&&/^g[12]_/.test(actOffset))resetActorSearchPage();
     var q=document.getElementById('actor_movie_q').value.trim(),grid=document.getElementById('actor_video_results');
-    var url='/api/actor/search?q='+encodeURIComponent(q)+'&offset='+encodeURIComponent(actOffset)+'&col='+actCol+'&mode=tg&group=1&gf='+actGF+'&id={actor_id}'+(fresh?'&fresh=1':'');
+    var url=librarySearchUrl(q,actOffset,actCol,{{groupFilter:actGF,fresh,actorId:'{actor_id}'}});
     if(!fresh&&actRequest&&actRequest.url===url)return;
     if(actRequest)actRequest.abort();
     var request=new AbortController();
@@ -688,7 +684,11 @@ async function triggerActorSearchAjax(fresh){{
         clearTimeout(loadTimer);if(wrap)wrap.classList.remove('loading');
         var d=null;try{{d=await r.json();}}catch(_){{d=null;}}
         if(myReq!==actMovieReqId)return;
-        if(!r.ok||(d&&d.error))throw new Error((d&&d.error)||('HTTP '+r.status));
+        if(r.status===400&&/^g[12]_/.test(actOffset)&&/expired pagination cursor/i.test(d?.error||'')){{
+            resetActorSearchPage();
+            return triggerActorSearchAjax();
+        }}
+        if(!r.ok||d?.error||!Array.isArray(d?.results))throw new Error(d?.error||('HTTP '+r.status));
         resetMediaPage(grid);
         actVideosLoaded=true;
         if(typeof d.is_admin==='boolean')isAdminView=d.is_admin;
@@ -708,7 +708,8 @@ async function triggerActorSearchAjax(fresh){{
         actVideosLoaded=false;
         actNextOffset='';
         showMediaPager('actor_page_box',actCurPage,'',false,'actor_');
-        grid.innerHTML='<div class="empty"><p>Could not load linked videos. Please retry.</p></div>';
+        grid.innerHTML='<div class="empty" role="alert"><p>Could not load linked videos.</p><button type="button" class="pg-btn">Please retry</button></div>';
+        grid.querySelector('button').onclick=()=>triggerActorSearchAjax();
     }}finally{{if(actRequest===request)actRequest=null;}}
 }}
 var actorAvatarInProgress=false;async function updateActorAvatar(aid,input){{var field=input,f=field&&field.files[0];if(!f)return;if(actorAvatarInProgress){{field.value='';showToast('Please wait for the current photo upload.');return;}}actorAvatarInProgress=true;var save=document.querySelector('#actorEditModal button[type=submit]'),oldLabel=save&&save.textContent;if(save){{save.disabled=true;save.textContent='Uploading photo…';}}var fd=new FormData();fd.append('actor_id',aid);fd.append('photo',f);field.disabled=true;try{{var r=await fetch('/api/actor/update_avatar',{{method:'POST',body:fd}}),d=await r.json();if(!r.ok||!d.success)throw new Error(d.error||'Upload failed');var src='/api/actor/photo?id='+encodeURIComponent(aid)+'&v='+encodeURIComponent(d.photo_revision||Date.now());document.getElementById('actorMasterAvatarImage').src=src;var preview=document.getElementById('actorEditPreview');if(preview)preview.src=src;showToast('Profile photo updated.');}}catch(e){{showToast(e.message||'Network update error','error');}}finally{{field.value='';field.disabled=false;actorAvatarInProgress=false;if(save){{save.disabled=false;save.textContent=oldLabel;}}}}}}
@@ -761,12 +762,16 @@ async def api_actor_search_handler(req):
         return web.json_response({"results": [], "next_offset": "", "is_admin": role == "admin"}, dumps=fast_json)
     if not ObjectId.is_valid(actor_id):
         return web.json_response({"error": "Invalid profile ID"}, status=400, dumps=fast_json)
-    actor = await actors.find_one({"_id": ObjectId(actor_id)})
+    try:
+        actor = await actors.find_one({"_id": ObjectId(actor_id)}, {"name": 1, "tags": 1})
+    except Exception:
+        return web.json_response({"error": "Profile search temporarily unavailable."}, status=503)
     if not actor:
         return web.json_response({"results": [], "next_offset": "", "is_admin": role == "admin"}, dumps=fast_json)
 
-    tags_list = actor.get("tags", [])
-    search_query, final_tags = (q_custom, []) if q_custom else (tags_list[0] if tags_list else "", tags_list)
+    final_tags = [] if q_custom else [tag.strip() for tag in actor.get("tags") or []
+                                     if isinstance(tag, str) and tag.strip()]
+    search_query = q_custom or (final_tags[0] if final_tags else actor.get("name", ""))
     if not search_query:
         return web.json_response({"results": [], "next_offset": "", "is_admin": role == "admin"}, dumps=fast_json)
 
@@ -783,7 +788,7 @@ async def api_actor_search_handler(req):
     except Exception:
         return web.json_response({"error": "Search is temporarily unavailable."}, status=503, dumps=fast_json)
 
-    return web.json_response({"results": results_list, "next_offset": next_offset, "is_admin": role == "admin"}, dumps=fast_json)
+    return search_response(req, results_list, next_offset, role)
 
 @actor_routes.post('/api/actor/update_profile')
 async def api_actor_update_profile(req):
@@ -825,6 +830,8 @@ async def api_actor_update_profile(req):
         result = await actors.update_one({"_id": oid}, {"$set": updates})
         if not result.matched_count:
             return catalog_form_result(req, '/actors', 'Profile not found.', 404)
+        if result.modified_count:
+            _invalidate_search_caches()
         return catalog_form_result(req, f'/actor/{actor_id}?msg=Profile+updated+successfully!')
     except Exception as e:
         return catalog_form_result(req, '/actors', str(e) or 'Could not update the profile.', 500)
@@ -926,5 +933,6 @@ async def api_actor_delete(req):
     try:
         ok = await delete_actor_profile(req.query.get("id"))
         if not ok: return web.json_response({"error": "Actor not found"}, status=404, dumps=fast_json)
+        _invalidate_search_caches()
         return web.json_response({"success": True}, dumps=fast_json)
     except Exception as e: return web.json_response({"error": str(e)}, status=500, dumps=fast_json)

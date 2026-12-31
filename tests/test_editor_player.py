@@ -582,6 +582,27 @@ class EditorPlayerTests(unittest.IsolatedAsyncioTestCase):
         invalid = await self.client.head('/download/123?e=0&s=bad&inline=1')
         self.assertEqual(invalid.status, 403)
 
+    async def test_stream_input_errors_and_get_redirect(self):
+        for bad in ([], {'file_id': ['clip']}, {'file_id': '  '}, {'file_id': 'clip', 'mode': []}):
+            response = await self.client.post('/setup_stream', json=bad)
+            self.assertEqual(response.status, 400)
+        self.bot.send_cached_media.assert_not_awaited()
+        response = await self.client.get('/setup_stream?file_id=clip&mode=download', allow_redirects=False)
+        self.assertEqual(response.status, 302)
+        self.assertEqual(response.headers['Cache-Control'], 'no-store')
+        self.assertEqual(urlsplit(response.headers['Location']).path, '/download/123')
+        api.db.track_video_play.assert_not_awaited()
+
+    async def test_recycle_preview_uses_the_selected_original_reference(self):
+        from web import recycle_routes as recycle
+        with (patch.object(recycle, '_admin_payload', AsyncMock(return_value=({'id': '7'}, None))),
+              patch.object(recycle, 'get_recycle_original', AsyncMock(return_value={'file_ref': 'original'})),
+              patch.object(api, '_stream_reference', AsyncMock(return_value='different')) as resolve):
+            response = await recycle.api_recycle_stream(None)
+            self.assertEqual(response.status, 200)
+            resolve.assert_not_awaited()
+            self.bot.send_cached_media.assert_awaited_once_with(chat_id=api.BIN_CHANNEL, file_id='original')
+
     async def test_setup_still_requires_access(self):
         with patch.object(api, 'get_user_role', AsyncMock(return_value=(None, None))):
             response = await self.client.post('/setup_stream', json={'file_id': 'x', 'mode': 'inline'})
@@ -792,7 +813,8 @@ class EditorPlayerTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(api, '_wait_for_telegram', AsyncMock(return_value=None)):
             response = await self.client.post('/setup_stream',
                                               json={'file_id': 'stored-id', 'mode': 'inline'})
-        self.assertEqual(response.status, 500)
+        self.assertEqual(response.status, 503)
+        self.assertEqual(response.headers['Retry-After'], '5')
         self.assertIn('still connecting', (await response.json())['error'])
 
     async def test_versioned_thumbnail_cache_cannot_reuse_an_old_revision(self):

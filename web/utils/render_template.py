@@ -2,43 +2,39 @@ import re
 import asyncio, urllib.parse, html, json, logging
 from info import URL
 from web.utils.custom_dl import TGCustomYield
-from web.utils.media_info import get_media_info
+from web.utils.media_info import get_media_info, media_mime
 from web.brand import BRAND_MARKUP, BRAND_CSS, FAVICON_LINKS
-from web.theme import THEME_TOKENS, WATCH_SKIN
+from web.theme import THEME_JS, THEME_TOKENS, WATCH_SKIN
 from web.player_assets import PLAYER_CSS, PLAYER_JS, build_player_card_html
 
 logger = logging.getLogger(__name__)
 
-watch_tmplt = """<!DOCTYPE html>
+_WATCH_TEMPLATE = """<!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>{heading}</title>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>__HEADING__</title>
 __FAVICON_LINKS__
+<script>__THEME_JS__</script>
 __TELEGRAM_SCRIPT__
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700;900&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <style>
-:root{{
---bg:#0a0a0c;--bg2:#111116;--bg3:#1d1d26;--card:#14141f;--border:#262636;--text:#ffffff;--muted:#a0a0b0;
---nav1:rgba(10,10,12,.95);--nav2:rgba(10,10,12,.4);
-}}
-html.light{{
---bg:#f4f5f7;--bg2:#ffffff;--bg3:#eef0f4;--card:#ffffff;--border:#d2d5df;--text:#0a0a0c;--muted:#62627a;
---nav1:rgba(255,255,255,.95);--nav2:rgba(255,255,255,.4);
-}}
-*{{margin:0;padding:0;box-sizing:border-box;}}
-body{{background:var(--bg);font-family:'DM Sans',sans-serif;color:var(--text);min-height:100vh;transition:background .2s,color .2s;}}
-.navbar{{width:100%;padding:16px 4%;display:flex;align-items:center;justify-content:space-between;position:fixed;top:0;z-index:999;background:linear-gradient(to bottom,var(--nav1),var(--nav2),transparent);backdrop-filter:blur(6px);transition:background .3s;}}
-.logo{{font-size:24px;font-weight:900;letter-spacing:1px;color:var(--accent);display:flex;align-items:center;gap:8px;text-decoration:none;transition:.3s;}}
-.logo:hover{{transform:scale(1.02);}}
-.theme-btn{{background:var(--card);border:1px solid var(--border);color:var(--text);padding:8px 16px;border-radius:10px;font-family:'DM Sans',sans-serif;font-weight:800;font-size:13px;cursor:pointer;transition:.2s;}}
-.theme-btn:hover{{border-color:var(--accent);color:var(--accent);}}
-.hero-container{{width:100%;max-width:722px;margin:auto;padding:86px 16px 40px;}}
-#toast{{visibility:hidden;min-width:200px;background:var(--accent);color:#fff;text-align:center;border-radius:10px;padding:12px 18px;position:fixed;right:20px;bottom:20px;z-index:9999;font-size:13px;font-weight:800;box-shadow:0 10px 30px rgba(0,0,0,.45);}}
-#toast.show{{visibility:visible;animation:fi .35s,fo .35s 2.4s;}}
-@keyframes fi{{from{{opacity:0;transform:translateY(12px);}}to{{opacity:1;transform:translateY(0);}}}}
-@keyframes fo{{from{{opacity:1;transform:translateY(0);}}to{{opacity:0;transform:translateY(12px);}}}}
-@media(max-width:768px){{.logo{{font-size:20px;}}}}
-@media(max-width:500px){{.hero-container{{padding:76px 10px 30px;}}}}
+*{margin:0;padding:0;box-sizing:border-box;}
+body{background:var(--bg);font-family:'DM Sans',sans-serif;color:var(--text);min-height:100vh;transition:background .2s,color .2s;}
+.navbar{width:100%;padding:16px 4%;display:flex;align-items:center;justify-content:space-between;position:fixed;top:0;z-index:999;backdrop-filter:blur(6px);transition:background .3s;}
+.logo{font-size:24px;font-weight:900;letter-spacing:1px;color:var(--accent);display:flex;align-items:center;gap:8px;text-decoration:none;transition:.3s;}
+.logo:hover{transform:scale(1.02);}
+.theme-btn{background:var(--card);border:1px solid var(--border);color:var(--text);padding:8px 16px;border-radius:10px;font-family:'DM Sans',sans-serif;font-weight:800;font-size:13px;cursor:pointer;transition:.2s;}
+.theme-btn:hover{border-color:var(--accent);color:var(--accent);}
+.hero-container{width:100%;max-width:722px;margin:auto;padding:86px 16px 40px;}
+.watch-notice{margin:12vh auto 0;background:var(--card);border:1px solid var(--border);border-radius:14px;padding:32px 16px;text-align:center}
+.watch-notice h1{font-size:22px;line-height:1.4}
+.watch-notice a{display:inline-block;margin-top:20px;padding:12px 24px;background:var(--accent);color:#fff;text-decoration:none;border-radius:8px;font-weight:bold}
+#toast{visibility:hidden;min-width:200px;background:var(--accent);color:#fff;text-align:center;border-radius:10px;padding:12px 18px;position:fixed;right:20px;bottom:20px;z-index:9999;font-size:13px;font-weight:800;box-shadow:0 10px 30px rgba(0,0,0,.45);}
+#toast.show{visibility:visible;animation:fi .35s,fo .35s 2.4s;}
+@keyframes fi{from{opacity:0;transform:translateY(12px);}to{opacity:1;transform:translateY(0);}}
+@keyframes fo{from{opacity:1;transform:translateY(0);}to{opacity:0;transform:translateY(12px);}}
+@media(max-width:768px){.logo{font-size:20px;}}
+@media(max-width:500px){.hero-container{padding:76px 10px 30px;}}
 __THEME_TOKENS__
 __BRAND_CSS__
 __PLAYER_CSS__
@@ -56,29 +52,55 @@ __PLAYER_CARD__
 <div id="toast">Link Copied!</div>
 
 <script>
-const docEl=document.documentElement, themeBtn=document.getElementById('theme-btn');
-if(localStorage.getItem('theme')==='light') docEl.classList.add('light');
-themeBtn.addEventListener('click',()=>{{
-    let isLight = docEl.classList.toggle('light');
-    localStorage.setItem('theme', isLight ? 'light' : 'dark');
-}});
-function showToast(msg){{
+document.getElementById('theme-btn').addEventListener('click',toggleThemeFixed);
+function showToast(msg){
     var t=document.getElementById('toast');
     if(!t)return;
     t.textContent=msg||'Link Copied!';
     t.classList.add('show');
-    setTimeout(function(){{t.classList.remove('show');}},2800);
-}}
+    setTimeout(function(){t.classList.remove('show');},2800);
+}
 __PLAYER_JS__
-inlinePlayerInitWatch(__WATCH_CONFIG__);
-document.addEventListener('DOMContentLoaded',function(){{
-if(window.Telegram&&window.Telegram.WebApp&&typeof window.Telegram.WebApp.initData==='string'&&window.Telegram.WebApp.initData.length>0){{
-    try{{window.Telegram.WebApp.ready();window.Telegram.WebApp.expand();}}catch(_){{}}
-    inlinePlayerAdaptCopyButton();
-}}
-}},{{once:true}});
 </script>
 </body></html>"""
+
+
+_WATCH_JS = PLAYER_JS + """
+inlinePlayerInitWatch(__WATCH_CONFIG__);
+document.addEventListener('DOMContentLoaded',function(){
+if(window.Telegram&&window.Telegram.WebApp&&typeof window.Telegram.WebApp.initData==='string'&&window.Telegram.WebApp.initData.length>0){
+    try{window.Telegram.WebApp.ready();window.Telegram.WebApp.expand();}catch(_){}
+    inlinePlayerAdaptCopyButton();
+}
+},{once:true});
+"""
+
+
+def _watch_page(title, body, config=None, *, public=False):
+    script = ""
+    if config is not None:
+        config_json = json.dumps(config).replace("<", "\\u003c")
+        script = _WATCH_JS.replace("__WATCH_CONFIG__", config_json)
+    slots = {
+        "__HEADING__": title,
+        "__TELEGRAM_SCRIPT__": "" if public or config is None else '<script defer src="https://telegram.org/js/telegram-web-app.js"></script>',
+        "__THEME_JS__": THEME_JS,
+        "__THEME_TOKENS__": THEME_TOKENS,
+        "__WATCH_SKIN__": WATCH_SKIN,
+        "__BRAND_CSS__": BRAND_CSS,
+        "__BRAND_MARKUP__": BRAND_MARKUP,
+        "__FAVICON_LINKS__": FAVICON_LINKS,
+        "__PLAYER_CSS__": PLAYER_CSS if config is not None else "",
+        "__PLAYER_CARD__": body,
+        "__PLAYER_JS__": script,
+    }
+    return re.sub(r"__[A-Z_]+__", lambda match: slots.get(match[0], match[0]), _WATCH_TEMPLATE)
+
+
+def _notice(message, src=None):
+    action = f'<a href="{html.escape(src, quote=True)}">Download Direct</a>' if src else ""
+    title = html.escape(message)
+    return _watch_page(title, f'<main class="watch-notice"><h1>{title}</h1>{action}</main>')
 
 
 async def media_watch(message_id, query="", *, public=False):
@@ -86,7 +108,7 @@ async def media_watch(message_id, query="", *, public=False):
         info = await get_media_info(message_id)
 
         if not info:
-            return "<h2 style='color:#fff;text-align:center;padding:50px;'>❌ File Not Found</h2>"
+            return _notice("File not found")
 
         TGCustomYield.warm_media_session(getattr(info, "file_id_obj", None))
 
@@ -94,7 +116,7 @@ async def media_watch(message_id, query="", *, public=False):
         src = urllib.parse.urljoin(URL, f'{path}/{message_id}')
         if query:
             src += f'?{query}'
-        mime = info.mime_type or 'video/mp4'
+        mime = media_mime(info)
 
         if mime.split('/')[0].strip() == 'video':
             qs = urllib.parse.parse_qs(query or "")
@@ -117,7 +139,7 @@ async def media_watch(message_id, query="", *, public=False):
                         watch_config["fileId"] = origin_fid
                         switches, docs = await asyncio.gather(
                             _switches_for(origin_fid),
-                            get_files_by_ids([origin_fid]),
+                            get_files_by_ids([origin_fid], include_copies=False, projection={"file_name": 1}),
                         )
                         if switches and switches.get("group"):
                             watch_config["switches"] = switches
@@ -128,25 +150,9 @@ async def media_watch(message_id, query="", *, public=False):
 
             fn = html.escape(raw_name)
             card_html = build_player_card_html(mode="watch", title=fn, src=html.escape(src, quote=True), mime_type=html.escape(mime, quote=True))
-            config_json = json.dumps(watch_config).replace("<", "\\u003c")
-            slots = {
-                "__HEADING__": f"Watch {fn}",
-                "__TELEGRAM_SCRIPT__": "" if public else '<script defer src="https://telegram.org/js/telegram-web-app.js"></script>',
-                "__THEME_TOKENS__": THEME_TOKENS,
-                "__WATCH_SKIN__": WATCH_SKIN,
-                "__BRAND_CSS__": BRAND_CSS,
-                "__BRAND_MARKUP__": BRAND_MARKUP,
-                "__FAVICON_LINKS__": FAVICON_LINKS,
-                "__PLAYER_CSS__": PLAYER_CSS,
-                "__PLAYER_CARD__": card_html,
-                "__PLAYER_JS__": PLAYER_JS,
-                "__WATCH_CONFIG__": config_json,
-            }
-            template = watch_tmplt.format(heading="__HEADING__")
-            return re.sub(r"__[A-Z_]+__", lambda match: slots.get(match[0], match[0]), template)
+            return _watch_page(f"Watch {fn}", card_html, watch_config, public=public)
 
-        return f'<body style="background:#000;color:#fff;display:flex;align-items:center;justify-content:center;height:100vh;font-family:\'DM Sans\',sans-serif;"><div style="text-align:center;background:#141414;padding:40px;border-radius:12px;border:1px solid rgba(255,255,255,.08);"><h2>⚠️ Unsupported File</h2><br><a href="{html.escape(src, quote=True)}" style="background:#ec0016;color:#fff;padding:12px 24px;border-radius:6px;text-decoration:none;font-weight:bold;">Download Direct</a></div></body>'
-
-    except Exception as e:
-        logger.error(f"Watch Error: {e}")
-        return "<h2 style='color:red;text-align:center;'>Server Error</h2>"
+        return _notice("This file cannot be played in the browser", src)
+    except Exception:
+        logger.exception("Could not prepare watch page")
+        return _notice("Could not load this video. Please try again.")

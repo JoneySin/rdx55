@@ -1,4 +1,21 @@
-"""Shared streaming-inspired palette for the web app and Telegram Mini App."""
+"""YourX colours and theme selection for library, player and Mini App."""
+
+THEME_JS = r"""
+function toggleThemeFixed(){
+    const light=document.documentElement.classList.toggle('light');
+    try{localStorage.setItem('theme',light?'light':'dark');}catch(_){}
+}
+(function(){
+    function apply(value){document.documentElement.classList.toggle('light',value==='light');}
+    function restore(){try{apply(localStorage.getItem('theme'));}catch(_){}}
+    restore();
+    window.addEventListener('storage',event=>{
+        if(event.key==='theme')apply(event.newValue);
+        else if(event.key===null)restore();
+    });
+    window.addEventListener('pageshow',event=>{if(event.persisted)restore();});
+})();
+"""
 
 FOCUS_STYLE = ':focus-visible{outline:2px solid var(--accent);outline-offset:2px}'
 
@@ -10,12 +27,16 @@ THEME_TOKENS = r'''
   /* YourX mark: gradient start, shadow and highlight. */
   --accent-rgb:236,0,22; --accent:rgb(var(--accent-rgb)); --accent-hover:#cf0017;
   --brand-bright:#ff3040; --brand-ink:#ff4047;
+  --brand-soft:rgba(var(--accent-rgb),.12); --brand-line:rgba(var(--accent-rgb),.45);
+  --brand-label:#ff8791; --brand-gradient:linear-gradient(135deg,var(--accent),var(--brand-bright));
+  --source-primary:#78dda1; --source-cloud:#91caff; --source-archive:#ffd580;
   --header-bg:var(--bg); --surface-wash:transparent;
   --surface-shadow:none; --focus-ring:rgba(var(--accent-rgb),.25);
 }
 html.light, body.light {
   color-scheme: light;
-  --brand-ink:var(--accent-hover);
+  --brand-ink:var(--accent-hover); --brand-label:#ad1027;
+  --source-primary:#106333; --source-cloud:#11519d; --source-archive:#824500;
   --bg:#f3f3f3; --bg2:#ffffff; --bg3:#ebebeb; --bg4:#dedede;
   --card:#ffffff; --text:#171717; --muted:#5e5e5e; --border:#d2d2d2;
   --header-bg:rgba(255,255,255,.95); --surface-wash:rgba(0,0,0,.025);
@@ -32,7 +53,7 @@ html.light, body.light {
 .chip-row.grp-bottom{margin-top:auto}
 .chip-row.row-details{flex-basis:100%}
 .media-chip{
-  --ink:#d4dae5;--wash:#232937;--day:#404960;--tint:#edf0f5;
+  --ink:#ddd;--wash:#242424;--day:#444;--tint:#efefef;
   display:inline-flex;align-items:center;gap:4px;flex:0 0 auto;max-width:100%;
   border:1px solid transparent;border-color:color-mix(in srgb,currentColor 28%,transparent);
   background:var(--wash);color:var(--ink);border-radius:6px;padding:3px 6px;
@@ -40,15 +61,15 @@ html.light, body.light {
   text-shadow:none;white-space:normal;overflow-wrap:anywhere}
 .light .media-chip{background:var(--tint);color:var(--day)}
 .media-chip i{font-style:normal}
-.media-chip:is(.group-id-chip,[data-tone=gold],.archive){--ink:#ffd580;--wash:#39290f;--day:#824500;--tint:#fff2ce}
-.media-chip.grp-badge{--ink:#ffa3af;--wash:#411923;--day:#a71332;--tint:#ffe5ec}
-.media-chip:is(.grp-file-count,.size-chip,[data-tone=blue],.cloud){--ink:#91caff;--wash:#102d49;--day:#11519d;--tint:#e0efff}
+.media-chip:is(.group-id-chip,[data-tone=gold],.archive){--ink:var(--source-archive);--wash:#39290f;--day:#824500;--tint:#fff2ce}
+.media-chip.grp-badge{--ink:var(--brand-label);--wash:#411923;--day:var(--brand-label);--tint:#ffe5ec}
+.media-chip:is(.grp-file-count,.size-chip,[data-tone=blue],.cloud){--ink:var(--source-cloud);--wash:#102d49;--day:#11519d;--tint:#e0efff}
 .media-chip[data-tone=violet]{--ink:#d6b4ff;--wash:#301d4b;--day:#7020ac;--tint:#f1e5ff}
 .media-chip[data-tone=indigo]{--ink:#bdc8ff;--wash:#25275a;--day:#3d3ba3;--tint:#e5e9ff}
 .media-chip[data-tone=pink]{--ink:#ffbdeb;--wash:#471c40;--day:#9b236c;--tint:#ffe5f7}
 .media-chip:is(.dur-chip,[data-tone=aqua]){--ink:#64e2d4;--wash:#0a3436;--day:#00675f;--tint:#d8f8f4}
-.media-chip:is([data-tone=green],.primary){--ink:#90e9ac;--wash:#103523;--day:#106333;--tint:#def9e8}
-.media-chip.source-pill.master{--ink:#ffb39c;--wash:#452015;--day:#a43210;--tint:#ffeadf}
+.media-chip:is([data-tone=green],.primary){--ink:var(--source-primary);--wash:#103523;--day:#106333;--tint:#def9e8}
+.media-chip.source-pill.master{--ink:#ffb9bc;--wash:#3d1015;--day:var(--accent-hover);--tint:#fff0f1}
 .media-chip.pending{--ink:#ded5e6;--wash:#302a35;--day:#594964;--tint:#eee9f4}
 .source-pill{margin-left:auto}
 .source-dot{width:6px;height:6px;border-radius:50%;background:currentColor}
@@ -114,19 +135,9 @@ html.light, body.light {
 .search-box .search-wrap:focus-within:before{background:var(--accent)}
 @media(max-width:359px){.search-box .search-wrap:before{display:none}}
 
-/* Shared option colours for the web and Telegram filter menus. */
-:where(.cdd-item,.cat-cdd-opt,.ci,.yx-option){--stripe:#e53748}
-:where(.cdd-item,.cat-cdd-opt,.ci,.yx-option):nth-of-type(6n+2){--stripe:#3987ed}
-:where(.cdd-item,.cat-cdd-opt,.ci,.yx-option):nth-of-type(6n+3){--stripe:#e99b17}
-:where(.cdd-item,.cat-cdd-opt,.ci,.yx-option):nth-of-type(6n+4){--stripe:#16ae91}
-:where(.cdd-item,.cat-cdd-opt,.ci,.yx-option):nth-of-type(6n+5){--stripe:#9963ec}
-:where(.cdd-item,.cat-cdd-opt,.ci,.yx-option):nth-of-type(6n){--stripe:#db518e}
-:is(.cdd-item,.ci,.yx-option):is([data-val=all i],[data-val=delete]){--stripe:#ed3348}
-:is(.cdd-item,.ci,.yx-option)[data-val=primary]{--stripe:#22b866}
-:is(.cdd-item,.ci,.yx-option):is([data-val=cloud],[data-val=bin],[data-val=text],[data-val=none]){--stripe:#3987ed}
-:is(.cdd-item,.ci,.yx-option):is([data-val=archive],[data-val=failed],[data-val=single]){--stripe:#e99b17}
-:is(.cdd-item,.ci,.yx-option):is([data-val=group],[data-val=short]){--stripe:#16ae91}
-:is(.cdd-item,.ci,.yx-option):is([data-val=tg],[data-val=poster]){--stripe:#9963ec}
+/* The active choice uses the same red mark on every surface. */
+:where(.cdd-item,.cat-cdd-opt,.ci,.yx-option){--stripe:var(--border)}
+:is(.cdd-item.selected,.cat-cdd-opt.selected,.ci.sel,.yx-option[aria-pressed=true]){--stripe:var(--accent)}
 body :is(.cdd-menu,.cat-cdd-menu,.cm){padding:4px;border-radius:12px}
 body :is(.cdd-menu,.cat-cdd-menu,.cm) :is(.cdd-item,.cat-cdd-opt,.ci){
  position:relative;box-sizing:border-box;min-height:40px;padding:9px 21px 9px 11px;
@@ -135,13 +146,12 @@ body :is(.cdd-menu,.cat-cdd-menu,.cm) :is(.cdd-item,.cat-cdd-opt,.ci){
 }
 body :is(.cdd-menu,.cat-cdd-menu,.cm) :is(.cdd-item,.cat-cdd-opt,.ci)+*{margin-top:4px}
 body :is(.cdd-menu,.cat-cdd-menu,.cm) :is(.cdd-item,.cat-cdd-opt,.ci):is(.selected,.sel){
- background:var(--focus-ring);color:var(--text)
+ background:var(--brand-soft);color:var(--text)
 }
 body :is(.cdd-item.selected,.cat-cdd-opt.selected,.ci.sel)::after{
  content:'✓';position:absolute;right:6px;top:50%;transform:translateY(-50%);font-size:14px;color:var(--accent);font-weight:900
 }
 body .gf-wrap .cdd-menu{min-width:118px;left:auto;right:0}
-body .cm .ci .cr,body .cat-cdd-menu .cat-cdd-dot{display:none}
 '''
 
 WEB_SKIN = r'''
@@ -177,8 +187,7 @@ WEB_SKIN = r'''
 .sb-link:not(.active) .sb-icon{color:var(--muted)}
 .sb-link:hover{background:var(--bg3)}
 #sidebar:focus,.sidebar .sb-link:not(:focus-visible){outline:none}
-.sidebar .sb-link.active{background:rgba(245,24,52,.12);color:#ff7684;font-weight:750}
-.light .sidebar .sb-link.active{background:#ffebee;color:#bd0b21}
+.sidebar .sb-link.active{background:var(--brand-soft);color:var(--brand-label);font-weight:750}
 .sb-footer{padding:10px 18px max(16px,env(safe-area-inset-bottom))}
 .sb-logout{justify-content:center;gap:10px;background:var(--accent);color:#fff;font-weight:700;transition:background-color .18s}
 @media(max-height:540px){.sb-brand{padding:12px 24px;font-size:15px}.sb-footer{padding-block:8px}}
@@ -189,7 +198,7 @@ WEB_SKIN = r'''
 .login-card input:focus,.em-input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--focus-ring)}
 .search-btn,.submit-btn,.em-save-btn{transition:background .18s,box-shadow .18s}
 .search-btn:hover,.submit-btn:hover,.em-save-btn:hover{box-shadow:0 5px 18px rgba(var(--accent-rgb),.25)}
-.scard,.big-stat,.file-card,.act-card{box-shadow:var(--surface-shadow)}
+.scard,.file-card,.act-card{box-shadow:var(--surface-shadow)}
 .file-card:hover,.act-card:hover{box-shadow:0 16px 34px rgba(0,0,0,.35)}
 .login-bg{background:var(--bg)}
 .light .login-bg{background:radial-gradient(ellipse at 75% 15%,rgba(var(--accent-rgb),.08),transparent 38%),linear-gradient(145deg,#f8f8f8,#e9e9e9);background-attachment:fixed}

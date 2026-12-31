@@ -57,6 +57,16 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await catalog_page(self.posts, {}, 'bad'))[0], first)
         self.assertEqual(parse_catalog_offset('9' * 100), 2**63 - 1)
 
+    async def test_profiles_find_literal_tags_and_respect_category(self):
+        await self.actors.update_many({'name': {'$in': ['Profile 01', 'Profile 22']}},
+                                      {'$set': {'tags': ['Alternate [ABC]']}})
+        params = {'q': '[abc]', 'cat': 'app'}
+        response = await self.client.get('/api/directory/search', params=params)
+        self.assertEqual(response.status, 200)
+        body = (await response.json())['html']
+        self.assertIn('Profile 22', body)
+        self.assertNotIn('Profile 01', body)
+
     async def test_search_categories_literal_query_and_offsets(self):
         for path, category in [('/api/directory/search', 'cat=app'),
                                ('/api/posts/search', 'category=Porn')]:
@@ -247,6 +257,46 @@ class ActorSearchSyncTests(unittest.IsolatedAsyncioTestCase):
         await self.actors.update_one({'_id': ObjectId(self.actor_id)}, {'$set': {'gallery': ['TG_ID:g1', 'TG_ID:g2']}})
         resp2 = await self.client.get(f'/actor/{self.actor_id}')
         self.assertIn('<span class="actor-tab-badge">2</span>', await resp2.text())
+
+    async def test_untagged_actor_uses_name_and_custom_query_takes_priority(self):
+        await self.actors.update_one({'_id': ObjectId(self.actor_id)}, {'$set': {'tags': []}})
+        await self.cols['primary'].insert_many([
+            {'_id': 'a', 'file_name': 'Maya Lin Interview.mp4'},
+            {'_id': 'b', 'file_name': 'Special Clip.mp4'},
+        ])
+        for q, fid in [('', 'a'), ('Special', 'b')]:
+            response = await self.client.get('/api/actor/search', params={
+                'id': self.actor_id, 'q': q, 'group': '0',
+            })
+            self.assertEqual(response.status, 200)
+            self.assertEqual([row['file_id'] for row in (await response.json())['results']], [fid])
+
+    async def test_episode_only_actor_credit_and_search_outage(self):
+        await self._seed_media()
+        await self.groups.update_one({'_id': '9'}, {'$set': {
+            'episode_meta': [{'key': 'S01E01', 'actors': ['Guest Star'], 'caption': 'Guest Interview'}],
+        }})
+        params = {'id': self.actor_id, 'gf': 'group', 'group': '1'}
+        for term in ('Guest Star', 'Guest Interview'):
+            params['q'] = term
+            response = await self.client.get('/api/actor/search', params=params)
+            self.assertEqual(response.status, 200)
+            self.assertEqual([g['gid'] for g in (await response.json())['results']], ['9'])
+        with patch.object(self.groups, 'find', side_effect=ConnectionError('offline')):
+            response = await self.client.get('/api/actor/search', params=params)
+            self.assertEqual(response.status, 503)
+
+    async def test_profile_tag_change_expires_cached_results(self):
+        self.api.TRENDING_CACHE['stale'] = {}
+        with patch.object(db, 'actors', self.actors):
+            await db.group_tag_gids('#123')
+            self.assertTrue(db._GROUP_TAG_CACHE)
+            response = await self.client.post('/api/actor/update_profile', data={
+                'actor_id': self.actor_id, 'name': 'Actor', 'bio': 'Bio', 'tags': 'Alias',
+            }, headers={'Accept': 'application/json'})
+            self.assertEqual(response.status, 200)
+            self.assertFalse(db._GROUP_TAG_CACHE)
+            self.assertFalse(self.api.TRENDING_CACHE)
 
     async def test_actor_search_group_filters_and_collections(self):
         await self._seed_media()
