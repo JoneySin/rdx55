@@ -136,8 +136,6 @@ body .nav-edge:before{background:var(--brand)}
 @media(prefers-reduced-motion:reduce){.topbar,.theme-btn,.sidebar,.sidebar.open,.nav-shade,.nav-edge,.nav-edge::before,.sb-logout,.file-card,.act-card{transition:none}}
 
 :is(#results,#actor_video_results).mode-none .grp-chip i{color:inherit}
-.search-zone{padding-inline:clamp(14px,4vw,50px);padding-bottom:12px}
-.search-zone .home-search-panel{padding:12px}
 .home-search-panel :is(.search-wrap,.cdd-wrap){min-height:42px;border-radius:8px}
 .home-search-panel .gf-wrap{box-shadow:none}
 :is(#results,#actor_video_results).res-grid{gap:12px}

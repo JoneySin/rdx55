@@ -1,23 +1,33 @@
 """Shared library controls, card layout and group editor for home and profiles."""
 
+from html import escape
+
+
+def search_panel(field, label, hint, filters):
+    return f'''<div class="search-box home-search-panel discovery">
+        <div class="search-wrap" id="{field}Wrap">
+            <input class="search-input" id="{field}" aria-label="{escape(label)}" placeholder="{escape(hint)}">
+            <button type="button" class="search-clear" id="{field}Clear" aria-label="Clear search" hidden>&times;</button>
+            <span class="search-spinner" id="{field}Spinner"></span>
+        </div>{filters}
+    </div>'''
+
+
 SEARCH_PANEL_CSS = """
 <style>
 
-.search-zone{padding:16px 20px 0;max-width:1400px;margin:0 auto}
+.search-zone,.search-zone+.main{padding-inline:var(--page-gutter);max-width:none}
 .search-row1{display:flex;align-items:center;gap:10px;margin-bottom:10px}
 .search-row2{display:flex;align-items:center;justify-content:center;gap:10px}
 .home-search-panel{margin-bottom:0}
 .actor-search-panel{margin-bottom:16px}
 @media(min-width:768px){
-  .search-zone{padding:24px 24px 10px}
-  
-  .home-search-panel,.actor-search-panel{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-areas:'search search search' 'group collection mode';gap:10px}
-  .home-search-panel .search-row1,.home-search-panel .search-row2,
+  .actor-search-panel{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-areas:'search search search' 'group collection mode';gap:10px}
   .actor-search-panel .search-row1,.actor-search-panel .search-row2{display:contents}
-  .home-search-panel #qWrap,.actor-search-panel #actMovieWrap{grid-area:search}
-  .home-search-panel #cddGfWrap,.actor-search-panel #cddGfWrapActor{grid-area:group}
-  .home-search-panel #cddColWrap,.actor-search-panel #cddColWrapActor{grid-area:collection}
-  .home-search-panel #cddModeWrap,.actor-search-panel #cddModeWrapActor{grid-area:mode}
+  .actor-search-panel #actMovieWrap{grid-area:search}
+  .actor-search-panel #cddGfWrapActor{grid-area:group}
+  .actor-search-panel #cddColWrapActor{grid-area:collection}
+  .actor-search-panel #cddModeWrapActor{grid-area:mode}
 }
 @media(max-width:767px){.search-row2 .cdd-wrap{flex:1 1 0;min-width:0}.search-row1 .gf-wrap{flex:0 0 100px}}
 

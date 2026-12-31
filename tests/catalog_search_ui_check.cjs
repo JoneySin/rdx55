@@ -45,6 +45,12 @@ const assert = require('node:assert/strict');
       release();
       await page.waitForTimeout(150);
       assert.match(await page.locator(spec.grid).innerText(), /new result/);
+      await page.locator('#' + spec.input).fill('typed');
+      await page.locator(spec.grid).getByText('typed result').waitFor();
+      await page.locator('#' + spec.input + 'Clear').click();
+      assert.equal(await page.locator('#' + spec.input).inputValue(), '');
+      assert.equal(await page.locator('#' + spec.input + 'Clear').isHidden(), true);
+      await page.locator(spec.grid).getByText('result', {exact:true}).waitFor();
       await page.unroute('**' + spec.api + '?*', handler);
     }
     assert.deepEqual(errors, []);

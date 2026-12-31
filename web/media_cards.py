@@ -22,7 +22,7 @@ function bindLiveSearch(field, clearButton, invalidate, run){
     field.addEventListener('input',change);
     field.addEventListener('compositionend',change);
     field.addEventListener('keydown',event=>{
-        if(event.key==='Enter'&&!event.isComposing){cancel();run();}
+        if(event.key==='Enter'&&!event.isComposing){cancel();run(true);}
     });
     clearButton?.addEventListener('click',()=>{
         field.value='';field.focus();change();

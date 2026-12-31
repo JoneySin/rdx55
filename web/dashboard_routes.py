@@ -1,6 +1,6 @@
 from aiohttp import web
 from web.web_assets import build_page, get_auth, DEFAULT_MEDIA_MODE, DIRECTORY_FILTER_CSS
-from web.library_components import CARD_CSS, GROUP_ENGINE_JS
+from web.library_components import CARD_CSS, GROUP_ENGINE_JS, search_panel
 from utils import temp
 from database.users_chats_db import web_db
 
@@ -10,7 +10,7 @@ dashboard_routes = web.RouteTableDef()
 JS_ENGINE = ("""
 var curOff=0,nextOff='',curCol='all',curPage=1;
 var lastSearchResult=null;
-var qLiveTimer, searchReqId=0, nextPagePrefetch=null, activeSearch=null;
+var cancelDashboardSearch, searchReqId=0, nextPagePrefetch=null, activeSearch=null;
 
 var pMode=MediaView.media('__DEFAULT_MEDIA_MODE__');
 
@@ -99,7 +99,7 @@ async function doSearch(o,allowEmpty,fresh,fromEnter){
 
     var q=document.getElementById('q').value.trim();
     if(!q && !allowEmpty){showToast('Please enter a movie name','error');return;}
-    clearTimeout(qLiveTimer);
+    cancelDashboardSearch?.();
     var url='/api/search?q='+encodeURIComponent(q)+'&offset='+encodeURIComponent(o)+'&col='+curCol+'&mode=tg&group=1&gf='+curGF+(fresh?'&fresh=1':'');
     if(!fresh&&activeSearch&&activeSearch.url===url)return;
     // Enter often follows a completed live search. Keep explicit refresh and retry available.
@@ -222,57 +222,25 @@ function prev(){if(curPage>1&&!activeSearch){curPage--;doSearch(offHist.length?o
 
 document.addEventListener('DOMContentLoaded',function(){
     var q=document.getElementById('q'),qClear=document.getElementById('qClear');
-    function syncQClear(){if(qClear&&q)qClear.hidden=!q.value.length;}
-    if(q){
-        if(qClear){
-            qClear.addEventListener('click',function(){
-                clearTimeout(qLiveTimer);
-                q.value='';syncQClear();
-                var qw=document.getElementById('qWrap');if(qw)qw.classList.remove('loading');
-                var pb=document.getElementById('pageBox');if(pb)pb.style.display='none';
-                q.focus();
-                doSearch(0,true);
-            });
-        }
-        q.addEventListener('input',function(){
-            syncQClear();
-            clearTimeout(qLiveTimer);
-            // Invalidate the old response immediately, before the typing delay.
-            ++searchReqId;
-            if(activeSearch){activeSearch.abort();activeSearch=null;}
-            nextPagePrefetch?.controller?.abort();
-            nextPagePrefetch=null;
-            document.getElementById('pageBox').style.display='none';
-            document.getElementById('qWrap')?.classList.remove('loading');
-            var val=q.value.trim();
-            if(!val){
-                doSearch(0,true);
-                return;
-            }
-            qLiveTimer=setTimeout(function(){doSearch(0);},150);
-        });
-        q.addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.isComposing){clearTimeout(qLiveTimer);doSearch(0,false,false,true);}});
-    }
+    q.value=searchSession.getItem("ff_dash_q")||q.value;
+    cancelDashboardSearch=bindLiveSearch(q,qClear,()=>{
+        ++searchReqId;
+        activeSearch?.abort();activeSearch=null;
+        nextPagePrefetch?.controller?.abort();nextPagePrefetch=null;
+        document.getElementById('pageBox').style.display='none';
+        document.getElementById('qWrap').classList.remove('loading');
+    },fromEnter=>doSearch(0,true,false,fromEnter));
     MediaView.subscribe(function(value){
         var mode=value==='text'?'none':'tg';if(mode===pMode)return;
         pMode=mode;
         syncDashboardMode();
         repaintMediaRows('results');
     });
-    q.value=searchSession.getItem("ff_dash_q")||q.value;syncQClear();
     doSearch(0,true);
 });
 """)
 
-SEARCH_ZONE = (
-    '<div class="search-zone">'
-      '<div class="search-box home-search-panel discovery">'
-        '<div class="search-row1">'
-            '<div class="search-wrap" id="qWrap">'
-                '<input class="search-input" id="q" aria-label="Search library" placeholder="Search titles, actors, tags\u2026">'
-                '<button type="button" class="search-clear" id="qClear" aria-label="Clear search" hidden>&times;</button>'
-                '<span class="search-spinner" id="qSpinner"></span>'
-            '</div>'
+HOME_FILTERS = (
             '<div class="cdd-wrap gf-wrap" id="cddGfWrap" onclick="toggleCdd(\'gf\',event)">'
                 '<button type="button" class="cdd-btn" id="cddGfBtn" aria-label="Group filter: All" aria-expanded="false" aria-controls="cddGfMenu">'
                     '<span class="cdd-kicker">Type</span><span id="cddGfLabel">All</span>'
@@ -284,8 +252,6 @@ SEARCH_ZONE = (
                     '<button type="button" class="cdd-item" data-val="single" onclick="pickGF(\'single\',\'UnGroup\',this,event)">UnGroup</button>'
                 '</div>'
             '</div>'
-        '</div>'
-        '<div class="search-row2">'
             '<div class="cdd-wrap" id="cddColWrap" onclick="toggleCdd(\'col\',event)">'
                 '<button type="button" class="cdd-btn" id="cddColBtn" aria-label="Collection filter: All" aria-expanded="false" aria-controls="cddColMenu">'
                     '<span class="cdd-kicker">Source</span><span id="cddColLabel">All</span>'
@@ -308,11 +274,14 @@ SEARCH_ZONE = (
                     '<button type="button" class="cdd-item" data-val="none" onclick="pickMode(\'none\',\'\U0001f4c4 Text\',this,event)">\U0001f4c4 Text</button>'
                 '</div>'
             '</div>'
-        '</div>'
-      '</div>'
-    '</div>'
+)
+
+SEARCH_ZONE = (
+    '<div class="search-zone">'
+    + search_panel("q", "Search library", "Search titles, actors, tags…", HOME_FILTERS)
+    + '</div>'
     '<div class="main" style="padding-top:4px;">'
-        '<div style="padding:0 2px">'
+        '<div>'
             '<div id="results" class="res-grid">'
                 '<div class="empty"><div class="empty-icon">&#8981;</div>'
                 '<p>Find your favorite movies and TV shows.</p></div>'

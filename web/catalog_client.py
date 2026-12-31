@@ -5,12 +5,12 @@ function mountCatalog(prefix, fallback, limit, more) {
     const profiles = prefix === 'dir';
     const get = key => document.getElementById(prefix + '_' + key);
     const grid = get('grid_container'), input = get('q');
-    const row = document.getElementById(prefix + 'SearchRow');
+    const row = get('qWrap');
     const storage = 'ff_' + prefix + '_';
     const view = profiles ? 'mode' : 'view';
     const all = profiles ? 'all' : 'All';
     let mode = MediaView.get(fallback), category = all, offset = 0;
-    let controller, timer, cards, key = JSON.stringify(['', all, 0]);
+    let controller, cards, key = JSON.stringify(['', all, 0]);
 
     function select(name, value) {
         const items = Array.from(get(name + '_menu').children);
@@ -49,7 +49,7 @@ function mountCatalog(prefix, fallback, limit, more) {
         return Array.from(template.content.children);
     }
     async function search(start = 0) {
-        clearTimeout(timer);
+        cancelSearch();
         const q = input.value.trim();
         const next = JSON.stringify([q, category, start]);
         if (next === key) return;
@@ -96,8 +96,7 @@ function mountCatalog(prefix, fallback, limit, more) {
         }
     }
     window[profiles ? 'searchDirectory' : 'searchPosts'] = () => search();
-    input.oninput = () => { clearTimeout(timer); timer = setTimeout(search, 350); };
-    input.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) search(); };
+
     for (const [id, step] of [['pBtn', -limit], ['nBtn', limit]]) {
         get(id).onclick = () => { search(offset + step); window.scrollTo(0, 0); };
     }
@@ -133,6 +132,14 @@ function mountCatalog(prefix, fallback, limit, more) {
             if (Number.isSafeInteger(start) && start > 0 && start % limit === 0) offset = start;
         }
     } catch {}
+    const cancelSearch = bindLiveSearch(input, get('qClear'), () => {
+        if (!controller) return;
+        controller.abort();
+        controller = key = null;
+        row.classList.remove('loading');
+        grid.removeAttribute('aria-busy');
+        pagination();
+    }, () => search());
     category = select('cat', category);
     select(view, mode);
     const restore = input.value.trim() || category !== all || offset;

@@ -135,11 +135,11 @@ body .topbar{border-bottom:1px solid var(--border);box-shadow:0 2px 12px #0b1523
  .studio-nav a[aria-current=page]{color:var(--ruby);background:color-mix(in srgb,currentColor 10%,transparent)}
 }
 main.catalog{padding:20px var(--page-gutter) 40px;max-width:none;margin:auto}
-.catalog .dir-grid{grid-template-columns:repeat(var(--columns),minmax(0,1fr));gap:12px}
-#post_grid_container{--columns:1}
+.catalog .dir-grid,body #results.res-grid{grid-template-columns:repeat(var(--columns),minmax(0,1fr));gap:12px}
+#post_grid_container,#results{--columns:1}
 #dir_grid_container{--columns:2}
 @media(min-width:768px){
- #post_grid_container{--columns:4}
+ #post_grid_container,#results{--columns:4}
  #dir_grid_container{--columns:5}
 }
 .catalog .act-text-card{display:grid;grid-template-columns:auto minmax(0,1fr);gap:5px 9px}
@@ -193,7 +193,7 @@ body :is(#results,#actor_video_results) :is(.file-card,.grp-card):not(.sel){
 body :is(.catalog .act-text-card,.catalog .act-card,.rb-card):hover{border-color:var(--ocean)}
 body :is(.search-box,.rb-toolbar,.pl-create){box-shadow:var(--studio-shadow);background:var(--card)}
 body .search-zone{padding-bottom:10px}
-@media(max-width:767px){body .search-zone{padding-inline:14px}}
+
 body :is(#results,#actor_video_results).mode-none :is(.file-card,.grp-card):not(.sel){border-radius:12px}
 body :is(#results,#actor_video_results).mode-none :is(.grp-title-button,.fc-name){line-height:1.45;letter-spacing:-.02em}
 body :is(#results,#actor_video_results).mode-none :is(.fc-text-info,.grp-body){row-gap:9px}
@@ -218,13 +218,13 @@ body .topbar{background:var(--bg);box-shadow:none;border:0}
 body .topbar .theme-btn{border-radius:50%;width:39px;height:39px;font-size:0;gap:0;padding:0;background:var(--bg3);border:none}
 .topbar .theme-btn svg{width:19px;height:19px}
 body .search-zone{padding-top:5px}
-body .search-zone .discovery,body .catalog .search-box,body .pl-page .search-box{
+body .discovery,body .pl-page .search-box{
  display:flex;flex-wrap:wrap;gap:10px 6px;padding:0;background:transparent;border:0;box-shadow:none;border-radius:0
 }
-.discovery :is(.search-row1,.search-row2),body .catalog .search-box .s-row-2{display:contents}
-body .discovery #qWrap,body :is(.catalog,.pl-page) .search-box .s-row-1{flex:1 0 100%;box-sizing:border-box;margin:0}
-body .discovery #qWrap,body :is(.catalog,.pl-page) .s-input{background:var(--bg3);border-color:transparent;border-radius:24px;min-height:48px}
-body .search-zone .discovery .cdd-wrap,body .catalog .cdd-wrap{
+
+body .discovery .search-wrap,body .pl-page .search-box .s-row-1{flex:1 0 100%;box-sizing:border-box;margin:0}
+body .discovery .search-wrap,body .pl-page .s-input{background:var(--bg3);border-color:transparent;border-radius:24px;min-height:48px}
+body .discovery .cdd-wrap{
  min-width:0;flex:1;display:flex;align-items:center;justify-content:space-between;min-height:40px;
  padding:0 12px;gap:4px;border:1px solid var(--border);color:var(--text);background:var(--card);border-radius:20px;box-shadow:none;font-size:12px
 }
@@ -234,19 +234,21 @@ body .discovery #cddModeWrap .cdd-kicker,body .discovery .filter-active .cdd-kic
 body .discovery .cdd-wrap .cdd-arrow{color:var(--muted);font-size:9px}
 body .discovery .cdd-wrap:is(.filter-active,:focus-within){background:color-mix(in srgb,var(--iris) 12%,var(--bg));border-color:var(--iris);color:var(--iris)}
 body .discovery .cdd-menu{min-width:145px}
+.catalog .discovery{margin-bottom:14px}
+.catalog .discovery .cdd-wrap:last-child .cdd-menu{left:auto;right:0}
 body .discovery #cddGfMenu{left:0;right:auto}
 body .discovery #cddColMenu{left:50%;transform:translateX(-50%)}
-body .discovery #qWrap:focus-within{border-color:var(--iris);box-shadow:0 0 0 3px color-mix(in srgb,var(--iris) 22%,transparent)}
+body .discovery .search-wrap:focus-within{border-color:var(--iris);box-shadow:0 0 0 3px color-mix(in srgb,var(--iris) 22%,transparent)}
 body .discovery .cdd-wrap .cdd-btn{font-size:12px}
 body .discovery .cdd-wrap .cdd-btn>span:last-child{overflow:hidden;text-overflow:ellipsis}
 body .discovery .cdd-wrap .cdd-kicker{flex-shrink:0}
 @media(max-width:359px){body .discovery .cdd-wrap .cdd-kicker{font-size:10px}}
 
 #cddModeWrap .cdd-menu{left:auto;right:0}
-@media(max-width:359px){body .search-zone .discovery .cdd-wrap{padding-inline:6px}}
+@media(max-width:359px){body .discovery .cdd-wrap{padding-inline:6px}}
 @media(min-width:900px){
- body .discovery #qWrap{flex:3 1 300px}
- body .search-zone .discovery .cdd-wrap{flex:1;max-width:180px}
+ body .discovery .search-wrap{flex:3 1 300px}
+ body .discovery .cdd-wrap{flex:1;max-width:180px}
  body .search-zone{padding-top:18px}
 }
 
