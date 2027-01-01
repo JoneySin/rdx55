@@ -138,7 +138,6 @@ body .nav-edge:before{background:var(--brand)}
 :is(#results,#actor_video_results).mode-none .grp-chip i{color:inherit}
 .home-search-panel :is(.search-wrap,.cdd-wrap){min-height:42px;border-radius:8px}
 .home-search-panel .gf-wrap{box-shadow:none}
-:is(#results,#actor_video_results).res-grid{gap:12px}
 :is(#results,#actor_video_results) :is(.file-card,.grp-card):not(.sel){border-radius:12px;box-shadow:none}
 :is(#results,#actor_video_results) :is(.fc-name,.grp-title){font-size:15px;font-weight:700;letter-spacing:-.015em}
 :is(#results,#actor_video_results).mode-none .file-card:has(>.fc-text-info)>.fc-body{order:-1;padding:13px 13px 4px;flex:none}
@@ -163,7 +162,6 @@ body .nav-edge:before{background:var(--brand)}
 :is(#results,#actor_video_results) .source-pill.master .source-dot{background:#ff2635;box-shadow:0 0 4px #ff263580}
 :is(#results,#actor_video_results) :is(.poster-box,.pb){background-color:var(--bg3)}
 .pagination .pg-btn:not(:disabled){min-height:40px;border-radius:8px}
-@media(min-width:600px) and (max-width:899px){:is(#results,#actor_video_results).res-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(hover:hover) and (prefers-reduced-motion:no-preference){
   :is(#results,#actor_video_results) :is(.file-card,.grp-card,.fc):hover{border-color:#ce0518;box-shadow:0 8px 24px #0003}
   :is(#results,#actor_video_results) :is(.fc-poster,.fp){transition:transform .32s ease}

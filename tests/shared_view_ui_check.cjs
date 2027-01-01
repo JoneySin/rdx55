@@ -77,7 +77,8 @@ const assert=require('node:assert/strict');
    actorCalls++;
    if(actorCalls===1)return route.fulfill({status:503,json:{error:'Temporary failure'}});
    await new Promise(resolve=>setTimeout(resolve,150));
-   return route.fulfill({json:{results:[],next_offset:actorCalls===2?'21':'',is_admin:true}});
+   const results=Array.from({length:5},(_,i)=>({file_id:'actor-'+i,name:'Video '+i,raw_collection:'primary',tg_thumb:'/brand-icon-32.png'}));
+   return route.fulfill({json:{results,next_offset:actorCalls===2?'21':'',is_admin:true}});
  });
  const videos=page.locator('.actor-tab[data-tab=videos]');
  await videos.click();
@@ -91,6 +92,16 @@ const assert=require('node:assert/strict');
  for(const mode of ['tg','none']){
    await page.locator('#cddModeBtnActor').click();
    await page.locator('#cddModeMenuActor [data-val='+mode+']').click();
+   const grid=page.locator('#actor_video_results.mode-'+mode);
+   await grid.locator('.file-card').first().waitFor();
+   for(const width of [320,390,640,767,768,980,1024,1440]){
+     await page.setViewportSize({width,height:800});
+     const count=await grid.evaluate(el=>{
+       const tops=Array.from(el.querySelectorAll(':scope > .file-card'),card=>card.offsetTop);
+       return tops.filter(top=>top===tops[0]).length;
+     });
+     assert.equal(count,width<768?1:4,'profile videos '+mode+' at '+width);
+   }
  }
  assert.equal(await page.evaluate(()=>actCurPage),2);
  assert.equal(actorCalls,3);

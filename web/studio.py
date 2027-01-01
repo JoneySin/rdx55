@@ -148,11 +148,13 @@ body .topbar{border-bottom:1px solid var(--border);box-shadow:0 2px 12px #0b1523
  .studio-nav .sb-icon{display:none}
 }
 main.catalog{padding:20px var(--page-gutter) 40px;max-width:none;margin:auto}
-.catalog .dir-grid,body #results.res-grid{grid-template-columns:repeat(var(--columns),minmax(0,1fr));gap:12px}
-#post_grid_container,#results{--columns:1}
+/* Home, profile videos and Posts share both breakpoints and track sizes. */
+.catalog .dir-grid,body :is(#results,#actor_video_results).res-grid{
+ --columns:1;grid-template-columns:repeat(var(--columns),minmax(0,1fr));gap:12px
+}
 #dir_grid_container{--columns:2}
 @media(min-width:768px){
- #post_grid_container,#results{--columns:4}
+ .catalog .dir-grid,body :is(#results,#actor_video_results).res-grid{--columns:4}
  #dir_grid_container{--columns:5}
 }
 .catalog .act-text-card{display:grid;grid-template-columns:auto minmax(0,1fr);gap:5px 9px}
