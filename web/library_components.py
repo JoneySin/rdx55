@@ -138,7 +138,6 @@ GROUP_CARD_CSS = """
 .grp-openhead .grp-oadmin button{flex:none;padding:6px 10px}
 /* Tinted poster controls stay legible over bright covers in both themes. */
 :is(.file-card,.grp-master) .poster-admin .btn-del{--tint:157,13,39;--edge:#ff8799}
-:is(.file-card,.grp-master) .poster-admin .action-group{--tint:0,83,89;--edge:#55e4df}
 :is(.file-card,.grp-master) .poster-admin .action-remove{--tint:126,18,58;--edge:#ffa5ca}
 :is(.file-card,.grp-master) .poster-admin .show-group-btn{--tint:77,34,147;--edge:#c39aff}
 :is(.file-card,.grp-master) .poster-admin .action-merge{--tint:29,63,128;--edge:#9aceff}
@@ -285,7 +284,7 @@ function cardHtml(f,nested,readOnly){
         var bEdit=`<button class="btn-edit" onclick="event.stopPropagation();dashboardFileAction(this,'edit')">&#9999; Edit</button>`;
         var bMerge=`<button class="btn-edit action-merge" onclick="event.stopPropagation();dashboardFileAction(this,'merge')">&#128256; Merge</button>`;
         var bDel=`<button class="btn-del" onclick="event.stopPropagation();dashboardFileAction(this,'delete')">&#128465; Delete</button>`;
-        var bGroup=`<button class="btn-edit action-group" onclick="event.stopPropagation();dashboardFileAction(this,'group')">&#128279; Group</button>`;
+        var bGroup=pMode==='none'?`<button class="btn-edit action-group" onclick="event.stopPropagation();dashboardFileAction(this,'group')">&#128279; Group</button>`:'';
         var bRemove=f.gid?`<button class="btn-edit action-remove" onclick="event.stopPropagation();dashboardFileAction(this,'remove')">&#10006; Remove</button>`:'';
         if(f.gid||f.group_num)actions=bEdit+bDel+bGroup+bRemove+'<!--row-->__SG__'+bMerge;
         else actions=bEdit+bMerge+bDel+bGroup;

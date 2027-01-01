@@ -19,6 +19,28 @@ const assert = require('node:assert/strict');
  }
  async function waitTarget(name){await page.locator('#mergePreview .target-name').filter({hasText:name}).waitFor({timeout:10000});}
  await page.goto(base+'/dashboard',{waitUntil:'domcontentloaded'});await page.locator('.grp-card').first().waitFor();
+ // Only text rows keep the quick Group action. Show Group is a separate control.
+ const actions=await page.evaluate(()=>{
+   const template=document.createElement('template');
+   const file={file_id:'fixture-actions',name:'Clip',gid:'42',raw_collection:'primary'};
+   const original=pMode;
+   function buttons(mode,record,nested){
+     pMode=mode;
+     template.innerHTML=cardHtml(record,nested);
+     return [...template.content.querySelectorAll('.poster-admin button,.text-admin-row button')]
+       .map(btn=>btn.textContent.replace(/^[^A-Za-z]+/,'').trim());
+   }
+   try {
+     return [buttons('tg',file,false),buttons('tg',file,true),buttons('tg',{...file,gid:''},false),buttons('none',file,false)];
+   } finally {pMode=original;delete FILE_DATA[file.file_id];}
+ });
+ for(const row of actions.slice(0,3)){
+   assert.ok(!row.includes('Group'));
+   for(const label of ['Edit','Delete','Merge'])assert.ok(row.includes(label));
+ }
+ assert.ok(actions[0].includes('Show Group'));
+ assert.ok(actions[0].includes('Remove')&&actions[1].includes('Remove'));
+ assert.ok(actions[3].includes('Group'));
  // Exercise the real dashboard projection, including a fresh read after save.
  const aurora=page.locator('#results > .grp-card').filter({hasText:'Aurora Rising'}).first();
  const badge=aurora.locator('.file-card[data-fid="a2"] .res-chip');
