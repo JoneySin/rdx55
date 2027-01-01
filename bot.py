@@ -391,6 +391,8 @@ class Bot(Client):
         temp.BOT = self
         me = await self.get_me()
         temp.U_NAME = me.username
+        from plugins.index import monitor_queue
+        self._index_monitor = asyncio.create_task(monitor_queue(self, me.id))
 
         if STARTUP_GROUP_SCAN:
             try:
@@ -440,6 +442,9 @@ class Bot(Client):
         self._stopped = True
         logger.info("Initiating Graceful Shutdown Pipeline...")
         temp.BOT_READY = False
+        if getattr(self, "_index_monitor", None):
+            self._index_monitor.cancel()
+            await asyncio.gather(self._index_monitor, return_exceptions=True)
 
         if getattr(self, '_runner', None):
             await self._runner.cleanup()

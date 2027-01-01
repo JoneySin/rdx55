@@ -145,6 +145,10 @@ class IndexCallbackTests(unittest.IsolatedAsyncioTestCase):
             run.assert_not_awaited()
             q = SimpleNamespace(data='index#start#channel#100#10#primary', from_user=SimpleNamespace(id=1),
                                 answer=AsyncMock(), message=SimpleNamespace(edit=AsyncMock()))
+            q.message.chat = SimpleNamespace(id=99)
+            q.message.id = 1
+            await index._restore('bot', index.IndexStore(AsyncMongoMockClient().test.queue, 42))
+            self.addAsyncCleanup(index._detach)
             await index.index_files('bot', q)
             run.assert_awaited_once_with(100, 'channel', q.message, 'bot', 10, 'primary')
 
@@ -356,18 +360,104 @@ class BatchIndexingTests(unittest.IsolatedAsyncioTestCase):
 
 class IndexQueueTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        index.INDEX_QUEUE.clear()
-        index._QUEUE_ACTIVE = False
-        index._ACTIVE_MSG_KEY = None
-        index._ACTIVE_JOB_KEY = None
-        temp.CANCEL = False
+        self.store = index.IndexStore(AsyncMongoMockClient().test.queue, 42)
+        await index._restore(None, self.store)
+        self.addAsyncCleanup(index._detach)
 
-    async def asyncTearDown(self):
-        index.INDEX_QUEUE.clear()
-        index._QUEUE_ACTIVE = False
-        index._ACTIVE_MSG_KEY = None
-        index._ACTIVE_JOB_KEY = None
-        temp.CANCEL = False
+    @staticmethod
+    def request(n, channel, collection="primary"):
+        msg = SimpleNamespace(chat=SimpleNamespace(id=99), id=n, edit=AsyncMock())
+        return SimpleNamespace(message=msg, from_user=SimpleNamespace(id=1), answer=AsyncMock(),
+                               data=f"index#start#{channel}#300#10#{collection}")
+
+    async def test_restart_commits_partial_batch_and_restores_fifo(self):
+        from pyrogram import enums
+        paused = asyncio.Event()
+        offsets = []
+
+        async def iterate(chat, limit, offset):
+            offsets.append((chat, offset))
+            if len(offsets) == 1:
+                for n in range(11, 118):
+                    yield SimpleNamespace(id=n, empty=False, media=enums.MessageMediaType.VIDEO,
+                                          video=SimpleNamespace(file_size=3000000), caption=None)
+                paused.set()
+                await asyncio.Event().wait()
+            else:
+                yield SimpleNamespace(id=limit, empty=True)
+
+        async def save(batch, **kwargs):
+            return len(batch), 0, 0
+
+        bot = SimpleNamespace(iter_messages=iterate, edit_message_text=AsyncMock(),
+                              get_chat=AsyncMock(return_value=SimpleNamespace(title="Test", id=5)))
+        col = self.store.collection
+        with patch.object(index, "ADMINS", [1]), patch.object(index, "LOG_CHANNEL", 0), \
+             patch.object(index, "save_files_batch", side_effect=save):
+            task = asyncio.create_task(index.index_files(bot, self.request(1, "one")))
+            await asyncio.wait_for(paused.wait(), 2)
+            await index.index_files(bot, self.request(2, "two", "cloud"))
+            await index.index_files(bot, self.request(3, "three", "archive"))
+            self.assertEqual((await col.find_one({}))["jobs"][0]["cursor"], 110)
+            await index._detach()
+            await asyncio.gather(task, return_exceptions=True)
+            jobs = (await col.find_one({}))["jobs"]
+            self.assertEqual(jobs[0]["cursor"], 117)
+            self.assertEqual(jobs[0]["counts"]["saved"], 107)
+            self.assertEqual([j["collection"] for j in jobs], ["primary", "cloud", "archive"])
+            await self.store.release()
+            await index._restore(bot, index.IndexStore(col, 42))
+            await asyncio.wait_for(index._runner, 2)
+        self.assertEqual(offsets, [("one", 10), ("one", 117), ("two", 10), ("three", 10)])
+        self.assertEqual((await col.find_one({}))["jobs"], [])
+        self.assertIn("Messages checked: <code>108", bot.edit_message_text.await_args_list[1].args[2])
+
+    async def test_lease_fences_previous_worker(self):
+        col = self.store.collection
+        other = index.IndexStore(col, 42)
+        self.assertIsNone(await other.claim())
+        await col.update_one({}, {"$set": {"expires": 0}})
+        self.assertEqual(await other.claim(), [])
+        with self.assertRaises(index.QueueUnavailable):
+            await self.store.remove(1)
+
+    async def test_duplicate_expired_ack_hung_announcement_and_durable_cancel(self):
+        entered, release = asyncio.Event(), asyncio.Event()
+        runs = []
+
+        async def run(last, chat, *args):
+            runs.append(chat)
+            entered.set()
+            await release.wait()
+
+        async def hang(*args, **kwargs):
+            await asyncio.Event().wait()
+
+        with patch.object(index, "ADMINS", [1]), patch.object(index, "STATUS_IO_TIMEOUT", 0.05), \
+             patch.object(index, "index_files_to_db", side_effect=run):
+            first = self.request(1, "one")
+            task = asyncio.create_task(index.index_files(None, first))
+            await asyncio.wait_for(entered.wait(), 2)
+            await index.index_files(None, self.request(2, "one"))
+            second = self.request(3, "two")
+            second.answer.side_effect = TimeoutError()
+            await index.index_files(None, second)
+            second.message.edit.assert_awaited_once()
+            third = self.request(4, "three")
+            third.message.edit.side_effect = hang
+            with self.assertLogs("plugins.index", level="WARNING"):
+                await asyncio.wait_for(index.index_files(None, third), 1)
+            wrong = self.request(5, "other")
+            wrong.data = f'index#qdel#{index.INDEX_QUEUE[0]["id"]}'
+            await index.index_files(None, wrong)
+            first.data = "index#cancel#one#300#10"
+            await index.index_files(None, first)
+            jobs = (await self.store.collection.find_one({}))["jobs"]
+            self.assertEqual([j["chat"] for j in jobs], ["two", "three"])
+            third.message.edit.side_effect = None
+            release.set()
+            await asyncio.wait_for(task, 2)
+            self.assertEqual(runs, ["one", "two", "three"])
 
     async def test_queued_jobs_auto_start_in_fifo_order_and_support_removal(self):
         from pyrogram import enums
