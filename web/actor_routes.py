@@ -287,9 +287,38 @@ async def get_actor_photo(req):
 
 
 ACTOR_PROFILE_CSS = '''<style>
-.actor-page{max-width:1200px;margin:0 auto;padding:24px 20px 68px}
+.actor-page{max-width:1440px;margin:0 auto;padding:20px 16px 68px;overflow-wrap:anywhere}
+.actor-page .actor-top-bar :is(.actor-back,.actor-btn){min-height:40px;margin:0;padding:8px clamp(9px,4vw,18px);font-size:13px;white-space:nowrap}
+.actor-page .avatar-box-master.no-photo{display:grid;place-items:center;cursor:default}
+.avatar-box-master.no-photo>*{display:none}
+.avatar-box-master.no-photo:before{content:attr(data-initial);font:800 72px system-ui;color:var(--muted)}
+.actor-page .actor-search-panel{padding:12px;margin-bottom:16px}
+#actMovieWrap svg{flex:none;color:var(--muted)}
+.actor-page #actMovieWrap{padding-left:11px;gap:6px}
+.actor-page #actMovieWrap,.actor-page .cdd-wrap{min-height:41px;border-radius:8px}
+.actor-page #cddModeWrapActor{border-color:var(--accent)}
+.actor-page :is(.actor-tagpill,.actor-tag,.actor-link){max-width:100%;overflow-wrap:anywhere;white-space:normal}
+#actor_video_results.mode-none .file-card:not(.sel){background:var(--card);border:1px solid var(--border);box-shadow:var(--studio-shadow)}
+#actor_video_results.mode-none .file-card:has(>.fc-text-info)>.fc-body{order:0;padding:3px 11px 14px}
+#actor_video_results.mode-none .file-card>.fc-text-info{display:grid;grid-template-columns:auto auto minmax(0,1fr);justify-items:start;gap:6px;padding:11px 11px 9px}
+#actor_video_results.mode-none .fc-text-info>.source-pill{grid-area:1/3;justify-self:end;min-width:0;font-size:10px;white-space:normal}
+#actor_video_results.mode-none .fc-text-info>.tc-size{grid-area:1/1}
+#actor_video_results.mode-none .fc-text-info>.tc-dur{grid-area:1/2;--day:#874010;--tint:#ffe1be}
+#actor_video_results.mode-none .fc-text-info>.tc-res{grid-column:1/-1}
+#actor_video_results.mode-none .fc-text-info>:is(.tc-res,.tc-dur,.tc-size,.source-pill){box-shadow:0 2px 3px #0002;border-radius:6px}
+#actor_video_results.mode-none .fc-text-info>:is(.episode-chip,.show-group-btn){grid-column:1/-1}
+#actor_video_results.mode-none .file-card{container-type:inline-size}
+@container (max-width:270px){
+ #actor_video_results.mode-none .file-card>.fc-text-info{display:flex;flex-wrap:wrap}
+ #actor_video_results.mode-none .fc-text-info>.source-pill{margin-left:0}
+}
+@media(max-width:365px){
+ .actor-page .actor-top-bar :is(.actor-back,.actor-btn){padding:7px 8px;font-size:12px}
+ .actor-page :is(.actor-top-actions,.actor-top-bar,.actor-tab,.actor-tab-label){gap:4px}
+ .actor-page .actor-tab{font-size:11px;padding-inline:2px}
+ .actor-page .actor-tab-ico{font-size:12px}
+}
 .actor-top-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:16px}
-.actor-back{margin-bottom:0}
 .actor-top-actions{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
 .actor-btn{position:relative;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;gap:6px;background:var(--accent);color:#fff;border:0;border-radius:9px;padding:10px 18px;font-family:inherit;font-weight:800;font-size:13px;cursor:pointer;transition:transform .16s,background .16s,box-shadow .16s}
 .actor-btn:hover{background:var(--accent-hover);transform:translateY(-2px);box-shadow:0 8px 22px rgba(224,8,24,.35)}
@@ -315,7 +344,7 @@ ACTOR_PROFILE_CSS = '''<style>
 @keyframes actorPanelIn{from{opacity:.7;transform:translateY(8px)}to{opacity:1;transform:none}}
 .actor-header-wrap{display:flex;gap:26px;flex-wrap:wrap;background:var(--card);border:1px solid var(--border);border-radius:16px;padding:24px;margin-bottom:18px;width:100%;box-sizing:border-box}
 .avatar-box-master{position:relative;flex:0 0 240px;width:240px;max-width:100%;aspect-ratio:3/4;background:var(--bg3);border-radius:12px;overflow:hidden;border:1px solid var(--border);cursor:zoom-in}
-.avatar-box-master img{display:block;width:100%;height:100%;object-fit:cover;transition:transform .3s ease}
+.avatar-box-master img{object-position:center 35%;display:block;width:100%;height:100%;object-fit:cover;transition:transform .3s ease}
 .avatar-box-master:hover img{transform:scale(1.03)}
 .avatar-zoom-pill{position:absolute;right:10px;bottom:10px;display:inline-flex;align-items:center;gap:4px;background:rgba(0,0,0,.8);color:#fff;border:1px solid rgba(255,255,255,.4);border-radius:8px;padding:6px 9px;font-size:12px;font-weight:800;pointer-events:none}
 .actor-identity{flex:1;min-width:0}
@@ -334,7 +363,7 @@ ACTOR_PROFILE_CSS = '''<style>
 .actor-tagline{display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 14px}
 .actor-tagpill{background:var(--bg3);border:1px solid var(--border);border-radius:20px;padding:4px 10px;font-size:10.5px;font-weight:800;color:var(--muted);cursor:pointer;font-family:inherit;transition:border-color .15s,color .15s}
 .actor-tagpill:hover{border-color:var(--accent);color:var(--text)}
-.actor-tagpill b{color:var(--accent)}
+.actor-tagpill b{color:var(--brand-ink)}
 .actor-gallery-upload{display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:var(--card);border:1px dashed var(--border);border-radius:12px;padding:14px 16px;margin-bottom:16px}
 .actor-gallery-upload-copy{flex:1 1 200px;font-size:11px;font-weight:600;color:var(--muted)}
 .actor-gallery-choose{display:inline-flex;align-items:center;gap:6px;position:relative;overflow:hidden;padding:9px 14px;background:var(--bg3);border:1px dashed var(--border);color:var(--text);border-radius:8px;font-size:11.5px;font-weight:800;cursor:pointer;white-space:nowrap;transition:border-color .16s}
@@ -377,12 +406,13 @@ async def actor_profile_display(req):
     actor_name, tags_list, category = actor["name"], actor.get("tags", []), actor.get("category", "actor")
     links, gallery_list = _profile_links(actor), actor.get("gallery", [])
 
-    cat_badge = f'<span class="actor-category">{html.escape(str(category).title())}</span>'
+    cat_emoji = {"actor": "🎭", "app": "📱"}.get(category, "🌐")
+    cat_badge = f'<span class="actor-category">{cat_emoji} {html.escape(str(category).title())}</span>'
     t_html = "".join(
         f'<button type="button" class="actor-tag" onclick="searchActorTag({html.escape(fast_json(t), quote=True)})" title="Filter media by #{html.escape(t, quote=True)}">#{html.escape(t)}</button>'
         for t in tags_list
     )
-    tags_chips_html = f'<div class="actor-chips">{t_html}</div>'
+    tags_chips_html = f'<div class="actor-chips">{cat_badge}{t_html}</div>'
     s_html = "".join(
         f'<a class="actor-link" href="{html.escape(link["url"], quote=True)}" target="_blank" rel="noopener noreferrer">{html.escape(link["label"])}</a>'
         for link in links
@@ -401,8 +431,8 @@ async def actor_profile_display(req):
 
     admin_top_btns = (
         f'<div class="actor-top-actions">'
-        f'<button type="button" class="actor-btn" aria-label="Edit Profile" title="Edit Profile" onclick="openActorEditModal()"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 5l5 5M4 20l5-1L21 7a2 2 0 0 0 0-3l-1-1a2 2 0 0 0-3 0L5 15z"/></svg></button>'
-        f'<button type="button" class="actor-btn ghost" aria-label="Delete profile" title="Delete profile" onclick="deleteActorProfile(\'{actor_id}\')"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 14q0 1 1 1h10q1 0 1-1l1-14M10 10v7m4-7v7"/></svg></button>'
+        f'<button type="button" class="actor-btn" aria-label="Edit Profile" title="Edit Profile" onclick="openActorEditModal()">✏️ Edit Profile</button>'
+        f'<button type="button" class="actor-btn ghost" aria-label="Delete profile" title="Delete profile" onclick="deleteActorProfile(\'{actor_id}\')">🗑️ Delete</button>'
         f'</div>'
         if role == 'admin' else ""
     )
@@ -410,11 +440,11 @@ async def actor_profile_display(req):
     video_tag_pills = "".join(
         f'<button type="button" class="actor-tagpill" onclick="searchActorTag({html.escape(fast_json(t), quote=True)})">🏷️ <b>#{html.escape(t)}</b></button>'
         for t in tags_list[:12]
-    ) or f'<span class="actor-tagpill">🏷️ No search tags — searching by <b>{html.escape(actor_name)}</b></span>'
+    ) or f'<span class="actor-tagpill">🏷️ <b>#{html.escape(actor_name)}</b></span>'
 
     tags_json_payload = html.escape(fast_json(tags_list))
     gallery_json_payload = fast_json(gallery_urls)
-    safe_bio = html.escape(actor.get("bio", ""))
+    safe_bio = html.escape(actor.get("bio") or "")
     bio_html = safe_bio if safe_bio else '<span style="color:var(--muted)">No description available.</span>'
     photo_v = quote(str(actor.get("photo_revision") or actor.get("photo_updated_at") or actor.get("created_at") or 0), safe="")
     profile_edit_modal = f'''
@@ -440,13 +470,19 @@ async def actor_profile_display(req):
     ap_sel_none = " selected" if DEFAULT_MEDIA_MODE == "none" else ""
 
     gallery_badge = f'<span class="actor-tab-badge">{len(gallery_list)}</span>'
-    actor_page_markup = f'''{ACTOR_PROFILE_CSS}<main class="actor-page"><div class="actor-top-bar"><a class="actor-back back-pill-btn" href="/actors" aria-label="Back to actors" onclick="return backToActors(event)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg></a>{admin_top_btns}</div><div class="actor-header-wrap"><button type="button" aria-label="Enlarge profile image" class="avatar-box-master" data-initial="{html.escape((actor_name.strip() or '?')[:1].upper(), quote=True)}" onclick="openLightbox('/api/actor/photo?id={actor_id}&v={photo_v}',-1)"><img fetchpriority="high" id="actorMasterAvatarImage" onerror="this.parentElement.classList.add('no-photo')" onload="this.parentElement.classList.remove('no-photo')" src="/api/actor/photo?id={actor_id}&v={photo_v}" alt="{html.escape(actor_name, quote=True)} profile photo"><span class="avatar-zoom-pill" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg></span></button>
-        <div class="actor-identity">{cat_badge}<h1>{html.escape(actor_name)}</h1></div>
+    actor_page_markup = f'''{ACTOR_PROFILE_CSS}<main class="actor-page"><div class="actor-top-bar"><a class="actor-back back-pill-btn" href="/actors" aria-label="Back to actors" onclick="return backToActors(event)">← Back</a>{admin_top_btns}</div>
+    <div class="actor-tab-bar" role="tablist"><button type="button" id="actorInfoTabBtn" class="actor-tab active" aria-pressed="true" role="tab" aria-selected="true" aria-controls="tab-info" tabindex="0" data-tab="overview" onclick="switchActorTab(event,'tab-info')"><span class="actor-tab-ico" aria-hidden="true">ℹ️</span><span class="actor-tab-label">Overview</span></button><button type="button" id="actorMediaTabBtn" class="actor-tab" aria-pressed="false" role="tab" aria-selected="false" aria-controls="tab-video" tabindex="-1" data-tab="videos" onclick="switchActorTab(event,'tab-video')"><span class="actor-tab-ico" aria-hidden="true">🎬</span><span class="actor-tab-label">Videos</span></button><button type="button" id="actorGalleryTabBtn" class="actor-tab" aria-pressed="false" role="tab" aria-selected="false" aria-controls="tab-gallery" tabindex="-1" data-tab="gallery" onclick="switchActorTab(event,'tab-gallery')"><span class="actor-tab-ico" aria-hidden="true">🖼️</span><span class="actor-tab-label">Gallery{gallery_badge}</span></button></div>
+    <div id="tab-info" class="actor-panel active" role="tabpanel" aria-labelledby="actorInfoTabBtn">
+      <div class="actor-header-wrap"><button type="button" aria-label="Enlarge profile image" class="avatar-box-master" data-initial="{html.escape((actor_name.strip() or '?')[:1].upper(), quote=True)}" onclick="openLightbox(this.querySelector('img').src,-1)"><img fetchpriority="high" id="actorMasterAvatarImage" onerror="this.parentElement.disabled=true;this.parentElement.classList.add('no-photo')" onload="this.parentElement.disabled=false;this.parentElement.classList.remove('no-photo')" src="/api/actor/photo?id={actor_id}&v={photo_v}" alt="{html.escape(actor_name, quote=True)} profile photo"><span class="avatar-zoom-pill" aria-hidden="true">🔍 Enlarge</span></button>
+        <div class="actor-identity">
+          <h1>{html.escape(actor_name)}</h1>
+          {tags_chips_html}
+          <div class="actor-bio-copy">{bio_html}</div>
+          {social_html}
+        </div>
+      </div>
     </div>
-    <div class="actor-tab-bar" role="tablist"><button type="button" id="actorInfoTabBtn" class="actor-tab active" aria-pressed="true" role="tab" aria-selected="true" aria-controls="tab-info" tabindex="0" data-tab="overview" onclick="switchActorTab(event,'tab-info')"><span class="actor-tab-label">Overview</span></button><button type="button" id="actorMediaTabBtn" class="actor-tab" aria-pressed="false" role="tab" aria-selected="false" aria-controls="tab-video" tabindex="-1" data-tab="videos" onclick="switchActorTab(event,'tab-video')"><span class="actor-tab-label">Videos</span></button><button type="button" id="actorGalleryTabBtn" class="actor-tab" aria-pressed="false" role="tab" aria-selected="false" aria-controls="tab-gallery" tabindex="-1" data-tab="gallery" onclick="switchActorTab(event,'tab-gallery')"><span class="actor-tab-label">Gallery{gallery_badge}</span></button></div>
-    <div id="tab-info" class="actor-panel active" role="tabpanel" aria-labelledby="actorInfoTabBtn"><div class="profile-story">
-        <h2>About</h2><div class="actor-bio-copy">{bio_html}</div>{tags_chips_html}{social_html}
-    </div></div><div id="tab-video" class="actor-panel" role="tabpanel" aria-labelledby="actorMediaTabBtn"><div class="actor-tagline">{video_tag_pills}</div><div class="search-box actor-search-panel"><div class="search-row1"><div class="search-wrap" id="actMovieWrap"><input type="text" id="actor_movie_q" value="" placeholder="Search inside this profile..." class="search-input"><button type="button" class="search-clear" id="actMovieClear" aria-label="Clear search" hidden>&times;</button><span class="search-spinner" id="actMovieSpinner"></span></div><div class="cdd-wrap gf-wrap" id="cddGfWrapActor" onclick="toggleActorCdd('gf',event)"><button type="button" class="cdd-btn" id="cddGfBtnActor" aria-label="Group filter: All" aria-expanded="false" aria-controls="cddGfMenuActor"><span class="cdd-kicker">Group:</span><span id="cddGfLabelActor">All</span></button><span class="cdd-arrow" aria-hidden="true">&#9660;</span><div class="cdd-menu" id="cddGfMenuActor" style="display:none"><button type="button" class="cdd-item selected" data-val="all" onclick="pickActorGF('all','All',this,event)">All</button><button type="button" class="cdd-item" data-val="group" onclick="pickActorGF('group','Group',this,event)">Group</button><button type="button" class="cdd-item" data-val="single" onclick="pickActorGF('single','UnGroup',this,event)">UnGroup</button></div></div></div><div class="search-row2"><div class="cdd-wrap" id="cddColWrapActor" onclick="toggleActorCdd('col',event)"><button type="button" class="cdd-btn" id="cddColBtnActor" aria-label="Collection filter: All" aria-expanded="false" aria-controls="cddColMenuActor"><span class="cdd-kicker">Source:</span><span id="cddColLabelActor">All</span></button><span class="cdd-arrow" aria-hidden="true">&#9660;</span><div class="cdd-menu" id="cddColMenuActor" style="display:none"><button type="button" class="cdd-item selected" data-val="all" onclick="pickActorCol('all','All',this,event)">All</button><button type="button" class="cdd-item" data-val="primary" onclick="pickActorCol('primary','🟢 Primary',this,event)">🟢 Primary</button><button type="button" class="cdd-item" data-val="cloud" onclick="pickActorCol('cloud','🔵 Cloud',this,event)">🔵 Cloud</button><button type="button" class="cdd-item" data-val="archive" onclick="pickActorCol('archive','🟣 Archive',this,event)">🟣 Archive</button></div></div><div class="cdd-wrap" id="cddModeWrapActor" onclick="toggleActorCdd('mode',event)"><button type="button" class="cdd-btn" id="cddModeBtnActor" aria-label="View mode filter" aria-expanded="false" aria-controls="cddModeMenuActor"><span class="cdd-kicker">View:</span><span id="cddModeLabelActor">{ap_mode_lbl}</span></button><span class="cdd-arrow" aria-hidden="true">&#9660;</span><div class="cdd-menu" id="cddModeMenuActor" style="display:none"><button type="button" class="cdd-item{ap_sel_tg}" data-val="tg" onclick="pickActorMode('tg','🖼️ Poster',this,event)">🖼️ Poster</button><button type="button" class="cdd-item{ap_sel_none}" data-val="none" onclick="pickActorMode('none','📄 Text',this,event)">📄 Text</button></div></div></div></div><div id="actor_video_results" class="res-grid"></div><div class="pagination" id="actor_page_box" style="display:none"><button class="pg-btn" id="actor_pBtn" onclick="actorPagePrev()" disabled>Previous</button><span class="pg-info" id="actor_pgInfo">Page 1</span><button class="pg-btn" id="actor_nBtn" onclick="actorPageNext()">Next</button></div></div><div id="tab-gallery" class="actor-panel" role="tabpanel" aria-labelledby="actorGalleryTabBtn">{gallery_grid_html}</div></main><div id="actorLightboxModal" class="lightbox" onclick="closeLightbox()"><button type="button" class="lightbox-close" aria-label="Close lightbox" onclick="closeLightbox()">&times;</button><button type="button" class="lightbox-nav lightbox-prev" id="lbPrevBtn" aria-label="Previous photo" onclick="stepLightbox(-1,event)">&#8249;</button><img id="lightboxTargetImg" class="lightbox-img" src="" onclick="event.stopPropagation()"><button type="button" class="lightbox-nav lightbox-next" id="lbNextBtn" aria-label="Next photo" onclick="stepLightbox(1,event)">&#8250;</button><div class="lightbox-counter" id="lbCounter" hidden></div></div><input type="hidden" id="actor_master_tags_payload" value="{tags_json_payload}">{profile_edit_modal}'''
+    <div id="tab-video" class="actor-panel" role="tabpanel" aria-labelledby="actorMediaTabBtn"><div class="actor-tagline">{video_tag_pills}</div><div class="search-box actor-search-panel"><div class="search-row1"><div class="search-wrap" id="actMovieWrap"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input type="text" aria-label="Search inside this profile" id="actor_movie_q" value="" placeholder="Search inside this profile..." class="search-input"><button type="button" class="search-clear" id="actMovieClear" aria-label="Clear search" hidden>&times;</button><span class="search-spinner" id="actMovieSpinner"></span></div><div class="cdd-wrap gf-wrap" id="cddGfWrapActor" onclick="toggleActorCdd('gf',event)"><button type="button" class="cdd-btn" id="cddGfBtnActor" aria-label="Group filter: All" aria-expanded="false" aria-controls="cddGfMenuActor"><span class="cdd-kicker">Group:</span><span id="cddGfLabelActor">All</span></button><span class="cdd-arrow" aria-hidden="true">&#9660;</span><div class="cdd-menu" id="cddGfMenuActor" style="display:none"><button type="button" class="cdd-item selected" data-val="all" onclick="pickActorGF('all','All',this,event)">All</button><button type="button" class="cdd-item" data-val="group" onclick="pickActorGF('group','Group',this,event)">Group</button><button type="button" class="cdd-item" data-val="single" onclick="pickActorGF('single','UnGroup',this,event)">UnGroup</button></div></div></div><div class="search-row2"><div class="cdd-wrap" id="cddColWrapActor" onclick="toggleActorCdd('col',event)"><button type="button" class="cdd-btn" id="cddColBtnActor" aria-label="Collection filter: All" aria-expanded="false" aria-controls="cddColMenuActor"><span class="cdd-kicker">Source:</span><span id="cddColLabelActor">All</span></button><span class="cdd-arrow" aria-hidden="true">&#9660;</span><div class="cdd-menu" id="cddColMenuActor" style="display:none"><button type="button" class="cdd-item selected" data-val="all" onclick="pickActorCol('all','All',this,event)">All</button><button type="button" class="cdd-item" data-val="primary" onclick="pickActorCol('primary','🟢 Primary',this,event)">🟢 Primary</button><button type="button" class="cdd-item" data-val="cloud" onclick="pickActorCol('cloud','🔵 Cloud',this,event)">🔵 Cloud</button><button type="button" class="cdd-item" data-val="archive" onclick="pickActorCol('archive','🟣 Archive',this,event)">🟣 Archive</button></div></div><div class="cdd-wrap" id="cddModeWrapActor" onclick="toggleActorCdd('mode',event)"><button type="button" class="cdd-btn" id="cddModeBtnActor" aria-label="View mode filter" aria-expanded="false" aria-controls="cddModeMenuActor"><span class="cdd-kicker">View:</span><span id="cddModeLabelActor">{ap_mode_lbl}</span></button><span class="cdd-arrow" aria-hidden="true">&#9660;</span><div class="cdd-menu" id="cddModeMenuActor" style="display:none"><button type="button" class="cdd-item{ap_sel_tg}" data-val="tg" onclick="pickActorMode('tg','🖼️ Poster',this,event)">🖼️ Poster</button><button type="button" class="cdd-item{ap_sel_none}" data-val="none" onclick="pickActorMode('none','📄 Text',this,event)">📄 Text</button></div></div></div></div><div id="actor_video_results" class="res-grid"></div><div class="pagination" id="actor_page_box" style="display:none"><button class="pg-btn" id="actor_pBtn" onclick="actorPagePrev()" disabled>Previous</button><span class="pg-info" id="actor_pgInfo">Page 1</span><button class="pg-btn" id="actor_nBtn" onclick="actorPageNext()">Next</button></div></div><div id="tab-gallery" class="actor-panel" role="tabpanel" aria-labelledby="actorGalleryTabBtn">{gallery_grid_html}</div></main><div id="actorLightboxModal" class="lightbox" onclick="closeLightbox()"><button type="button" class="lightbox-close" aria-label="Close lightbox" onclick="closeLightbox()">&times;</button><button type="button" class="lightbox-nav lightbox-prev" id="lbPrevBtn" aria-label="Previous photo" onclick="stepLightbox(-1,event)">&#8249;</button><img id="lightboxTargetImg" class="lightbox-img" src="" onclick="event.stopPropagation()"><button type="button" class="lightbox-nav lightbox-next" id="lbNextBtn" aria-label="Next photo" onclick="stepLightbox(1,event)">&#8250;</button><div class="lightbox-counter" id="lbCounter" hidden></div></div><input type="hidden" id="actor_master_tags_payload" value="{tags_json_payload}">{profile_edit_modal}'''
 
     actor_page_js = f'''
 function backToActors(e){{
@@ -629,7 +665,6 @@ function activateActorTab(name,init){{
         t.tabIndex=on?0:-1;
         if(on&&t.dataset.tab)activeTabName=t.dataset.tab;
     }});
-    document.querySelector('.actor-page').classList.toggle('browsing',tId!=='tab-info');
     if(tId==='tab-video'){{
         if(!actVideosLoaded)triggerActorSearchAjax();
         else animateLibrary(document.getElementById('actor_video_results'));

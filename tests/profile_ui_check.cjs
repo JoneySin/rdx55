@@ -8,6 +8,7 @@ const assert = require('node:assert/strict');
   const base=process.env.ALL2_UI_URL||'http://127.0.0.1:8765';
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',route=>route.request().url().startsWith(base+'/')?route.continue():route.abort());
+  await page.route('**/api/actor/photo?*',route=>route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="300" height="400"><rect width="300" height="400" fill="teal"/></svg>'}));
   await page.goto(base+'/actor/65ab12345678901234567890');
   assert.equal(await page.getByText('Change Avatar').count(),0);
   assert.equal(await page.locator('#avatarUpdateInput').count(),0);
@@ -17,9 +18,20 @@ const assert = require('node:assert/strict');
   assert.equal(await page.locator('.actor-gallery-choose input').getAttribute('multiple'),'');
   await page.getByRole('tab',{name:'Videos',exact:false}).click();
   assert.equal(await page.locator('#tab-video').isVisible(),true);
+  assert.equal(await page.locator('.actor-header-wrap').isVisible(),false);
+  assert.equal(await page.locator('.actor-search-panel').isVisible(),true);
+  assert.equal(await page.locator('.actor-top-actions').isVisible(),true);
   await page.getByRole('tab',{name:'Overview',exact:false}).click();
   for(const width of [320,1100]){
     await page.setViewportSize({width,height:720});
+    const tabs=await page.locator('.actor-tab-bar').boundingBox();
+    const avatar=await page.locator('#tab-info .avatar-box-master').boundingBox();
+    assert.ok(avatar.y>=tabs.y+tabs.height);
+    if(width===320){
+      const title=await page.locator('.actor-identity h1').boundingBox();
+      assert.ok(title.y>=avatar.y+avatar.height);
+      assert.ok(Math.abs(avatar.width/avatar.height-.75)<.01);
+    }
     for(const theme of ['dark','light']){
       await page.evaluate(theme=>document.body.classList.toggle('light',theme==='light'),theme);
       const dims=await page.evaluate(()=>({view:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth}));
@@ -58,6 +70,13 @@ const assert = require('node:assert/strict');
   const old=await page.locator('#actorMasterAvatarImage').getAttribute('src');
   await modal.locator('.profile-file').setInputFiles({name:'photo.gif',mimeType:'image/gif',buffer:Buffer.from('47494638396101000100800000000000ffffff21f90401000000002c00000000010001000002024401003b','hex')});
   await page.waitForFunction(old=>document.querySelector('#actorMasterAvatarImage').getAttribute('src')!==old,old);
+  await modal.locator('.em-close').click();
+  await page.locator('.avatar-box-master').click();
+  await page.locator('#actorLightboxModal').waitFor();
+  assert.equal(await page.locator('#lightboxTargetImg').evaluate(el=>el.src),await page.locator('#actorMasterAvatarImage').evaluate(el=>el.src));
+  await page.keyboard.press('Escape');
+  await page.locator('#actorLightboxModal').waitFor({state:'hidden'});
+  await page.getByRole('button',{name:'Edit Profile'}).click();
   assert.equal(await modal.locator('[data-profile-links] .profile-link-row').count(),3);
   assert.equal(await modal.locator('[name=link_label]').first().inputValue(),'Instagram');
   assert.equal(await modal.locator('[name=link_url]').first().inputValue(),'https://instagram.com/legacy');
