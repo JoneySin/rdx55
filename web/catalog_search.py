@@ -3,7 +3,8 @@ from urllib.parse import urlencode
 
 from aiohttp import web
 
-from web.web_assets import fast_json
+from web.web_assets import fast_json, fast_json_response
+from web.catalog_cards import catalog_cards
 
 # Listing cards need no biographies, photo galleries, post bodies or video lists.
 _CARD_FIELDS = {
@@ -45,6 +46,20 @@ async def catalog_page(collection, query, offset=0, *, kind=None):
     docs = await (collection.find(query, projection).sort(CATALOG_SORT).skip(offset)
                   .limit(CATALOG_PAGE_SIZE + 1).to_list(length=CATALOG_PAGE_SIZE + 1))
     return docs[:CATALOG_PAGE_SIZE], len(docs) > CATALOG_PAGE_SIZE
+
+
+async def catalog_response(req, role, collection, *, kind):
+    if not role:
+        return fast_json_response({"error": "Access denied."}, status=403)
+    profile = kind == 'actor'
+    category = req.query.get('cat' if profile else 'category', '').strip()
+    query = catalog_filter(req.query.get('q', '').strip(), category, kind=kind, admin=role == 'admin')
+    try:
+        items, more = await catalog_page(collection, query, req.query.get('offset', 0), kind=kind)
+    except Exception:
+        noun = 'Profile' if profile else 'Post'
+        return fast_json_response({"error": f"{noun} search temporarily unavailable."}, status=503)
+    return fast_json_response({"html": catalog_cards(items, kind), "has_next": more})
 
 
 def catalog_form_result(req, destination, error=None, status=400):

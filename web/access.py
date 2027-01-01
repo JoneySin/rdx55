@@ -6,6 +6,7 @@ from aiohttp import web
 
 from database.users_chats_db import web_db
 from web import search_api
+from web.theme import PALETTE, THEME_JS
 from web.stream_routes import PUBLIC_MEDIA_ROUTES
 from web.login_routes import _is_https
 from web.web_assets import get_auth, get_media_auth, _css_path, _js_path
@@ -45,8 +46,11 @@ async def telegram_media(req):
 _LAUNCH = """<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Admin sign in</title>
-<style>body{background:#000;color:white;text-align:center;margin:30vh auto;font:16px system-ui}
-a{color:white;background:#cf0017;padding:12px 20px;border-radius:9px;text-decoration:none}</style>
+<script>""" + THEME_JS + """</script>
+<style>""" + PALETTE + """
+body{background:var(--bg);color:var(--text);text-align:center;margin:30vh auto;font:16px system-ui}
+a{display:inline-block;color:white;background:var(--accent);padding:12px 20px;border-radius:9px;text-decoration:none}
+a:hover{background:var(--accent-hover)}</style>
 </head><body><p id="status">Checking admin access…</p><a href="/login">Admin sign in</a>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script>

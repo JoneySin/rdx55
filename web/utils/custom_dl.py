@@ -1,6 +1,5 @@
 import asyncio
 import logging
-import os
 import time
 from collections import deque
 from lru import LRU
@@ -9,12 +8,15 @@ from pyrogram import Client, utils, raw
 import pyrogram.errors as _herr
 from pyrogram.errors import FloodWait
 from pyrogram.file_id import FileId, FileType, ThumbnailSource
+from info import positive_setting
+from shared_work import shared_read
 from utils import temp
 
 logger = logging.getLogger(__name__)
 
-PREFETCH = max(1, int(os.environ.get("STREAM_PREFETCH", "2")))
-FETCH_CONCURRENCY = max(1, int(os.environ.get("STREAM_FETCH_CONCURRENCY", "2")))
+# Bound the queued data per viewer even on a multi-gigabyte range.
+PREFETCH = positive_setting("STREAM_PREFETCH", 2, maximum=8)
+FETCH_CONCURRENCY = positive_setting("STREAM_FETCH_CONCURRENCY", 2)
 
 _fetch_sem = None
 _fetch_cooldown_until = 0.0
@@ -58,9 +60,14 @@ def range_blocks(first, length):
     while pos < end:
         remaining = end - pos
         if pos == first:
-            # Deliver half a block sooner on long plays. On a seek, avoid
-            # downloading the unused prefix of the preceding MiB.
-            cap = _MAX_BLOCK // 2 if remaining > _MAX_BLOCK else _MAX_BLOCK
+            # Start long plays with a quarter MiB, then return to full blocks
+            # on the next MiB boundary. Tiny probes stay as small as 4 KiB.
+            cap = _MAX_BLOCK
+            if pos % _MAX_BLOCK:
+                # Do not read from zero again on a resumed or unaligned range.
+                cap //= 2
+            elif remaining >= _MAX_BLOCK:
+                cap //= 4
             remaining = min(remaining, cap - pos % cap)
         else:
             # The next aligned boundary allows us to resume full-size reads.
@@ -125,7 +132,7 @@ class TGCustomYield:
         return loop.create_task(_warm())
 
     @staticmethod
-    async def get_location(f: FileId):
+    def get_location(f: FileId):
         if f.file_type == FileType.CHAT_PHOTO:
             if f.chat_id > 0:
                 peer = raw.types.InputPeerUser(user_id=f.chat_id, access_hash=f.chat_access_hash)
@@ -188,45 +195,42 @@ class TGCustomYield:
                 await asyncio.sleep(0.4 * (attempt + 1))
         return b""
 
+    async def _fetch_block(self, key, ms, loc, file_size):
+        _, offset, limit = key
+        data = await self._get_chunk(ms, loc, offset, limit)
+        # Only a known EOF may shorten a block. Publish once, before waking readers.
+        if data and (len(data) == limit or (len(data) < limit and offset + len(data) == file_size)):
+            self._recent_chunks[key] = (time.monotonic() + 15, data)
+        return data
+
     async def _read_chunk(self, props, ms, loc, offset, limit, file_size=None):
-        # A seek or codec probe may ask for just a few bytes of a larger
-        # already fetched block. Reuse only the same authenticated FileId.
+        # A seek or codec probe may fit in a larger cached or in-flight read.
+        # Only share blocks from the same authenticated FileId object.
+        if limit <= 0:
+            raise ValueError("Read size must be positive")
         now = time.monotonic()
+        key = None
         size = limit
         while size <= _MAX_BLOCK:
             start = offset - offset % size
-            cached = self._recent_chunks.get((props, start, size))
+            candidate = (props, start, size)
+            cached = self._recent_chunks.get(candidate)
             if cached and cached[0] > now:
                 cut = offset - start
                 return cached[1][cut:cut + limit]
+            if key is None and candidate in self._chunk_reads:
+                key = candidate
             size *= 2
 
-        key = (props, offset, limit)
-        task = self._chunk_reads.get(key)
-        if task is None:
-            task = asyncio.create_task(self._get_chunk(ms, loc, offset, limit))
-            task.readers = 0
-            self._chunk_reads[key] = task
-        task.readers += 1
-        try:
-            data = await asyncio.shield(task)
-            # A short block is reusable only if it reaches the known EOF.
-            if data and (len(data) == limit or offset + len(data) == file_size):
-                self._recent_chunks[key] = (time.monotonic() + 15, data)
-            return data
-        finally:
-            task.readers -= 1
-            if not task.readers:
-                self._chunk_reads.pop(key, None)
-                if not task.done():
-                    task.cancel()
-                    await asyncio.gather(task, return_exceptions=True)
-                elif not task.cancelled():
-                    task.exception()
+        key = key or (props, offset, limit)
+        data = await shared_read(self._chunk_reads, key, self._fetch_block,
+                                 key, ms, loc, file_size, cancel_when_idle=True)
+        cut = offset - key[1]
+        return data[cut:cut + limit]
 
     async def yield_file(self, props: FileId, first: int, length: int, file_size: int):
         ms = await self.generate_media_session(self.main_bot, props)
-        loc = await self.get_location(props)
+        loc = self.get_location(props)
         blocks = range_blocks(first, length)
         pending = deque()
 

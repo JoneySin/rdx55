@@ -81,16 +81,16 @@ _CSS = """<style>
 .rb-more:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .rb-meta{display:flex;flex-wrap:wrap;gap:5px;align-items:center;font-size:10px;font-weight:700;color:var(--muted)}
 .rb-chip{background:var(--bg3);border:1px solid var(--border);border-radius:5px;padding:2px 6px;white-space:nowrap}
-.rb-chip.primary{color:var(--source-primary);border-color:rgba(34,197,94,.5)}
-.rb-chip.cloud{color:var(--source-cloud);border-color:rgba(96,165,250,.5)}
-.rb-chip.archive{color:var(--source-archive);border-color:rgba(251,146,60,.5)}
+.rb-chip.primary{color:var(--source-primary);border-color:color-mix(in srgb,currentColor 50%,transparent)}
+.rb-chip.cloud{color:var(--source-cloud);border-color:color-mix(in srgb,currentColor 50%,transparent)}
+.rb-chip.archive{color:var(--source-archive);border-color:color-mix(in srgb,currentColor 50%,transparent)}
 .rb-date{font-size:10px;color:var(--muted);line-height:1.4}
 .rb-actions{display:none;position:absolute;top:8px;right:8px;z-index:45;min-width:172px;flex-direction:column;gap:5px;padding:6px;background:var(--bg2);border:1px solid var(--accent);border-radius:10px;box-shadow:0 12px 30px rgba(0,0,0,.32)}
 .rb-card.rb-active .rb-actions{display:flex}
 .rb-actions .rb-btn{width:100%;padding:9px 11px;font-size:11px;text-align:left}
-.rb-btn.restore{color:var(--source-primary);border-color:rgba(34,197,94,.45);background:rgba(34,197,94,.08)}
-.rb-btn.restore:hover{background:rgba(34,197,94,.16);border-color:var(--source-primary);color:var(--source-primary)}
-.rb-btn.purge{color:var(--brand-label);border-color:rgba(var(--accent-rgb),.45);background:rgba(var(--accent-rgb),.08)}
+.rb-btn.restore{color:var(--source-primary);border-color:color-mix(in srgb,currentColor 45%,transparent);background:color-mix(in srgb,currentColor 8%,transparent)}
+.rb-btn.restore:hover{background:color-mix(in srgb,currentColor 16%,transparent);border-color:var(--source-primary);color:var(--source-primary)}
+.rb-btn.purge{color:var(--brand-label);border-color:var(--brand-line);background:rgba(var(--accent-rgb),.08)}
 .rb-btn.purge:hover{background:var(--accent-hover);border-color:var(--accent);color:#fff}
 #rbRetry[hidden],.rb-conflict[hidden]{display:none}
 .rb-conflict{position:fixed;inset:0;z-index:12000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.7)}
@@ -128,7 +128,7 @@ _CSS = """<style>
 .rb-failed .rb-btn{min-height:40px;padding:9px 7px}
 .rb-failed .rb-fixes .purge{color:var(--brand-label);background:transparent}
 .rb-failed .rb-fixes .purge:hover{background:var(--accent);color:white}
-.rb-failed .rb-issue{margin-top:5px;border-left:3px solid #e39c44}
+.rb-failed .rb-issue{margin-top:5px;border-left:3px solid var(--source-archive)}
 .rb-failed .rb-issue small{font-variant-numeric:tabular-nums}
 .rb-failed .rb-advice{font-size:12px;line-height:1.5;margin-top:3px;color:var(--muted)}
 .rb-failed .rb-grid.mode-poster .rb-body{flex:1;padding:14px}
@@ -988,12 +988,7 @@ async def _move_active_copies(fid, owner, copies, *, require_all=False):
             if await col.find_one({'_id': fid}, {'_id': 1}):
                 failed += 1  # A changed, failed or newly added source remains.
                 break
-    bases = {f'{name}:{fid}' for name in recycle_db.FILE_COLLECTIONS}
-    prefixes = tuple(base + ':' for base in bases)
-    for key in list(search_api.thumb_cache.keys()):
-        if key in bases or key.startswith(prefixes):
-            search_api.thumb_cache.pop(key, None)
-    search_api._invalidate_search_caches()
+    search_api._invalidate_file_caches(fid)
     if failed:
         return web.json_response({'error': 'Some copies or group cleanup could not be completed. Check the library and bin before retrying.', 'moved': moved}, status=409, dumps=fast_json)
     return web.json_response({'success': True, 'moved': moved}, dumps=fast_json)
@@ -1168,17 +1163,8 @@ async def api_recycle_restore(req):
     result = await restore_recycle_file(str(data.get('id') or ''), replace=replace, revision=revision)
     # A failed operation can still have written part of a restore. Don't leave
     # cached search results or thumbnails showing the pre-restore record.
-    try:
-        from web.search_api import _invalidate_search_caches, thumb_cache, FILE_COLLECTIONS
-        _invalidate_search_caches()
-        fid = (original or {}).get('_id')
-        if fid is not None:
-            prefixes = [f'{name}:{fid}' for name in FILE_COLLECTIONS]
-            for key in thumb_cache.keys():
-                if any(key == prefix or key.startswith(prefix + ':') for prefix in prefixes):
-                    thumb_cache.pop(key, None)
-    except Exception:
-        pass
+    from web.search_api import _invalidate_file_caches
+    _invalidate_file_caches((original or {}).get('_id'))
     if not result.get('ok'):
         if result.get('conflict'):
             return web.json_response({key: result[key] for key in

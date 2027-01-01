@@ -182,6 +182,73 @@ var MediaView = {
         });
     }
 };
+// Dashboard and profile videos share filter state, keyboard focus and mode changes.
+// The owner supplies only the grid ID, element suffix and search callback.
+function mediaFilters(suffix, grid, search) {
+    const part = (kind, name) => document.getElementById('cdd'+kind+name+suffix);
+    const controls = ['Gf','Col','Mode'];
+    function close() {
+        for (const kind of controls) {
+            part(kind,'Menu').style.display='none';
+            const button=part(kind,'Btn');
+            button.classList.remove('open');
+            button.setAttribute('aria-expanded','false');
+        }
+    }
+    function toggle(kind, event) {
+        event?.stopPropagation();
+        const button=part(kind,'Btn');
+        const wasOpen=button.getAttribute('aria-expanded')==='true';
+        close();
+        if(wasOpen)return;
+        part(kind,'Menu').style.display='block';
+        button.classList.add('open');
+        button.setAttribute('aria-expanded','true');
+    }
+    function sync(kind,value,label) {
+        const name={Gf:'Group',Col:'Collection',Mode:'View mode'}[kind];
+        const mode=kind==='Mode';
+        const text=mode ? (value==='none'?'Text':'Poster') : label;
+        part(kind,'Label').textContent=mode ? (value==='none'?'📄 ':'🖼️ ')+text : text;
+        part(kind,'Btn').setAttribute('aria-label',name+' filter: '+text);
+        if(!mode)part(kind,'Wrap').classList.toggle('filter-active',value!=='all');
+        part(kind,'Menu').querySelectorAll('.cdd-item').forEach(item=>{
+            item.classList.toggle('selected',item.dataset.val===value);
+        });
+    }
+    function changeMode(value,persist) {
+        if(value===pMode)return;
+        pMode=value;
+        if(persist)MediaView.set(value);
+        sync('Mode',value);
+        repaintMediaRows(grid);
+    }
+    function pick(kind,value,label,event) {
+        close();
+        if(event?.detail===0)part(kind,'Btn').focus();
+        if(kind==='Mode')return changeMode(value,true);
+        sync(kind,value,label);
+        search(kind,value);
+    }
+    for(const kind of controls) {
+        part(kind,'Wrap').addEventListener('click',e=>toggle(kind,e));
+        part(kind,'Menu').addEventListener('click',event=>{
+            event.stopPropagation();
+            const item=event.target.closest('.cdd-item');
+            if(item)pick(kind,item.dataset.val,item.textContent,event);
+        });
+    }
+    document.addEventListener('click',close);
+    document.addEventListener('keydown',e=>{
+        if(e.key!=='Escape')return;
+        const open=controls.find(kind=>part(kind,'Btn').getAttribute('aria-expanded')==='true');
+        if(open){close();part(open,'Btn').focus();}
+    });
+    sync('Mode',pMode);
+    MediaView.subscribe(value=>changeMode(value==='text'?'none':'tg',false));
+    return close;
+}
+
 function mediaEscape(value) {
     return String(value == null ? '' : value).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 }

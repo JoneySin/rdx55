@@ -29,9 +29,9 @@ from utils import temp, get_size, get_duration_str
 from stream_security import sign_params, STREAM_TTL, verify
 from info import BIN_CHANNEL, ADMINS, is_bot_admin, BOT_TOKEN, MAX_WEB_RESULTS, MAX_THUMB_CACHE, MEDIA_STORAGE_CHANNEL
 from database.ia_filterdb import (
-    COLLECTIONS, FILE_COLLECTIONS, FILE_PROJECTION, GROUP_PROJECTION, GROUP_LIBRARY_ORDER,
+    COLLECTIONS, FILE_COLLECTIONS, FILE_PROJECTION, GROUP_HIT_PROJECTION, GROUP_PROJECTION, GROUP_LIBRARY_ORDER,
     actors, db as filter_db, groups, group_seq, group_search_cursors,
-    _build_regex, _strict_text_query, build_actor_search_filter, build_query_filter,
+    search_regex, _strict_text_query, build_actor_search_filter, build_query_filter,
     build_media_meta, delete_single_file, doc_resolution_text, find_phrase_files,
     get_files_by_ids, get_groups_by_ids, get_recent_files, get_search_results, group_tag_gids,
     hide_from_master, invalidate_group_tag_cache, invalidate_recent, is_group_id_query,
@@ -43,12 +43,12 @@ from shared_work import shared_read, shared_task
 from media_probe import probe_telegram_file, should_probe_media
 from database.users_chats_db import db
 from database import ia_filterdb as library_db
-from web.web_assets import get_auth as web_get_auth, get_client_ip, fast_json, fast_json_response, DEFAULT_MEDIA_MODE
+from web.web_assets import _h, get_auth as web_get_auth, get_client_ip, fast_json, fast_json_response, DEFAULT_MEDIA_MODE
 from web.media_cards import MEDIA_CARD_JS
 from web.media_urls import file_thumbnail, group_cover, thumbnail_version
 from web.playlist_picker import PLAYLIST_PICKER
 from web.brand import BRAND_MARKUP, BRAND_CSS, FAVICON_LINKS
-from web.theme import THEME_TOKENS, MINI_SKIN
+from web.theme import THEME_JS, THEME_TOKENS, MINI_SKIN
 from web.player_assets import PLAYER_UI
 from web.grouping import (AUTO_QUALITY_MAX, AUTO_SERIES_MAX, GROUP_TYPES,
                           ambiguous_episode, ambiguous_release, auto_group_plan, duration_seconds, assign_episode_labels, episode_assignments, episode_identity,
@@ -60,9 +60,8 @@ logger = logging.getLogger(__name__)
 search_routes = web.RouteTableDef()
 
 
-MAX_CACHE = MAX_THUMB_CACHE
 thumb_semaphore = asyncio.Semaphore(15)
-thumb_cache = LRU(MAX_CACHE)
+thumb_cache = LRU(MAX_THUMB_CACHE)
 thumb_locks = {}
 
 @asynccontextmanager
@@ -114,6 +113,10 @@ TRENDING_CACHE_TTL = 300
 _SEARCH_CACHE_EPOCH = 0
 
 
+def _search_generation():
+    return _SEARCH_CACHE_EPOCH, library_db._recent_generation, library_db._group_tag_generation
+
+
 def _invalidate_search_caches():
     global _SEARCH_CACHE_EPOCH
     _SEARCH_CACHE_EPOCH += 1
@@ -121,6 +124,7 @@ def _invalidate_search_caches():
     PREFETCH_CACHE.clear()
     TRENDING_CACHE.clear()
     _master_pages.clear()
+    _group_plans.clear()
     _GH_CACHE.clear()
     _SIB_CACHE.clear()
     invalidate_group_tag_cache()
@@ -531,6 +535,7 @@ def _build_results_list(all_m, mode):
     results_list = []
     for d in all_m:
         fid = d.get("file_ref") or d.get("_id")
+        target = "/setup_stream?file_id=" + urllib.parse.quote(str(fid), safe="")
         db_id = d.get("_id")
         source_collection_name = d.get("source_col", "primary")
         seconds = duration_seconds(d)
@@ -541,7 +546,7 @@ def _build_results_list(all_m, mode):
 
         results_list.append({
             "file_id": db_id,
-            "name": d.get("file_name", "Unknown File"),
+            "name": d.get("file_name") or "Unknown File",
             "episode_hint": episode_identity(d.get("file_name")),
             "size": get_size(d.get("file_size", 0)),
             "duration": get_duration_str(seconds),
@@ -556,8 +561,8 @@ def _build_results_list(all_m, mode):
             "poster": tg_thumb,
             "tg_thumb": tg_thumb,
             "stream_id": fid,
-            "watch": f"/setup_stream?file_id={fid}&mode=watch",
-            "download": f"/setup_stream?file_id={fid}&mode=download",
+            "watch": f"{target}&mode=watch",
+            "download": f"{target}&mode=download",
             "caption": d.get("caption", ""),
             "gid": str(d.get("group_id") or ""),
             "group_num": str(d.get("group_id") or ""),
@@ -649,7 +654,7 @@ def _display_group_name(group, rows=()):
     base = str((group or {}).get("name") or "")
     if not group or not group.get("auto_created") or group_type(group) != "quality":
         return base
-    ids = list(dict.fromkeys(group.get("file_ids") or []))
+    ids = dict.fromkeys(group.get("file_ids") or [])
     snapshots = {item.get("id"): str(item.get("name") or "") for item in (group.get("files") or [])
                  if isinstance(item, dict) and item.get("id")}
     for row in rows:
@@ -924,8 +929,8 @@ def group_results(results, manual=None, blocked=None):
             title = _html.escape(raw_title)
             identity = (gtype, plan["key"], plan.get("seconds", 0), plan.get("episode", ""))
             key = f"{zlib.crc32(repr(identity).encode('utf-8')):08x}"
-        runtimes = [duration_seconds(item) for item in vlist if duration_seconds(item)]
-        common_duration = Counter(runtimes).most_common(1)[0][0] if runtimes else 0
+        durations = Counter(d for item in vlist if (d := duration_seconds(item))) if gtype == "quality" else None
+        common_duration = durations.most_common(1)[0][0] if durations else 0
         out.append({
             "group": True,
             "group_type": gtype,
@@ -968,7 +973,7 @@ _file_reads = {}
 
 async def _shared_file_page(q, col, off, lim):
     # Auth, presentation and user-specific prefetch state stay with the caller.
-    key = (_SEARCH_CACHE_EPOCH, library_db._recent_generation, q.lower(), col, off, lim)
+    key = (_search_generation(), q.lower(), col, off, lim)
     return await shared_read(_file_reads, key, _fetch_page, q, col, off, lim)
 
 
@@ -1245,10 +1250,11 @@ async def _expand_groups(results_list, manual, mode, joins=None, siblings=True, 
                 continue
             if not group and blocked and fid in blocked:
                 continue
-            if not episode_identity(name) and not duration_seconds(row):
+            episode = episode_identity(name)
+            if not episode and not duration_seconds(row):
                 continue
             keys = {quality_title_key(name)}
-            if episode_identity(name):
+            if episode:
                 keys.add(series_key(name))
             keys.discard("")
             targets.update(keys)
@@ -1369,48 +1375,50 @@ async def _finalize(results_list, want_group, mode=DEFAULT_MEDIA_MODE, siblings=
 
 
 _GH_CACHE = LRU(64)
-_GH_TTL = 60
+_group_reads = {}
+_MASTER_SEARCH_TTL = 60
 
 
 async def _group_hits(q):
-    key = (library_db._recent_generation, q.lower())
-    c = _GH_CACHE.get(key)
-    now = time.time()
-    if c and c[0] > now:
-        return c[1]
-    epoch = _SEARCH_CACHE_EPOCH
-    gs = await search_groups(q)
-    if gs is None:
-        return None
-    gs = list(gs)
-    try:
-        have = {g["_id"] for g in gs}
-        docs, _, _, _ = await get_search_results(q, 600, offset=0, collection_type="all",
-                                                 bypass_count=True, grouped_only=True)
-        gids = []
-        for d in docs:
-            gid = d.get("group_id")
-            if gid and gid not in have:
-                have.add(gid)
-                gids.append(gid)
-        if gids:
-            gs += await get_groups_by_ids(gids)
-    except Exception as e:
-        logger.warning(f"group hits via member files failed: {e}")
-    if epoch == _SEARCH_CACHE_EPOCH:
-        _GH_CACHE[key] = (now + _GH_TTL, gs)
-    return gs
+    key = (_search_generation(), id(groups), q.lower())
+    cached = _GH_CACHE.get(key)
+    if cached and cached[0] > time.monotonic():
+        return cached[1]
+
+    async def build():
+        # These queries share the actor/tag lookup but can otherwise run independently.
+        direct, members = await asyncio.gather(
+            search_groups(q),
+            get_search_results(q, 600, collection_type="all", bypass_count=True, grouped_only=True),
+            return_exceptions=True,
+        )
+        if isinstance(direct, BaseException):
+            raise direct
+        if direct is None:
+            return None
+        if isinstance(members, asyncio.CancelledError):
+            raise members
+        if isinstance(members, Exception):
+            logger.warning("Group search via member files failed: %s", members)
+            return direct  # Partial results may be shown but must not enter the cache.
+        have = {g["_id"] for g in direct}
+        ids = dict.fromkeys(gid for row in members[0] if (gid := row.get("group_id")) and gid not in have)
+        hits = list(direct)
+        if ids:
+            hits.extend(await get_groups_by_ids(ids, projection=GROUP_HIT_PROJECTION))
+        if key[0] == _search_generation():
+            _GH_CACHE[key] = (time.monotonic() + _MASTER_SEARCH_TTL, hits)
+        return hits
+
+    return await shared_read(_group_reads, key, build)
 
 
 async def _group_cards(page_groups, mode, *, master_only=False):
     ids = list(dict.fromkeys(m for g in page_groups for m in g.get("file_ids", []) if m))
     master = FILE_COLLECTIONS.get("master")
     if master_only and master is not None:
-        docs = []
-        for start in range(0, len(ids), 1000):
-            batch = ids[start:start + 1000]
-            docs.extend(await master.find({"_id": {"$in": batch}},
-                        {**FILE_PROJECTION, "sources": 1}).to_list(length=len(batch)))
+        docs = list((await library_db.lookup_file_documents(
+            ids, {"master": master}, {**FILE_PROJECTION, "sources": 1})).values())
         # Legacy rows may lack source labels. Fetch IDs only, never file metadata.
         legacy = [d["_id"] for d in docs if not d.get("sources")]
         labels = defaultdict(list)
@@ -1661,7 +1669,7 @@ async def actor_search_page(actor_id, search_query, final_tags, col, offset, lim
 
     async def initial_groups():
         return await groups.find(
-            library_db.group_match_filter(regex), GROUP_PROJECTION,
+            library_db.group_match_filter(regex), GROUP_HIT_PROJECTION,
         ).sort(GROUP_LIBRARY_ORDER).limit(600).to_list(length=600)
 
     return await _cursor_search_page(context, col, offset, limit, mode, gf, initial_groups, raw_fetch)
@@ -1674,12 +1682,27 @@ async def _ordered_file_page(q, col, offset, limit, plans=None, *, actor_filter=
     sources = {name: FILE_COLLECTIONS[name] for name in names if FILE_COLLECTIONS.get(name) is not None}
     if not q and actor_filter is None:
         return await get_recent_files(limit, offset, col, cache_first=True, ordered_sources=sources)
-    regex = _build_regex(q) if q else None
+    regex = search_regex(q) if q else None
     base = (actor_filter, False) if actor_filter is not None else build_query_filter(q, regex)
     return await ordered_search_page(tuple(sources.values()), q, regex, offset, limit, plans=plans, base=base)
 
 
+_group_plans = LRU(128)
+
+
 async def _group_records_query(q, first=None, limit=0):
+    # Keep the predicate, not group documents or a user's cursor. Later pages
+    # can directly read the chosen sort order, even for a file-only result.
+    if not q:
+        return {}, GROUP_PROJECTION, GROUP_LIBRARY_ORDER
+    if is_group_id_query(q):
+        return {'_id': {'$in': await group_tag_gids(q)}}, GROUP_PROJECTION, GROUP_LIBRARY_ORDER
+
+    key = (_search_generation(), id(groups), q.lower())
+    cached = _group_plans.get(key)
+    if cached and cached[0] > time.monotonic():
+        return cached[1]
+
     async def matches(plan):
         if first is None:
             return await groups.find(plan[0], {"_id": 1}).limit(1).to_list(length=1)
@@ -1688,34 +1711,41 @@ async def _group_records_query(q, first=None, limit=0):
             first.append((docs, more))
         return docs
 
-    query, projection, sorting = {}, GROUP_PROJECTION, GROUP_LIBRARY_ORDER
-    if q:
-        if is_group_id_query(q):
-            return {'_id': {'$in': await group_tag_gids(q)}}, projection, sorting
-        regex = _build_regex(q)
-        tag_ids = await group_tag_gids(q, regex)
-        clauses = []
-        if regex:
-            clauses.append(library_db.group_match_filter(regex))
-        if tag_ids:
-            clauses.append({'_id': {'$in': tag_ids}})
-        if clauses:
-            union = clauses[0] if len(clauses) == 1 else {'$or': clauses}
-            if await matches((union, projection, sorting)):
-                return union, projection, sorting
-        strict = _strict_text_query(q)
-        text_query = {'$text': {'$search': strict}} if strict else None
-        if text_query:
-            try:
-                plan = (text_query, {**GROUP_PROJECTION, 'score': {'$meta': 'textScore'}},
-                        [('score', {'$meta': 'textScore'}), ('_id', -1)])
-                if await matches(plan):
-                    return plan
-            except (OperationFailure, NotImplementedError) as exc:
-                if not library_db.text_index_unavailable(exc):
-                    raise
-        return None, projection, sorting
-    return query, projection, sorting
+    def remember(plan):
+        if key[0] == _search_generation():
+            _group_plans[key] = (time.monotonic() + _MASTER_SEARCH_TTL, plan)
+        return plan
+
+    regex = search_regex(q)
+    if regex:
+        # Direct matches already include captions and actor names. Only aliases
+        # from a profile can add groups which did not match the literal filter.
+        direct = library_db.group_match_filter(regex)
+        plan = direct, GROUP_PROJECTION, GROUP_LIBRARY_ORDER
+        docs, aliases = await asyncio.gather(matches(plan), group_tag_gids(q, regex, aliases_only=True))
+        if aliases:
+            by_alias = {"_id": {"$in": aliases}}
+            if not docs:
+                # The literal scan is known to be empty. Read aliases by index.
+                return remember((by_alias, GROUP_PROJECTION, GROUP_LIBRARY_ORDER))
+            if set(aliases).difference(str(row["_id"]) for row in docs):
+                if first is not None:
+                    first.clear()
+                plan = {"$or": [direct, by_alias]}, GROUP_PROJECTION, GROUP_LIBRARY_ORDER
+        if docs:
+            return remember(plan)
+
+    strict = _strict_text_query(q)
+    if strict:
+        plan = ({"$text": {"$search": strict}}, {**GROUP_PROJECTION, "score": {"$meta": "textScore"}},
+                [("score", {"$meta": "textScore"}), ("_id", -1)])
+        try:
+            if await matches(plan):
+                return remember(plan)
+        except (OperationFailure, NotImplementedError) as exc:
+            if not library_db.text_index_unavailable(exc):
+                raise
+    return remember((None, GROUP_PROJECTION, GROUP_LIBRARY_ORDER))
 
 
 async def _group_records_page(q, offset, limit, plan=None):
@@ -1735,24 +1765,16 @@ async def _saved_member_ids(ids, q='', plan=None, master_only=False):
         return set()
     membership = {'file_ids': {'$in': ids}}
     match = {'$and': [query, membership]} if query else membership
-    candidates = [g async for g in groups.find(match, {'file_ids': 1})
-                  if len(set(g.get('file_ids') or [])) >= 2]
-    all_members = list(dict.fromkeys(m for g in candidates for m in (g.get('file_ids') or [])))
-    # This pass only checks membership, so avoid fetching captions, thumbnails
-    # and a second set of copy-presence queries for every member.
-    live = set()
-    collections = (FILE_COLLECTIONS["master"],) if master_only else FILE_COLLECTIONS.values()
-    for start in range(0, len(all_members), 1000):
-        missing = set(all_members[start:start + 1000])
-        for collection in collections:
-            if not missing:
-                break
-            found = {row['_id'] async for row in collection.find(
-                {'_id': {'$in': list(missing)}}, {'_id': 1})}
-            live.update(found)
-            missing.difference_update(found)
-    return {m for g in candidates if len(set(g.get('file_ids') or []) & live) >= 2
-            for m in (g.get('file_ids') or [])}
+    # These IDs came from the current file page. Two distinct members on it
+    # already prove the group is live, even if it has hundreds more members.
+    live = set(ids)
+    candidates = [set(g.get('file_ids') or []) async for g in groups.find(match, {'file_ids': 1})]
+    missing = {fid for members in candidates if len(members) >= 2 and len(members & live) < 2
+               for fid in members - live}
+    if missing:
+        sources = {"master": FILE_COLLECTIONS["master"]} if master_only else FILE_COLLECTIONS
+        live.update(await library_db.lookup_file_documents(missing, sources, {"_id": 1}))
+    return {fid for members in candidates if len(members & live) >= 2 for fid in members}
 
 
 async def _collection_results_page(q, col, offset, limit, mode, groups_only):
@@ -1839,7 +1861,6 @@ async def _collection_results_page(q, col, offset, limit, mode, groups_only):
     return cards, await _encode_group_cursor(state)
 
 
-_MASTER_SEARCH_TTL = 60
 _master_pages = LRU(32)
 _master_pending = {}
 
@@ -1848,7 +1869,7 @@ async def _catalog_page(q, col, off, limit, mode, groups_only):
     args = (q, col, off, limit, mode, groups_only)
     cacheable = bool(q) and off == "0" and FILE_COLLECTIONS.get("master") is not None
     # Cache only shared catalog data, never the user's role or the HTTP response.
-    key = (_SEARCH_CACHE_EPOCH, library_db._recent_generation, id(groups), q.lower(), *args[1:])
+    key = (_search_generation(), id(groups), q.lower(), *args[1:])
     cached = _master_pages.get(key) if cacheable else None
     if cached and cached[0] > time.monotonic():
         return cached[1]
@@ -1856,7 +1877,7 @@ async def _catalog_page(q, col, off, limit, mode, groups_only):
     async def build():
         page = await _collection_results_page(*args)
         # The home feed only shares in-flight work. Recent data has its own cache.
-        if (cacheable and key[:2] == (_SEARCH_CACHE_EPOCH, library_db._recent_generation)
+        if (cacheable and key[0] == _search_generation()
                 and sum(len(c.get("variants", ())) for c in page[0]) <= 300):
             _master_pages[key] = (time.monotonic() + _MASTER_SEARCH_TTL, page)
         return page
@@ -1894,7 +1915,7 @@ async def api_search(req):
     if role == "admin" and req.query.get("fresh") == "1":
         _invalidate_search_caches()
 
-    q = req.query.get("q", "").strip()
+    q = " ".join(req.query.get("q", "").split())
     off = req.query.get("offset", "0")
     col = req.query.get("col", "all").lower()
     if col not in ("all", "master", "primary", "cloud", "archive"):
@@ -2016,7 +2037,9 @@ async def get_telegram_thumb(req):
     if _thumb_rate_limited(req):
         return web.Response(status=429, headers={"Retry-After": "5", "Cache-Control": "no-store"})
     version = req.query.get("v", "")[:100]
-    if not (version and f"{col_name}:{fid}:{version}" in thumb_cache):
+    key = f"{col_name}:{fid}" + (f":{version}" if version else "")
+    cached = thumb_cache.get(key)
+    if cached is None or (is_retry and cached == "NO_THUMB"):
         if await _wait_for_telegram(2.0) is None:
             return web.Response(status=503, headers={"Retry-After": "5", "Cache-Control": "no-store"})
 
@@ -2025,7 +2048,7 @@ async def get_telegram_thumb(req):
         "Cache-Control": "private, no-store"
     }
 
-    res = await _get_or_fetch_thumb(fid, col_name=col_name, is_retry=is_retry, version=req.query.get("v", ""))
+    res = await _get_or_fetch_thumb(fid, col_name=col_name, is_retry=is_retry, version=version)
     if res is None:
         return web.Response(status=404)
 
@@ -2333,9 +2356,27 @@ async def setup_stream(req):
     raise web.HTTPFound(url, headers=headers)
 
 
+def _drop_thumbnails(*bases):
+    """Evict original, revised and failed thumbnails in one pass over the bounded cache."""
+    if not bases:
+        return
+    keys = set(bases)
+    for key in thumb_cache.keys():
+        if key in keys or key.rpartition(":")[0] in keys:
+            thumb_cache.pop(key, None)
+
+
+def _drop_group_thumbnails(gid):
+    # A group cover may have its own episode covers and revisions.
+    base = f"g:{gid}"
+    for key in thumb_cache.keys():
+        if key == base or key.startswith(base + ":"):
+            thumb_cache.pop(key, None)
+
+
 def _invalidate_file_caches(fid):
-    for source in FILE_COLLECTIONS:
-        thumb_cache.pop(f"{source}:{fid}", None)
+    if fid is not None:
+        _drop_thumbnails(*(f"{source}:{fid}" for source in FILE_COLLECTIONS))
     _invalidate_search_caches()
 
 
@@ -2531,8 +2572,7 @@ async def api_edit_name(req):
         if col != target_col:
             await groups.update_many({"thumb_fid": fid, "thumb_col": col}, {"$set": {
                 "thumb_col": target_col, "thumb_revision": uuid.uuid4().hex, "updated_at": int(time.time())}})
-            thumb_cache.pop(f"{col}:{fid}", None)
-            thumb_cache.pop(f"{target_col}:{fid}", None)
+            _drop_thumbnails(f"{col}:{fid}", f"{target_col}:{fid}")
 
         try:
             if quality is not None:
@@ -2594,7 +2634,7 @@ async def _group_cleanup(pull_ids=None, strict=False, dissolve_ids=()):
             deleted = await groups.delete_one({"_id": gid, "file_ids": members})
             if deleted.deleted_count:
                 await _mark_files(members, "", expected_gid=gid, strict=True)
-                thumb_cache.pop(f"g:{gid}", None)
+                _drop_group_thumbnails(gid)
         # Targeted cleanup already removed all affected empty groups above.
         if not dissolve_ids and not pull_ids:
             await groups.delete_many({"file_ids": {"$size": 0}})
@@ -2636,15 +2676,13 @@ async def cleanup_bot_delete_results(affected):
                 await groups.update_many({'thumb_fid': fid, 'thumb_col': {'$in': list(by_id[fid])}},
                                          {'$set': {'thumb_col': source, 'updated_at': int(time.time())}})
             await _group_cleanup(pull_ids=pull, strict=True)
-            for fid in batch:
-                for col in FILE_COLLECTIONS:
-                    thumb_cache.pop(f'{col}:{fid}', None)
+            _drop_thumbnails(*(f"{col}:{fid}" for fid in batch for col in FILE_COLLECTIONS))
         _invalidate_search_caches()
 
 
 async def _cleanup_deleted_copy(fid, deleted_col):
     async with _AUTO_GROUP_LOCK:
-        thumb_cache.pop(f"{deleted_col}:{fid}", None)
+        _drop_thumbnails(f"{deleted_col}:{fid}")
         remaining, source = None, ""
         for name, col in FILE_COLLECTIONS.items():
             if name == "master":
@@ -3320,7 +3358,7 @@ async def api_group_save(req):
                 "created_at": now, "updated_at": now, "manual_edit": True, **cover})
 
         if cover:
-            thumb_cache.pop(f"g:{gid}", None)
+            _drop_group_thumbnails(gid)
         other = {"_id": {"$ne": gid}, "file_ids": {"$in": file_ids}}
         affected = [str(group["_id"]) async for group in groups.find(other, {"_id": 1})]
         await groups.update_many(other, {
@@ -3425,7 +3463,7 @@ async def api_group_update(req):
             if clean_caption is not None:
                 upd["caption"] = clean_caption
         if data.get("clear_custom"):
-            thumb_cache.pop(f"g:{gid}", None)
+            _drop_group_thumbnails(gid)
         upd["manual_edit"] = True
         result = await groups.update_one(_preview_write_filter(g, "files" in upd), {"$set": upd})
         if not result.matched_count:
@@ -3446,7 +3484,7 @@ async def api_actor_suggest(req):
     if not q:
         return web.json_response({"items": []}, dumps=fast_json)
     try:
-        regex = _build_regex(q)
+        regex = search_regex(q)
         if not regex:
             return web.json_response({"items": []}, dumps=fast_json)
         cur = actors.find({"$or": [{"name": regex}, {"tags": regex}]}, {"name": 1}).limit(8)
@@ -3505,7 +3543,7 @@ async def api_group_delete(req):
                 return web.json_response({"error": "Group not found."}, status=404, dumps=fast_json)
             await _mark_files(old.get("file_ids", []), "", expected_gid=gid, suppress_auto=True, strict=True)
             await groups.delete_one({"_id": gid})
-        thumb_cache.pop(f"g:{gid}", None)
+        _drop_group_thumbnails(gid)
         await _group_cleanup()
         return web.json_response({"success": True}, dumps=fast_json)
     except Exception as e:
@@ -3576,7 +3614,7 @@ async def api_group_merge(req):
         try:
             await _mark_files(src.get("file_ids", []), tgt_id, strict=True)
         finally:
-            thumb_cache.pop(f"g:{src_id}", None)
+            _drop_group_thumbnails(src_id)
             await _group_cleanup()
         return web.json_response({"success": True, "num": tgt.get("num", ""), "group_name": tgt.get("name", ""),
                                   "group_type": group_type(tgt)}, dumps=fast_json)
@@ -3635,7 +3673,7 @@ async def api_group_upload_thumb(req):
         result = await groups.update_one(_preview_write_filter(group, True), {"$set": fields})
         if not result.matched_count:
             return _target_changed_response()
-        thumb_cache.pop(cache_key, None)
+        _drop_thumbnails(cache_key)
         _remember_upload(cache_key, revision, image_bytes)
         await _group_cleanup()
         return web.json_response({"success": True}, dumps=fast_json)
@@ -3760,7 +3798,6 @@ async def api_upload_thumb(req):
                 logger.error(f"Thumbnail saved, but group cover revision failed: {exc}")
                 return web.json_response({"partial": True, "error": "Could not refresh the selected group cover. Edit the group to retry."}, status=500, dumps=fast_json)
         finally:
-            thumb_cache.pop(cache_k, None)
             _invalidate_file_caches(file_id_field)
 
         _remember_upload(cache_k, revision, image_bytes)
@@ -3815,6 +3852,7 @@ def _miniapp_template():
     html_src = (html_src.replace("__DEFAULT_MEDIA_MODE__", DEFAULT_MEDIA_MODE).replace("__MEDIA_CARD_JS__", MEDIA_CARD_JS)
                 .replace("__BRAND_CSS__", BRAND_CSS).replace("__BRAND_MARKUP__", BRAND_MARKUP)
                 .replace("__FAVICON_LINKS__", FAVICON_LINKS)
+                .replace("__THEME_JS__", THEME_JS)
                 .replace("__THEME_TOKENS__", THEME_TOKENS).replace("__MINI_SKIN__", MINI_SKIN)
                 .replace("__PLAYLIST_PICKER__", PLAYLIST_PICKER).replace("__PLAYER_UI__", PLAYER_UI))
     return html_src.encode("utf-8")
@@ -3826,4 +3864,4 @@ async def miniapp_page(req):
         body = await asyncio.to_thread(_miniapp_template)
     except FileNotFoundError:
         return web.Response(text="miniapp.html page template not found.", status=404)
-    return web.Response(body=body, content_type="text/html", charset="utf-8")
+    return _h(body)

@@ -84,7 +84,13 @@ async def save_group_settings(group_id, key, value=None):
 
 def get_size(size):
     units = ["Bytes", "KB", "MB", "GB", "TB"]
-    size, i = float(size), 0
+    try:
+        size = float(size or 0)
+    except (TypeError, ValueError, OverflowError):
+        size = 0
+    if not 0 <= size < float("inf"):
+        size = 0
+    i = 0
     while size >= 1024 and i < 4:
         size, i = size / 1024, i + 1
     return f"{size:.2f} {units[i]}"

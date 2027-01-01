@@ -834,19 +834,27 @@ async def propagate_file_edit(file_id, *, name=None, caption=None,
         unset_fields=["quality_override"] if clear_quality else None,
     )
 
-ALLOWED_SHORT = {"hd", "4k", "3d", "8k", "5.1", "7.1", "kg", "rr", "uhd", "hevc", "x265", "x264"}
+ALLOWED_SHORT = {"hd", "4k", "3d", "8k", "kg", "rr"}
 
-def _build_regex(query: str):
+
+def _build_regex(query: str, *, short_titles=False):
     query = " ".join(query.split())
-    if not query: return None
-    q_lower = query.lower()
+    if len(query) < 2:
+        return None
+    if len(query) == 2 and query.lower() not in ALLOWED_SHORT and not (short_titles and query.isalpha()):
+        return None
+    if ' ' not in query:
+        # Include underscore-delimited words, common in media file names.
+        boundary = r'(?:\b|[.\+_-])'
+        return re.compile(boundary + re.escape(query) + boundary, re.I)
+    return re.compile(re.escape(query).replace(r'\ ', r'.*[\s.\+_-]'), re.I)
 
-    if len(query) < 2 or (len(query) == 2 and q_lower not in ALLOWED_SHORT): return None
-    if ' ' not in query: raw = r'(\b|[\.\+\-_])' + re.escape(query) + r'(\b|[\.\+\-_])'
-    else: raw = re.escape(query).replace(r'\ ', r'.*[\s\.\+\-_]')
 
-    try: return re.compile(raw, flags=re.IGNORECASE)
-    except Exception: return re.compile(re.escape(query), flags=re.IGNORECASE)
+def search_regex(query):
+    # English text indexes skip titles like "Up" and "It". Allow literal
+    # matches in search without widening the source deletion filters.
+    return _build_regex(query, short_titles=True)
+
 
 FILE_PROJECTION = {"_id": 1, "file_name": 1, "file_size": 1, "file_type": 1,
                    "file_ref": 1, "caption": 1, "thumb_url": 1, "thumb_revision": 1, "duration": 1,
@@ -991,8 +999,8 @@ async def _search(col, raw_query, regex, offset, limit, lang=None, bypass_count=
             count = offset + len(docs)
         else:
             count = await col.count_documents(query)
-    elif not docs and offset and count_skipped and query:
-        count = await col.count_documents(query)
+    elif not docs and offset and query and (count_skipped or not bypass_count):
+        count = cached_total if cached_total is not None else await col.count_documents(query)
     return _tag_docs(docs, source), count
 
 
@@ -1019,10 +1027,10 @@ async def get_search_results(query, max_results, offset=0, lang=None, collection
                              exclude_grouped=False, grouped_only=False):
     if collection_type == "all" and _master_col() is not None:
         collection_type = "master"
-    term = str(query or "").strip()
+    term = " ".join(str(query or "").split())
     if not term:
         return [], "", 0, collection_type
-    regex = _build_regex(term)
+    regex = search_regex(term)
     offset = max(0, offset)
     combined = collection_type == "all"
     sources = (primary, cloud, archive) if combined else (FILE_COLLECTIONS.get(collection_type, primary),)
@@ -2110,6 +2118,8 @@ async def get_file_details(file_id):
         return None
 
 # file_ids is the authoritative ordered list; files stores searchable ID/name snapshots.
+# Cursor construction only needs IDs and the type. Fetch variants for the displayed page.
+GROUP_HIT_PROJECTION = {"_id": 1, "group_type": 1}
 GROUP_PROJECTION = {"name": 1, "num": 1, "file_ids": 1, "files": 1, "auto_created": 1, "auto_keys": 1, "excluded": 1,
                     "group_type": 1, "episode_order": 1, "episode_labels": 1, "quality_labels": 1, "episode_meta": 1,
                     "actors": 1, "caption": 1,
@@ -2131,7 +2141,7 @@ def invalidate_group_tag_cache():
     _GROUP_TAG_CACHE.clear()
 
 
-async def group_tag_gids(raw_query, regex=None, limit=400):
+async def group_tag_gids(raw_query, regex=None, limit=400, *, aliases_only=False):
     raw = str(raw_query or "").strip()
     if not raw:
         return []
@@ -2140,15 +2150,16 @@ async def group_tag_gids(raw_query, regex=None, limit=400):
     now = time.monotonic()
     hit = _GROUP_TAG_CACHE.get(cache_key)
     if hit and hit[0] > now:
-        return list(hit[1])
-
-    key = (generation, cache_key)
-    result = await shared_read(_group_tag_reads, key, _lookup_group_tags, raw, regex, limit)
-    if result is None:
-        return []
-    if generation == _group_tag_generation:
-        _GROUP_TAG_CACHE[cache_key] = (now + _GROUP_TAG_CACHE_TTL, result)
-    return list(result)
+        result = hit[1]
+    else:
+        key = (generation, cache_key)
+        result = await shared_read(_group_tag_reads, key, _lookup_group_tags, raw, regex, limit)
+        if result is None:
+            return []
+        if generation == _group_tag_generation:
+            _GROUP_TAG_CACHE[cache_key] = (now + _GROUP_TAG_CACHE_TTL, result)
+    matches, aliases = result
+    return list(aliases if aliases_only else matches)
 
 
 def group_match_filter(regex, *, tags_only=False):
@@ -2172,7 +2183,7 @@ async def _lookup_group_tags(raw, regex, limit):
                 if number <= 2**63 - 1:
                     numbers[number] = str(number)
             if not numbers:
-                return []
+                return (), ()
             query = {"$or": [{"num": {"$in": list(numbers)}},
                              {"_id": {"$in": list(numbers.values())}}]}
             by_num, by_id = {}, set()
@@ -2182,18 +2193,11 @@ async def _lookup_group_tags(raw, regex, limit):
                 if row.get("num") in numbers:
                     by_num[row["num"]] = gid
             matches = (by_num.get(n, gid if gid in by_id else None) for n, gid in numbers.items())
-            return list(dict.fromkeys(gid for gid in matches if gid))
+            return tuple(dict.fromkeys(gid for gid in matches if gid)), ()
         if regex is None:
-            regex = _build_regex(raw)
+            regex = search_regex(raw)
         if not regex:
-            return []
-        out, seen = [], set()
-
-        def _add(doc):
-            gid = str(doc.get("_id") or "")
-            if gid and gid not in seen:
-                seen.add(gid)
-                out.append(gid)
+            return (), ()
 
         async def direct_tags():
             cur = groups.find(group_match_filter(regex, tags_only=True), {"_id": 1})
@@ -2212,14 +2216,12 @@ async def _lookup_group_tags(raw, regex, limit):
 
         # Independent direct-tag and actor lookups can run together. Preserve
         # direct matches first and keep actor lookup failures non-fatal.
-        direct, expanded = await asyncio.gather(direct_tags(), actor_tags(), return_exceptions=True)
-        if isinstance(direct, BaseException):
-            raise direct
-        if isinstance(expanded, BaseException):
-            raise expanded
-        for d in direct + expanded:
-            _add(d)
-        return out
+        direct, expanded = await asyncio.gather(direct_tags(), actor_tags())
+        # The full group filter already covers direct tags. Keep the expansion
+        # separately so it can share this read with the bot and file search.
+        direct_ids = dict.fromkeys(str(row["_id"]) for row in direct)
+        extra = tuple(str(row["_id"]) for row in expanded if str(row["_id"]) not in direct_ids)
+        return (*direct_ids, *extra), extra
     except Exception as e:
         logger.warning(f"group_tag_gids failed: {e}")
         return None
@@ -2239,34 +2241,32 @@ async def search_groups(query, limit=600):
             if not ids:
                 return []
             return await groups.find({"_id": {"$in": ids}},
-                                     GROUP_PROJECTION).limit(limit).to_list(length=limit)
+                                     GROUP_HIT_PROJECTION).limit(limit).to_list(length=limit)
         except Exception as e:
             logger.warning(f"search_groups id lookup failed: {e}")
             return None
     try:
-        regex = _build_regex(raw)
+        regex = search_regex(raw)
         strict = _strict_text_query(raw)
         docs = []
         if strict:
             try:
-                cur = groups.find({"$text": {"$search": strict}}, {**GROUP_PROJECTION, "score": {"$meta": "textScore"}})
-                cur = cur.sort([("score", {"$meta": "textScore"})]).limit(limit)
+                cur = groups.find({"$text": {"$search": strict}}, {**GROUP_HIT_PROJECTION, "score": {"$meta": "textScore"}})
+                cur = cur.sort([("score", {"$meta": "textScore"}), ("_id", -1)]).limit(limit)
                 docs = await cur.to_list(length=limit)
             except (OperationFailure, NotImplementedError) as exc:
                 if not text_index_unavailable(exc):
                     raise
         if not docs and regex:
-            docs = await groups.find(group_match_filter(regex), GROUP_PROJECTION).limit(limit).to_list(length=limit)
+            docs = await groups.find(group_match_filter(regex), GROUP_HIT_PROJECTION).limit(limit).to_list(length=limit)
         try:
             tag_ids = await group_tag_gids(raw, regex)
+            have = {d["_id"] for d in docs}
+            tag_ids = [gid for gid in tag_ids if gid not in have]
             if tag_ids:
                 extra = await groups.find({"_id": {"$in": tag_ids}},
-                                          GROUP_PROJECTION).limit(limit).to_list(length=limit)
-                have = {d["_id"] for d in docs}
-                for d in extra:
-                    if d["_id"] not in have:
-                        have.add(d["_id"])
-                        docs.append(d)
+                                          GROUP_HIT_PROJECTION).limit(limit).to_list(length=limit)
+                docs.extend(extra)
         except Exception as exc:
             logger.warning(f"search_groups tag merge failed: {exc}")
         return docs
@@ -2275,12 +2275,12 @@ async def search_groups(query, limit=600):
         return None
 
 
-async def get_groups_by_ids(ids):
+async def get_groups_by_ids(ids, *, projection=GROUP_PROJECTION):
     ids = [i for i in ids if i]
     if not ids:
         return []
     try:
-        docs = await groups.find({"_id": {"$in": ids}}, GROUP_PROJECTION).to_list(length=len(ids))
+        docs = await groups.find({"_id": {"$in": ids}}, projection).to_list(length=len(ids))
     except Exception as e:
         logger.warning(f"get_groups_by_ids error: {e}")
         return []

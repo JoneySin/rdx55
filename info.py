@@ -18,6 +18,19 @@ def is_enabled(key, default=False):
     logger.error(f"❌ {key} has invalid value")
     exit(1)
 
+def positive_setting(key, default, *, maximum=None):
+    """Optional resource limits should not stop startup on a blank or invalid override."""
+    try:
+        value = max(1, int(environ.get(key, default)))
+    except ValueError:
+        logger.warning("Invalid %s, using %s", key, default)
+        return default
+    if maximum is not None and value > maximum:
+        logger.warning("%s capped at %s", key, maximum)
+        return maximum
+    return value
+
+
 def is_valid_ip(ip):
     ip_pattern = (
         r'\b(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.'
@@ -93,13 +106,13 @@ if not DATABASE_URL:
 
 TIME_ZONE = environ.get("TIME_ZONE", "Asia/Kolkata")
 
-MAX_BOT_RESULTS = int(environ.get("MAX_BOT_RESULTS", 12))
+MAX_BOT_RESULTS = positive_setting("MAX_BOT_RESULTS", 12)
 # One page size for the web catalog, regardless of viewport or card mode.
 MAX_WEB_RESULTS = 24
 
 PM_FILE_DELETE_TIME = int(environ.get("PM_FILE_DELETE_TIME", 1800))
 
-MAX_THUMB_CACHE = int(environ.get("MAX_THUMB_CACHE", 500))
+MAX_THUMB_CACHE = positive_setting("MAX_THUMB_CACHE", 500)
 
 USE_CAPTION_FILTER = is_enabled("USE_CAPTION_FILTER", True)
 AUTO_DELETE = is_enabled("AUTO_DELETE", True)

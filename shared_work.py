@@ -22,6 +22,18 @@ def shared_task(pending, key, operation, *args):
     return task, True
 
 
-async def shared_read(pending, key, operation, *args):
+async def shared_read(pending, key, operation, *args, cancel_when_idle=False):
+    """Keep shared work alive for other readers, dropping abandoned prefetches."""
     task, _ = shared_task(pending, key, operation, *args)
-    return await asyncio.shield(task)
+    if not cancel_when_idle:
+        return await asyncio.shield(task)
+    task.readers = getattr(task, "readers", 0) + 1
+    try:
+        return await asyncio.shield(task)
+    finally:
+        task.readers -= 1
+        if not task.readers and not task.done():
+            if pending.get(key) is task:
+                pending.pop(key)
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)

@@ -1,4 +1,4 @@
-import os, secrets, logging, gc, ctypes, asyncio, time
+import secrets, logging, gc, ctypes, asyncio, time
 from contextlib import aclosing
 from urllib.parse import quote, urlencode
 from aiohttp import web
@@ -6,8 +6,9 @@ from pyrogram.errors import FileReferenceExpired
 from web.utils.custom_dl import TGCustomYield
 from web.utils.render_template import media_watch
 from web.utils.media_info import get_media_info, media_mime
-from web.web_assets import get_auth, get_client_ip
+from web.web_assets import _h, get_auth, get_client_ip
 from web.login_routes import login_user
+from info import positive_setting
 from stream_security import verify
 
 routes = web.RouteTableDef()
@@ -51,11 +52,10 @@ async def watch_handler(request):
         if not verify(mid, e, s, public=public):
             return web.Response(status=403, text="Link expired or invalid", content_type='text/plain')
         _touch_stream(mid)
-        return web.Response(
-            text=await media_watch(mid, f"e={int(e)}&s={s}", public=public),
+        return _h(
+            await media_watch(mid, f"e={int(e)}&s={s}", public=public),
             headers={"Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer",
                      "X-Robots-Tag": "noindex, nofollow"},
-            content_type='text/html'
         )
     except ValueError:
         return web.Response(status=400, text="Invalid Message ID")
@@ -91,8 +91,8 @@ def parse_range(header, file_size):
     return first, last, last - first + 1, partial
 
 
-MAX_CONNS = max(1, int(os.environ.get("STREAM_MAX_CONNS", "30")))
-MAX_CONNS_PER_IP = max(1, int(os.environ.get("STREAM_MAX_CONNS_PER_IP", "8")))
+MAX_CONNS = positive_setting("STREAM_MAX_CONNS", 30)
+MAX_CONNS_PER_IP = positive_setting("STREAM_MAX_CONNS_PER_IP", 8)
 _ACTIVE_STREAMS = 0
 _ACTIVE_BY_IP = {}
 _ACTIVE_STREAM_MIDS = {}

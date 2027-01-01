@@ -30,8 +30,14 @@ async function checkTheme(page, light) {
         await player.goto(base + '/fixture/watch');
         const toggle = '.topbar .theme-btn:not(.sel-fab)';
         await checkTheme(library, false);
+        const group = library.locator('#results > .grp-card').first();
+        await group.locator(':scope > .grp-master .grp-title-button').click();
+        const title = group.locator(':scope > .grp-openhead .grp-open-title');
+        await title.waitFor();
+        assert.equal(await title.evaluate(el => getComputedStyle(el).color), 'rgb(255, 64, 71)');
         await library.click(toggle);
         await checkTheme(player, true);
+        assert.equal(await title.evaluate(el => getComputedStyle(el).color), 'rgb(207, 0, 23)');
         await player.click('#theme-btn');
         await checkTheme(library, false);
 
@@ -47,6 +53,10 @@ async function checkTheme(page, light) {
 
         await player.goto(base + '/miniapp');
         await player.locator('#results .fc').first().waitFor();
+        await checkTheme(player, false);
+        await library.click(toggle);
+        await checkTheme(player, true);
+        await library.click(toggle);
         await checkTheme(player, false);
         await player.evaluate(() => { Telegram.WebApp.colorScheme = 'light'; window.themeChanged(); });
         await checkTheme(player, true);

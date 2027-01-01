@@ -20,6 +20,7 @@ from pyrogram.file_id import FileId, FileType
 from pymongo.errors import OperationFailure
 
 import stream_security
+from info import positive_setting
 from database import ia_filterdb as db
 from web import search_api as api, stream_routes as routes
 from web.utils import media_info, render_template
@@ -27,6 +28,86 @@ from web.utils.custom_dl import TGCustomYield, range_blocks
 
 
 class SearchTests(unittest.IsolatedAsyncioTestCase):
+    async def test_two_letter_titles_and_exhausted_pages(self):
+        store = AsyncMongoMockClient().library
+        await store.Master.insert_many([{"_id": "a", "file_name": "Up.2009"},
+                                        {"_id": "b", "file_name": "Uptown"}])
+        await store.groups.insert_one({"_id": "1", "name": "Up (2009)"})
+        api._invalidate_search_caches()
+        self.addCleanup(api._invalidate_search_caches)
+        with (patch.object(db, "groups", store.groups), patch.object(api, "groups", store.groups),
+              patch.object(db, "actors", store.actors), patch.dict(db.FILE_COLLECTIONS, master=store.Master)):
+            docs, _, total, _ = await db.get_search_results(" Up ", 10, collection_type="master")
+            self.assertEqual(([d["_id"] for d in docs], total), (["a"], 1))
+            docs, _, total, _ = await db.get_search_results("Up", 10, offset=10, collection_type="master")
+            self.assertEqual((docs, total), ([], 1))
+            groups, _ = await api._group_records_page("Up", 0, 10)
+            self.assertEqual([g["_id"] for g in groups], ["1"])
+            with self.assertRaises(ValueError):
+                await db.preview_source_delete("Up", "all")
+
+    async def test_group_aliases_and_literal_hits_share_an_ordered_plan(self):
+        store = AsyncMongoMockClient().library
+        await store.groups.insert_many([{"_id": "a", "name": "Alias Movie", "created_at": 1},
+                                        {"_id": "b", "actors": ["Alex"], "created_at": 2}])
+        await store.actors.insert_one({"name": "Alex", "tags": ["Alias", "Nickname"]})
+        api._invalidate_search_caches()
+        self.addCleanup(api._invalidate_search_caches)
+        with (patch.object(db, "groups", store.groups), patch.object(api, "groups", store.groups),
+              patch.object(db, "actors", store.actors), patch.object(store.groups, "find", wraps=store.groups.find) as read):
+            first = []
+            plan = await api._group_records_query("Alias", first, 1)
+            self.assertFalse(first)
+            for n, expected in enumerate(("b", "a")):
+                rows, more = await api._group_records_page("Alias", n, 1)
+                self.assertEqual(([d["_id"] for d in rows], more), ([expected], n == 0))
+            before = read.call_count
+            self.assertIs(await api._group_records_query("alias"), plan)
+            self.assertEqual(read.call_count, before)
+            self.assertEqual((await api._group_records_query("Nickname"))[0], {"_id": {"$in": ["b"]}})
+            await store.actors.delete_many({})
+            db.invalidate_group_tag_cache()
+            rows, more = await api._group_records_page("Alias", 0, 1)
+            self.assertEqual(([d["_id"] for d in rows], more), (["a"], False))
+
+    async def test_only_unknown_group_members_need_a_presence_read(self):
+        groups = AsyncMongoMockClient().library.groups
+        await groups.insert_many([{"file_ids": ["a", "b", "c"]}, {"file_ids": ["d", "e"]}])
+        with (patch.object(api, "groups", groups),
+              patch.object(db, "lookup_file_documents", AsyncMock(return_value={})) as lookup):
+            self.assertEqual(await api._saved_member_ids(["a", "b"]), {"a", "b", "c"})
+            lookup.assert_not_awaited()
+            self.assertEqual(await api._saved_member_ids(["d"]), set())
+            self.assertEqual(lookup.await_args.args[0], {"e"})
+
+    def test_invalidation_evicts_only_the_changed_file_and_its_revisions(self):
+        self.addCleanup(api.thumb_cache.clear)
+        api.thumb_cache.clear()
+        for key in ("primary:f1", "master:f1:v2", "cloud:f1:v3", "primary:f10:v1", "g:f1:v1"):
+            api.thumb_cache[key] = "NO_THUMB"
+        api._invalidate_file_caches("f1")
+        self.assertEqual(set(api.thumb_cache.keys()), {"primary:f10:v1", "g:f1:v1"})
+
+    def test_incomplete_metadata_and_reserved_characters(self):
+        card, = api._build_results_list([{"_id": "a", "file_name": None, "file_size": "?", "file_ref": "x+y&z"}], "tg")
+        self.assertEqual(card["name"], "Unknown File")
+        self.assertEqual(card["watch"], "/setup_stream?file_id=x%2By%26z&mode=watch")
+
+    async def test_group_cursor_merges_concurrent_searches_without_loading_all_variants(self):
+        store = AsyncMongoMockClient().library
+        await store.groups.insert_many([{"_id": "g1", "name": "Example", "files": [{"id": "a"}]},
+                                        {"_id": "g2", "group_type": "series", "file_ids": ["b", "c"]}])
+        api._invalidate_search_caches()
+        self.addCleanup(api._invalidate_search_caches)
+        files = AsyncMock(return_value=([{"group_id": "g2"}, {"group_id": "g1"}], "", 2, "All"))
+        with (patch.object(db, "groups", store.groups), patch.object(db, "actors", store.actors),
+              patch.object(api, "get_search_results", files)):
+            hits = await asyncio.gather(*(api._group_hits("Example") for _ in range(5)))
+            self.assertEqual(hits, [[{"_id": "g1"}, {"_id": "g2", "group_type": "series"}]] * 5)
+            files.assert_awaited_once()
+            self.assertFalse(api._group_reads)
+            self.assertEqual((await db.get_groups_by_ids(["g2"]))[0]["file_ids"], ["b", "c"])
+
     async def test_group_numbers_are_batched_and_ordered(self):
         groups = AsyncMongoMockClient().library.groups
         await groups.insert_many([{"_id": "7"}, {"_id": "alpha", "num": 8}, {"_id": "8"}])
@@ -161,6 +242,11 @@ class StreamingTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(TGCustomYield._recent_chunks.clear)
         self.addCleanup(TGCustomYield._session_locks.clear)
 
+    def test_stream_limits_survive_bad_overrides_and_bound_prefetch(self):
+        for override, expected in (("", 2), ("invalid", 2), ("-1", 1), ("4", 4), ("5000", 8)):
+            with patch.dict(os.environ, STREAM_PREFETCH=override):
+                self.assertEqual(positive_setting("STREAM_PREFETCH", 2, maximum=8), expected)
+
     async def test_warming_session_is_not_used_before_authorization(self):
         ready = asyncio.Event()
         release = asyncio.Event()
@@ -230,6 +316,28 @@ class StreamingTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await request(4), b"data")
             self.assertEqual(read.await_count, 3)
 
+    async def test_seek_joins_a_covering_read_even_when_first_reader_disconnects(self):
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def fetch(*args):
+            started.set()
+            await release.wait()
+            return b"A" * 4096 + b"B" * 4096
+
+        read = self.reader._read_chunk
+        with patch.object(self.reader, "_get_chunk", side_effect=fetch) as download:
+            owner = asyncio.create_task(read(self.props, None, None, 0, 8192, 8192))
+            await started.wait()
+            seek = asyncio.create_task(read(self.props, None, None, 4096, 4096, 8192))
+            await asyncio.sleep(0)
+            owner.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await owner
+            release.set()
+            self.assertEqual(await seek, b"B" * 4096)
+            download.assert_awaited_once()
+            self.assertFalse(self.reader._chunk_reads)
+
     def test_variable_blocks_cover_seeks_exactly_and_never_cross_a_mib(self):
         mib = 1024**2
         for start in (0, 1, 4095, mib // 2 + 1, mib - 2, 2**32 + 3):
@@ -244,7 +352,7 @@ class StreamingTests(unittest.IsolatedAsyncioTestCase):
                     pos = offset + end
                 self.assertEqual(pos, start + length)
         blocks = list(range_blocks(0, 3 * mib + 1))
-        self.assertLessEqual(blocks[0][1], mib // 2)
+        self.assertEqual([b[1] for b in blocks[:4]], [mib // 4, mib // 4, mib // 2, mib])
         self.assertEqual(blocks[-1][1], 4096)
         self.assertEqual(list(range_blocks(mib - 2, 10))[0][1], 4096)
 

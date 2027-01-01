@@ -76,7 +76,6 @@ GROUP_CARD_CSS = """
 .res-grid.mode-none .grp-card.grp-active .grp-openhead .grp-oadmin{display:flex}
 .grp-open-title{flex:0 1 auto;width:fit-content;max-width:100%;padding:0;border:0;background:none;color:var(--text);font:inherit;text-align:left;cursor:pointer}
 .grp-card.open .grp-open-title{color:var(--brand-ink);font-weight:700;background:rgba(var(--accent-rgb),.14);border-left:3px solid var(--accent);padding:4px 10px;border-radius:6px}
-body.light .grp-card.open .grp-open-title{color:var(--accent);background:rgba(var(--accent-rgb),.09);border-left-color:var(--accent)}
 .grp-open-title:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .grp-card.grp-active .grp-master .poster-admin{opacity:1;visibility:visible;transform:translateY(0);pointer-events:all}
 .grp-title{cursor:pointer}
@@ -146,9 +145,8 @@ body.light .grp-card.open .grp-open-title{color:var(--accent);background:rgba(va
 .gm-type-grid input:checked+.gm-type-option{border-color:var(--accent);background:rgba(var(--accent-rgb),.09);box-shadow:inset 0 0 0 1px var(--accent)}
 .gm-type-grid input:focus-visible+.gm-type-option{outline:2px solid var(--accent);outline-offset:2px}
 .gm-note{font-size:11px;color:var(--muted);line-height:1.5;margin-top:8px}
-.gm-join-note{color:#f9c87a;background:rgba(217,155,59,.1);border:1px solid rgba(217,155,59,.3);padding:9px;border-radius:8px}
-.light .gm-join-note{color:#7a4b00}
-.light .merge-warning{color:#7a4b00}
+.gm-join-note{padding:9px;border-radius:8px}
+.gm-join-note,.merge-warning{color:var(--source-archive);background:color-mix(in srgb,currentColor 9%,transparent);border:1px solid color-mix(in srgb,currentColor 30%,transparent)}
 .gm-thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;}
 .gm-th{position:relative;border:2px solid var(--border);border-radius:8px;overflow:hidden;cursor:pointer;background:var(--bg3);aspect-ratio:16/9}
 .gm-th img{width:100%;height:100%;object-fit:cover;display:block}
@@ -176,7 +174,6 @@ body.light .grp-card.open .grp-open-title{color:var(--accent);background:rgba(va
 .merge-card{max-width:560px!important;padding:24px!important}
 .merge-source,.merge-warning{border:1px solid var(--border);border-radius:10px;background:var(--bg3);padding:11px 12px;margin-top:14px;color:var(--text);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
 .merge-source small{display:block;color:var(--muted);font-size:10px;font-weight:800;letter-spacing:.7px;text-transform:uppercase;margin-bottom:4px}
-.merge-warning{color:#f7c77d;background:rgba(217,155,59,.09);border-color:rgba(217,155,59,.3)}
 .merge-id-row{display:flex;gap:8px}.merge-id-row .gm-input{min-width:0;flex:1}.merge-id-row button{flex-shrink:0;padding:0 15px}
 .merge-status{min-height:18px;margin-top:8px;font-size:12px;line-height:1.45;color:var(--muted)}
 .merge-status.error,.target-error{color:var(--brand-label)}
@@ -226,7 +223,7 @@ function cardHtml(f,nested,readOnly){
 
 var GROUP_DATA={},FILE_DATA={},SEL={},selMode=false;
 function playDashboardFile(fid,card){if(selMode){if(card)toggleSel(card);return;}var f=FILE_DATA[fid];if(f)openInlinePlayer(f.file_id,f.name);}
-function esc(x){return String(x==null?'':x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
+var esc=mediaEscape;
 function unesc(x){var t=document.createElement('textarea');t.innerHTML=String(x||'');return t.value;}
 function groupIdChip(id,pending){
     if(!id&&!pending)return '';
@@ -1190,71 +1187,13 @@ var cancelLiveSearch, searchReqId=0, nextPagePrefetch=null, activeSearch=null;
 
 var pMode=MediaView.media('__DEFAULT_MEDIA_MODE__');
 
-var CDDS={col:['cddColMenu','cddColBtn'],mode:['cddModeMenu','cddModeBtn'],gf:['cddGfMenu','cddGfBtn']};
-function closeCdds(){
-    Object.keys(CDDS).forEach(function(k){
-        var m=document.getElementById(CDDS[k][0]),b=document.getElementById(CDDS[k][1]);
-        if(m)m.style.display='none';if(b){b.classList.remove('open');b.setAttribute('aria-expanded','false');}
-    });
-}
-function toggleCdd(which,e){
-    if(e){e.stopPropagation();}
-    var menu=document.getElementById(CDDS[which][0]);
-    var btn=document.getElementById(CDDS[which][1]);
-    var isOpen=menu.style.display!=='none';
-    closeCdds();
-    if(!isOpen){menu.style.display='block';btn.classList.add('open');btn.setAttribute('aria-expanded','true');}
-}
 var curGF='all';
-function applyFilter(kind,val,label,el){
-    var prefix='cdd'+kind;
-    document.getElementById(prefix+'Label').textContent=label;
-    document.getElementById(prefix+'Btn').setAttribute('aria-label',(kind==='Col'?'Collection':'Group')+' filter: '+label);
-    document.getElementById(prefix+'Wrap').classList.toggle('filter-active',val!=='all');
-    document.querySelectorAll('#'+prefix+'Menu .cdd-item').forEach(function(item){item.classList.toggle('selected',item===el);});
-}
-function pickGF(val,label,el,e){
-    if(e)e.stopPropagation();
-    curGF=val;
-    applyFilter('Gf',val,label,el);
-    closeCdds();
-    if(e&&e.detail===0)document.getElementById('cddGfBtn').focus();
+var closeCdds=mediaFilters('', 'results', function(kind,value){
+    if(kind==='Col'){
+        curCol=value;
+        document.getElementById('cddGfWrap').style.display=value==='all'?'':'none';
+    }else curGF=value;
     doSearch(0,true);
-}
-function pickCol(val,label,el,e){
-    if(e)e.stopPropagation();
-    curCol=val;
-    applyFilter('Col',val,label,el);
-    document.getElementById('cddGfWrap').style.display=val==='all'?'':'none';
-    closeCdds();
-    if(e&&e.detail===0)document.getElementById('cddColBtn').focus();
-    doSearch(0,true);
-}
-function syncDashboardMode(){
-    var text=pMode==='none';
-    document.getElementById('cddModeBtn').setAttribute('aria-label','View mode filter: '+(text?'Text':'Poster'));
-    document.getElementById('cddModeLabel').textContent=text?'📄 Text':'🖼️ Poster';
-    document.querySelectorAll('#cddModeMenu .cdd-item').forEach(function(i){i.classList.toggle('selected',i.dataset.val===pMode);});
-}
-syncDashboardMode();
-function pickMode(val,label,el,e){
-    if(e){e.stopPropagation();}
-    if(pMode===val){closeCdds();return;}
-    pMode=val;
-    MediaView.set(pMode);
-    syncDashboardMode();
-    closeCdds();
-    if(e&&e.detail===0)document.getElementById('cddModeBtn').focus();
-    repaintMediaRows('results');
-}
-document.addEventListener('click',function(e){
-    if(!e.target.closest('.cdd-wrap')){closeCdds();}
-});
-document.addEventListener('keydown',function(e){
-    if(e.key==='Escape'){var open=document.querySelector('.home-search-panel .cdd-btn[aria-expanded="true"]');if(open){closeCdds();open.focus();}}
-});
-document.querySelectorAll('.cdd-menu').forEach(function(m){
-    m.addEventListener('click',function(e){e.stopPropagation();});
 });
 """.replace("__DEFAULT_MEDIA_MODE__", DEFAULT_MEDIA_MODE)) + GROUP_ENGINE_JS + ("""
 function searchFailure(message,offset){
@@ -1397,63 +1336,47 @@ document.addEventListener('DOMContentLoaded',function(){
         document.getElementById('results').setAttribute('aria-busy','false');
         document.getElementById('qWrap')?.classList.remove('loading');
     },()=>doSearch(0,true));
-    MediaView.subscribe(function(value){
-        var mode=value==='text'?'none':'tg';if(mode===pMode)return;
-        pMode=mode;
-        syncDashboardMode();
-        repaintMediaRows('results');
-    });
     doSearch(0,true);
 });
 """)
 
+def media_search_panel(*, profile=False):
+    """Render both video selectors from the same options and DOM convention."""
+    suffix = 'Actor' if profile else ''
+    panel = 'actor' if profile else 'home'
+    prefix, field = ('actMovie', 'actor_movie_q') if profile else ('q', 'q')
+    placeholder = 'Search inside this profile...' if profile else 'Titles, people, genres…'
+
+    def menu(kind, label, options, active='all'):
+        def element(part):
+            return f'cdd{kind}{part}{suffix}'
+        extra = ' gf-wrap' if kind == 'Gf' else ''
+        buttons = ''.join(
+            f'<button type="button" class="cdd-item{" selected" if value == active else ""}" '
+            f'data-val="{value}">{title}</button>' for value, title in options.items())
+        return (
+            f'<div class="cdd-wrap{extra}" id="{element("Wrap")}">'
+            f'<button type="button" class="cdd-btn" id="{element("Btn")}" aria-label="{label} filter: {options[active]}" '
+            f'aria-expanded="false" aria-controls="{element("Menu")}">'
+            f'<span class="cdd-kicker">{label}:</span><span id="{element("Label")}">{options[active]}</span></button>'
+            '<span class="cdd-arrow" aria-hidden="true">&#9660;</span>'
+            f'<div class="cdd-menu" id="{element("Menu")}" style="display:none">{buttons}</div></div>')
+
+    group = menu('Gf', 'Group', {'all': 'All', 'group': 'Group', 'single': 'UnGroup'})
+    source = menu('Col', 'Source', {'all': 'All', 'primary': '🟢 Primary', 'cloud': '🔵 Cloud', 'archive': '🟠 Archive'})
+    mode = menu('Mode', 'View', {'tg': '🖼️ Poster', 'none': '📄 Text'}, DEFAULT_MEDIA_MODE)
+    return (
+        f'<div class="search-box {panel}-search-panel"><div class="search-row1">'
+        f'<div class="search-wrap" id="{prefix}Wrap">'
+        f'<input type="text" class="search-input" id="{field}" aria-label="Search {"profile" if profile else "library"}" '
+        f'placeholder="{placeholder}">'
+        f'<button type="button" class="search-clear" id="{prefix}Clear" aria-label="Clear search" hidden>&times;</button>'
+        f'<span class="search-spinner" id="{prefix}Spinner"></span></div>{group}</div>'
+        f'<div class="search-row2">{source}{mode}</div></div>')
+
+
 SEARCH_ZONE = (
-    '<div class="search-zone">'
-      '<div class="search-box home-search-panel">'
-        '<div class="search-row1">'
-            '<div class="search-wrap" id="qWrap">'
-                '<input class="search-input" id="q" aria-label="Search library" placeholder="Titles, people, genres\u2026">'
-                '<button type="button" class="search-clear" id="qClear" aria-label="Clear search" hidden>&times;</button>'
-                '<span class="search-spinner" id="qSpinner"></span>'
-            '</div>'
-            '<div class="cdd-wrap gf-wrap" id="cddGfWrap" onclick="toggleCdd(\'gf\',event)">'
-                '<button type="button" class="cdd-btn" id="cddGfBtn" aria-label="Group filter: All" aria-expanded="false" aria-controls="cddGfMenu">'
-                    '<span class="cdd-kicker">Group:</span><span id="cddGfLabel">All</span>'
-                '</button>'
-                '<span class="cdd-arrow" aria-hidden="true">&#9660;</span>'
-                '<div class="cdd-menu" id="cddGfMenu" style="display:none">'
-                    '<button type="button" class="cdd-item selected" data-val="all" onclick="pickGF(\'all\',\'All\',this,event)">All</button>'
-                    '<button type="button" class="cdd-item" data-val="group" onclick="pickGF(\'group\',\'Group\',this,event)">Group</button>'
-                    '<button type="button" class="cdd-item" data-val="single" onclick="pickGF(\'single\',\'UnGroup\',this,event)">UnGroup</button>'
-                '</div>'
-            '</div>'
-        '</div>'
-        '<div class="search-row2">'
-            '<div class="cdd-wrap" id="cddColWrap" onclick="toggleCdd(\'col\',event)">'
-                '<button type="button" class="cdd-btn" id="cddColBtn" aria-label="Collection filter: All" aria-expanded="false" aria-controls="cddColMenu">'
-                    '<span class="cdd-kicker">Source:</span><span id="cddColLabel">All</span>'
-                '</button>'
-                '<span class="cdd-arrow" aria-hidden="true">&#9660;</span>'
-                '<div class="cdd-menu" id="cddColMenu" style="display:none">'
-                    '<button type="button" class="cdd-item selected" data-val="all" onclick="pickCol(\'all\',\'All\',this,event)">All</button>'
-                    '<button type="button" class="cdd-item" data-val="primary" onclick="pickCol(\'primary\',\'\U0001f7e2 Primary\',this,event)">\U0001f7e2 Primary</button>'
-                    '<button type="button" class="cdd-item" data-val="cloud" onclick="pickCol(\'cloud\',\'\U0001f535 Cloud\',this,event)">\U0001f535 Cloud</button>'
-                    '<button type="button" class="cdd-item" data-val="archive" onclick="pickCol(\'archive\',\'\U0001f7e0 Archive\',this,event)">\U0001f7e0 Archive</button>'
-                '</div>'
-            '</div>'
-            '<div class="cdd-wrap" id="cddModeWrap" onclick="toggleCdd(\'mode\',event)">'
-                '<button type="button" class="cdd-btn" id="cddModeBtn" aria-label="View mode filter" aria-expanded="false" aria-controls="cddModeMenu">'
-                    '<span class="cdd-kicker">View:</span><span id="cddModeLabel"></span>'
-                '</button>'
-                '<span class="cdd-arrow" aria-hidden="true">&#9660;</span>'
-                '<div class="cdd-menu" id="cddModeMenu" style="display:none">'
-                    '<button type="button" class="cdd-item" data-val="tg" onclick="pickMode(\'tg\',\'\U0001f5bc\ufe0f Poster\',this,event)">\U0001f5bc\ufe0f Poster</button>'
-                    '<button type="button" class="cdd-item" data-val="none" onclick="pickMode(\'none\',\'\U0001f4c4 Text\',this,event)">\U0001f4c4 Text</button>'
-                '</div>'
-            '</div>'
-        '</div>'
-      '</div>'
-    '</div>'
+    f'<div class="search-zone">{media_search_panel()}</div>'
     '<div class="main" style="padding-top:4px;">'
         '<div style="padding:0 2px">'
             '<div id="results" class="res-grid">'

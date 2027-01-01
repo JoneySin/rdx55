@@ -11,9 +11,9 @@ from database.ia_filterdb import posts as posts_col, lookup_file_documents
 from web.media_urls import file_thumbnail
 from web.web_assets import flash_message, build_page, get_auth, fast_json
 from web.post_editor import build_post_editor, post_image_src
-from web.catalog_cards import render_catalog_card
+from web.catalog_cards import catalog_cards
 from web.search_api import catalog_image
-from web.catalog_search import catalog_filter, catalog_page, catalog_form_result
+from web.catalog_search import catalog_response, catalog_page, catalog_form_result
 from web.catalog_ui import catalog_controls, catalog_navigation
 from web import search_api
 from web.grouping import group_type, order_series
@@ -471,10 +471,8 @@ async def posts_directory_page(req):
         categories.append(('__needs_details', 'Needs details'))
     search_ui = catalog_controls('post', categories, 'Search movies, series, posts...', role == 'admin')
 
-    post_items = ''.join(render_catalog_card(p, 'post') for p in all_posts)
-
-    empty_grid = '<div style="grid-column:1/-1;text-align:center;padding:60px 20px;color:var(--muted);">No posts found.</div>'
-    initial_grid = f'<div id="post_grid_container" class="dir-grid"></div><template id="postInitial">{post_items or empty_grid}</template>'
+    post_items = catalog_cards(all_posts, 'post')
+    initial_grid = f'<div id="post_grid_container" class="dir-grid"></div><template id="postInitial">{post_items}</template>'
 
     js_logic = catalog_navigation('post', has_next_init)
 
@@ -482,25 +480,9 @@ async def posts_directory_page(req):
 
 @post_routes.get('/api/posts/search')
 async def api_posts_search(req):
-    role, tg_id = await get_auth(req)
-    if not role:
-        return web.json_response({"error": "Access denied."}, status=403, dumps=fast_json)
-    q = req.query.get("q", "").strip()
-    category = req.query.get("category", "All").strip()
+    role, _ = await get_auth(req)
+    return await catalog_response(req, role, posts_col, kind='post')
 
-    offset = req.query.get("offset", 0)
-
-    query = catalog_filter(q, category, kind='post', admin=role == 'admin')
-    try:
-        docs, has_next = await catalog_page(posts_col, query, offset, kind='post')
-    except Exception:
-        return web.json_response({"error": "Post search temporarily unavailable."}, status=503, dumps=fast_json)
-
-    if not docs: return web.json_response({"html": '<div style="grid-column:1/-1; text-align:center; color:var(--muted); padding:40px;">No posts matching your search.</div>', "has_next": False}, dumps=fast_json)
-
-    html_out = ''.join(render_catalog_card(p, 'post') for p in docs)
-
-    return web.json_response({"html": html_out, "has_next": has_next}, dumps=fast_json)
 
 @post_routes.get('/post/{id}')
 async def single_post_display(req):

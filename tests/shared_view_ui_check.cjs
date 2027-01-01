@@ -114,6 +114,25 @@ const assert=require('node:assert/strict');
  }
  assert.equal(await page.evaluate(()=>actCurPage),2);
  assert.equal(actorCalls,4);
+ for(const [width, count] of [[375,1],[1200,4]]){
+   await page.setViewportSize({width,height:850});
+   const columns=await page.locator('#actor_video_results').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length);
+   assert.equal(columns,count);
+ }
+ for(const [kind,value,param] of [['Gf','single','gf'],['Col','cloud','col']]){
+   const trigger=page.locator('#cdd'+kind+'BtnActor');
+   await trigger.press('Enter');
+   const selected=page.locator('#cdd'+kind+'MenuActor [data-val='+value+']');
+   const [request]=await Promise.all([
+     page.waitForRequest(r=>r.url().includes('/api/actor/search?')&&new URL(r.url()).searchParams.get(param)===value),
+     selected.press('Enter')
+   ]);
+   await page.waitForFunction(()=>!actRequest);
+   assert.equal(new URL(request.url()).searchParams.get('offset'),'0');
+   assert.equal(await trigger.getAttribute('aria-expanded'),'false');
+   assert.ok(await trigger.evaluate(el=>el===document.activeElement));
+   assert.ok(await selected.evaluate(el=>el.classList.contains('selected')));
+ }
  await page.goto(base+'/miniapp');await page.locator('#results .fc').first().waitFor();
  assert.equal(await page.locator('#results .fc .ti').count()>0,true);
  assert.equal((await page.locator('#clCol').innerText()).trim(),'All');

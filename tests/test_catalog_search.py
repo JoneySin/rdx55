@@ -13,7 +13,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 from bson import ObjectId
 from mongomock_motor import AsyncMongoMockClient
-from web import actor_routes, post_routes
+from web import actor_routes, post_routes, catalog_search
 from web.catalog_search import catalog_page, parse_catalog_offset
 from database import ia_filterdb as db
 
@@ -111,11 +111,20 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
             page = await self.client.get('/posts')
             self.assertIn('Needs details', await page.text())
 
+    async def test_empty_and_legacy_profiles_can_be_displayed(self):
+        await self.actors.delete_many({})
+        initial = await self.client.get('/actors')
+        self.assertIn('No profiles found.', await initial.text())
+        await self.actors.insert_one({'name': 'Legacy', 'photo_updated_at': '2026-01-01 12:34'})
+        result = await self.client.get('/api/directory/search?q=Legacy')
+        self.assertEqual(result.status, 200)
+        self.assertIn('v=2026-01-01%2012%3A34', (await result.json())['html'])
+
     async def test_access_and_database_failures(self):
         for mod, path in [(actor_routes, '/api/directory/search'), (post_routes, '/api/posts/search')]:
             with patch.object(mod, 'get_auth', AsyncMock(return_value=(None, None))):
                 self.assertEqual((await self.client.get(path)).status, 403)
-            with patch.object(mod, 'catalog_page', AsyncMock(side_effect=RuntimeError('offline'))):
+            with patch.object(catalog_search, 'catalog_page', AsyncMock(side_effect=RuntimeError('offline'))):
                 self.assertEqual((await self.client.get(path)).status, 503)
 
     async def test_actor_files_access_and_invalid_id(self):
@@ -241,7 +250,7 @@ class ActorSearchSyncTests(unittest.IsolatedAsyncioTestCase):
             'data-val="all"', 'data-val="group"', 'data-val="single"',
             'id="cddColWrapActor"', 'id="cddModeWrapActor"',
             'class="cdd-kicker"', 'filter-active', 'scrollActorVideoTop',
-            'pickActorGF', 'pickActorCol', 'pickActorMode', 'groupHtml(', 'cardHtml(',
+            "mediaFilters('Actor', 'actor_video_results'", 'id="cddColMenuActor"', 'id="cddModeMenuActor"', 'groupHtml(', 'cardHtml(',
             'width:100%;max-width:100%;height:auto;aspect-ratio:3/4',
             'class="actor-tab active" aria-pressed="true"',
             'class="actor-tab-label"',
@@ -249,7 +258,7 @@ class ActorSearchSyncTests(unittest.IsolatedAsyncioTestCase):
             '.home-search-panel .gf-wrap .cdd-menu,.actor-search-panel .gf-wrap .cdd-menu{color:var(--text)}',
             '.grp-title{color:var(--text);',
             '.grp-card.open .grp-open-title{color:var(--brand-ink);',
-            'body.light .grp-card.open .grp-open-title{color:var(--accent);',
+            '--brand-ink:var(--accent-hover)',
         ):
             self.assertIn(needle, html)
         self.assertNotIn('@media(max-width:600px){.actor-page{padding:20px 14px 50px}.actor-header-wrap{flex-direction:column;align-items:stretch;gap:18px;padding:17px;margin-bottom:20px}.avatar-box-master{width:100%;max-width:260px', html)

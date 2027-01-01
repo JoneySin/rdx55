@@ -46,7 +46,7 @@ _PROFILE_JS = f"""<script>
   if(passInput){{
     passInput.addEventListener('input',function(){{
       var l=passInput.value.length, s=l===0?0:l<6?1:l<10?2:l<14?3:4;
-      var colors=['var(--bg4)','#ef4444','#f59e0b','#4ade80','#22c55e'], labels=['','Weak','Moderate','Strong','Very Strong'];
+      var colors=['var(--bg4)','var(--brand-label)','var(--source-archive)','var(--source-cloud)','var(--source-primary)'], labels=['','Weak','Moderate','Strong','Very Strong'];
       document.querySelectorAll('.str-bar').forEach(function(b,i){{b.style.background=(i<s)?colors[s]:'var(--bg4)';}});
       var lbl=document.getElementById('strLabel');
       if(lbl){{lbl.textContent=labels[s];lbl.style.color=colors[s];lbl.style.display=l?'block':'none';}}
@@ -79,7 +79,7 @@ async def profile_page(req):
         <div class="prof-field"><div class="scard-label">Current Email</div><input class="prof-input" type="text" value="{email}" disabled></div>
         <div class="prof-field"><div class="scard-label">New Email Address *</div><input class="prof-input" type="email" name="new_email" value="{email}" placeholder="Enter new email..." required></div>
         <hr class="prof-divider">
-        <div class="info-row"><svg width="18" height="18" viewBox="0 0 24 24" fill="#3399ff"><path d="M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z"/></svg><div><div class="info-row-lbl">Linked Telegram Account</div><div class="info-row-val">ID: {tg_id}</div></div></div>
+        <div class="info-row"><svg width="18" height="18" viewBox="0 0 24 24" fill="var(--brand-ink)"><path d="M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z"/></svg><div><div class="info-row-lbl">Linked Telegram Account</div><div class="info-row-val">ID: {tg_id}</div></div></div>
       </div>
       <div class="prof-panel" id="panel-security">
         <div class="prof-field"><div class="scard-label">New Password <span style="color:var(--muted);font-weight:400;text-transform:none;letter-spacing:0;font-size:11px;">(leave blank to keep current)</span></div>

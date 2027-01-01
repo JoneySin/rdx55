@@ -3,6 +3,19 @@ from urllib.parse import quote
 from web.post_editor import post_image_src
 
 
+def profile_revision(item, *, gallery=False):
+    # Legacy rows can hold a timestamp, datetime, or opaque revision string.
+    rev = (item.get('gallery_revision') or item.get('gallery_updated_at')) if gallery else item.get('photo_revision')
+    return quote(str(rev or item.get('photo_updated_at') or item.get('created_at') or 0), safe='')
+
+
+def catalog_cards(items, kind):
+    if not items:
+        noun = 'profiles' if kind == 'actor' else 'posts'
+        return f'<div class="empty" role="status">No {noun} found.</div>'
+    return ''.join(render_catalog_card(item, kind) for item in items)
+
+
 def render_catalog_card(item, kind):
     ident = quote(str(item.get('_id', '')), safe='')
     if kind == 'actor':
@@ -10,8 +23,7 @@ def render_catalog_card(item, kind):
         icon = {'actor': '🎭', 'app': '📱'}.get(category, '🌐')
         label = html.escape(category.capitalize())
         title = html.escape(str(item.get('name') or ''))
-        revision = item.get('photo_revision') or int(item.get('photo_updated_at') or item.get('created_at') or 0)
-        image = f'/api/actor/photo?id={ident}&v={quote(str(revision), safe="")}'
+        image = f'/api/actor/photo?id={ident}&v={profile_revision(item)}'
         path = 'actor'
     elif kind == 'post':
         label = html.escape(str(item.get('category') or 'Uncategorized'))
