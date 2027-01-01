@@ -216,13 +216,17 @@ function renderMediaFile(f, mode, opts) {
     var hasGroup = !!(f.gid || f.group_num);
     var showGroupBtn = (hasGroup && !opts.nested) ? `<button type="button" class="show-group-btn" aria-expanded="false" onclick="event.stopPropagation();toggleShowGroup(this,this.closest('.file-card').dataset.fid)">&#128193; Show Group</button>` : '';
     var trigger = (opts.admin || hasGroup || playlist) ? `<button type="button" class="file-poster-trigger" aria-label="${opts.admin ? 'Show file editing options' : (playlist ? 'Show video options' : 'Show group options')}" aria-expanded="false" onclick="posterTap(this.closest('.file-card'),event)"></button>` : '';
-    if(!text&&showGroupBtn&&actions.indexOf('<!--row-->')>=0){
-        actions=actions.split('<!--row-->').map(function(r){return '<div class="admin-row">'+r.split('__SG__').join(showGroupBtn)+'</div>';}).join('');
-        showGroupBtn='';
-    }else{
-        actions=actions.split('<!--row-->').join('').split('__SG__').join('');
+    if(!text){
+        // Nested files already appear inside their group, so Remove shares the playlist row.
+        const row=buttons=>buttons?'<div class="admin-row">'+buttons+'</div>':'';
+        const remove=opts.removeAction||'';
+        if(opts.admin && showGroupBtn){
+            actions=row(actions+remove)+row(showGroupBtn+playlist);
+            showGroupBtn='';
+        }else{
+            actions=row(actions)+row(remove+playlist);
+        }
     }
-    if(playlist) actions += '<div class="admin-row">'+playlist+'</div>';
     var visual = text ? '<div class="fc-text-info">'+badges+showGroupBtn+'</div>'+(opts.admin?'<div class="text-admin-row">'+actions+'</div>':'') :
         '<div class="poster-box"><img src="'+mediaEscape(f.tg_thumb || '')+'" class="fc-poster" onerror="handleThumbError(this)" loading="lazy" decoding="async"><div class="poster-top">'+badges+'</div>'+trigger+showGroupBtn+((opts.admin||playlist)?'<div class="poster-admin">'+actions+'</div>':'')+'</div>';
     var control = opts.admin && text ? ' role="button" tabindex="0" aria-label="Show file editing options" aria-expanded="false" onclick="textFileClick(this,event)" onkeydown="textFileKey(this,event)"' : '';

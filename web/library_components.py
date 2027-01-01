@@ -151,7 +151,16 @@ GROUP_CARD_CSS = """
 :is(.file-card,.grp-master) .poster-admin button:focus-visible{outline:2px solid white;outline-offset:1px}
 :is(.file-card,.grp-master) .poster-admin button:active{transform:scale(.97)}
 .grp-variants .poster-admin{flex-wrap:wrap}
-.grp-variants .poster-admin .btn-edit,.grp-variants .poster-admin .btn-del,.grp-variants .text-admin-row button{flex:1 1 45%}
+.grp-variants .text-admin-row button{flex:1 1 45%}
+.file-card .poster-admin{container-type:inline-size}
+@container (max-width:260px){
+ .poster-admin .admin-row .action-icon{display:none}
+ .poster-admin .admin-row{gap:3px}
+}
+@container (max-width:205px){
+ .poster-admin .admin-row button.btn-edit,.poster-admin .admin-row button.btn-del{font-size:clamp(8px,5cqw,10px)}
+ .poster-admin .admin-row .show-group-btn{font-size:9px}
+}
 .grp-variants .text-admin-row{flex-wrap:wrap}
 .sg-preview-note{padding:10px 14px;color:var(--muted);font-size:12px;line-height:1.45;border-top:1px solid var(--border)}
 .grp-card.open>.grp-variants{transform-origin:top center;min-height:0}
@@ -279,17 +288,21 @@ function cardHtml(f,nested,readOnly){
         return renderMediaFile(preview,pMode,{nested:true,play:"sgWatch(this.closest('.file-card').dataset.fid)"});
     }
     FILE_DATA[f.file_id]=f;
-    var actions='';
+    var actions='',removeAction='';
     if(isAdminView){
-        var bEdit=`<button class="btn-edit" onclick="event.stopPropagation();dashboardFileAction(this,'edit')">&#9999; Edit</button>`;
-        var bMerge=`<button class="btn-edit action-merge" onclick="event.stopPropagation();dashboardFileAction(this,'merge')">&#128256; Merge</button>`;
-        var bDel=`<button class="btn-del" onclick="event.stopPropagation();dashboardFileAction(this,'delete')">&#128465; Delete</button>`;
-        var bGroup=pMode==='none'?`<button class="btn-edit action-group" onclick="event.stopPropagation();dashboardFileAction(this,'group')">&#128279; Group</button>`:'';
-        var bRemove=f.gid?`<button class="btn-edit action-remove" onclick="event.stopPropagation();dashboardFileAction(this,'remove')">&#10006; Remove</button>`:'';
-        if(f.gid||f.group_num)actions=bEdit+bDel+bGroup+bRemove+'<!--row-->__SG__'+bMerge;
-        else actions=bEdit+bMerge+bDel+bGroup;
+        function action(key,icon,label,style){
+            return `<button type="button" class="${style}" onclick="event.stopPropagation();dashboardFileAction(this,'${key}')"><span class="action-icon" aria-hidden="true">${icon} </span>${label}</button>`;
+        }
+        var edit=action('edit','&#9999;','Edit','btn-edit');
+        var del=action('delete','&#128465;','Delete','btn-del');
+        var merge=action('merge','&#128256;','Merge','btn-edit action-merge');
+        if(f.gid)removeAction=action('remove','&#10006;','Remove','btn-edit action-remove');
+        if(pMode==='none'){
+            var group=action('group','&#128279;','Group','btn-edit action-group');
+            actions=f.gid||f.group_num?edit+del+group+removeAction+merge:edit+merge+del+group;
+        }else actions=edit+del+merge;
     }
-    return renderMediaFile(f,pMode,{nested:nested,selected:!!SEL[f.file_id],admin:isAdminView,actions:actions,play:"playDashboardFile(this.closest('.file-card').dataset.fid,this.closest('.file-card'))"});
+    return renderMediaFile(f,pMode,{nested:nested,selected:!!SEL[f.file_id],admin:isAdminView,actions:actions,removeAction:removeAction,play:"playDashboardFile(this.closest('.file-card').dataset.fid,this.closest('.file-card'))"});
 }
 
 var GROUP_DATA={},FILE_DATA={},SEL={},selMode=false;

@@ -27,20 +27,17 @@ const assert = require('node:assert/strict');
    function buttons(mode,record,nested){
      pMode=mode;
      template.innerHTML=cardHtml(record,nested);
-     return [...template.content.querySelectorAll('.poster-admin button,.text-admin-row button')]
-       .map(btn=>btn.textContent.replace(/^[^A-Za-z]+/,'').trim());
+     return [...template.content.querySelectorAll('.admin-row,.text-admin-row')].map(row=>
+       [...row.querySelectorAll('button')].map(btn=>btn.textContent.replace(/^[^A-Za-z]+/,'').trim()));
    }
    try {
      return [buttons('tg',file,false),buttons('tg',file,true),buttons('tg',{...file,gid:''},false),buttons('none',file,false)];
    } finally {pMode=original;delete FILE_DATA[file.file_id];}
  });
- for(const row of actions.slice(0,3)){
-   assert.ok(!row.includes('Group'));
-   for(const label of ['Edit','Delete','Merge'])assert.ok(row.includes(label));
- }
- assert.ok(actions[0].includes('Show Group'));
- assert.ok(actions[0].includes('Remove')&&actions[1].includes('Remove'));
- assert.ok(actions[3].includes('Group'));
+ assert.deepEqual(actions[0],[['Edit','Delete','Merge','Remove'],['Show Group','Playlist']]);
+ assert.deepEqual(actions[1],[['Edit','Delete','Merge'],['Remove','Playlist']]);
+ assert.deepEqual(actions[2],[['Edit','Delete','Merge'],['Playlist']]);
+ assert.ok(actions[3][0].includes('Group'));
  // Exercise the real dashboard projection, including a fresh read after save.
  const aurora=page.locator('#results > .grp-card').filter({hasText:'Aurora Rising'}).first();
  const badge=aurora.locator('.file-card[data-fid="a2"] .res-chip');
